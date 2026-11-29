@@ -188,7 +188,7 @@ running 종료 후 결과 JSON의 status 로:
 - 하위 에이전트는 상주하지 않는다. "기다림" = 실행을 끝내고 `waiting`으로 나간 뒤, 답이 오면 **같은 세션을 재개**한다.
 - **실행 명령 [제안]**: `claude -p --agent <owner> --session-id <uuid> --output-format json --permission-mode acceptEdits "<지시>"`.
   지시 = 요청 파일 경로 + 배정 스크립트가 정한 `task_id` + "결과를 `99-Agent/<task_id>.json`에 쓴다". 재개 시 지시 = 하위 요청별 `{req_id, topic, status, 결과 파일 경로}` 목록.
-  `bypassPermissions`는 쓰지 않는다. 허용 도구는 각 에이전트 정의의 `tools`와 프로젝트 settings로 제한 (**[확인 필요]** 헤드리스에서 막히는 도구가 없는지 10장 5번 시험).
+  `bypassPermissions`는 쓰지 않는다. 허용 도구는 각 에이전트 정의의 `tools`와 프로젝트 settings로 제한 (**확인함, 2026-11-30, claude 2.1.331 실측**: `--permission-mode acceptEdits` 헤드리스에서 Read·Write 모두 권한 때문에 막히지 않음. 사용자 훅 PreToolUse(Fact-Forcing Gate)가 첫 Write를 1회 거절했으나 에이전트가 같은 호출을 다시 해서 통과함. `--resume <uuid>`는 `--agent` 없이도 같은 세션으로 이어졌고(`--agents`는 같이 줬으므로 `--agents` 불필요 여부는 미확인), 세션 기록에 앞선 실행이 남아 있음. `--session-id`로 처음 만든 uuid가 그대로 session_id였음).
 
 ### 7.2 반복·순환·비용 상한 (Codex 조건 2, 6)
 
@@ -201,7 +201,7 @@ running 종료 후 결과 JSON의 status 로:
 | root 전체 실행 횟수 | **[사용자 2026-11-29] 상한 없음 — 사용하면서 정한다.** 대신 root별 실행 횟수·재개 횟수를 `bus.py status`에 표시하고 `events.jsonl`에 남겨 나중에 상한을 정할 근거로 쓴다. 종료는 보장되지 않는다(아래 구멍). 이상하면 사용자가 `bus.py cancel <root>`로 그 묶음을 취소한다. 구멍: `attempt`는 `failed`만 세므로, 재개된 부모가 입력이 다른 새 요청을 올리며 `waiting`을 반복하는 것은 제한이 없다 (재검증 문서 3장) | 없음 (기록·표시만) |
 | 동시 실행 | **[제안]** 에이전트별 1개 (KiCad·Fusion은 PC에 한 개만 띄우므로 같은 도구 쓰는 실행끼리도 1개) | 대기 (open 유지) |
 
-- **[사용자] 시간·비용 상한은 보류.** 결과물의 정확도·품질이 우선이라 사용하면서 정한다. 그 전까지는 제한 없이 실행하고, 각 결과 JSON의 `usage`(토큰·비용·시간)만 기록해 나중에 상한을 정할 근거로 쓴다 (**[확인 필요]** `--output-format json`의 비용 필드명).
+- **[사용자] 시간·비용 상한은 보류.** 결과물의 정확도·품질이 우선이라 사용하면서 정한다. 그 전까지는 제한 없이 실행하고, 각 결과 JSON의 `usage`(토큰·비용·시간)만 기록해 나중에 상한을 정할 근거로 쓴다 (**확인함, 2026-11-30, claude 2.1.331 실측**: 비용 필드는 `total_cost_usd`이고 `bus_flow._cost`가 그대로 읽어 events의 `cost_usd`에 기록됨 (0.5957, 0.7329 USD). `--max-budget-usd`는 한 턴이 끝난 뒤 검사해 상한을 넘긴 값이 기록되며, 이 PC 하네스에서는 첫 호출이 읽기 2번에 0.5957 USD라 0.5 상한으로는 한 건도 못 끝냄. 일반 실행에는 넣지 않는 현재 결정이 맞음).
 
 ### 7.3 받을 에이전트가 없을 때 / 단독 실행 (Codex 조건 3, 개별 사용 요구)
 

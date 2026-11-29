@@ -128,6 +128,7 @@ def _try_lock(path: Path) -> bool:
     guard = path.with_name(path.name + ".reclaim")
     if not exclusive_create(guard, me):
         if _lock_stale(guard):  # 회수 도중 죽은 프로세스가 남긴 것. 이번 시도는 양보하고 다음 시도에서 회수한다
+            # shortcut: 회수자가 회수 도중 죽은 뒤 세 프로세스가 겹치면 여전히 둘 다 잡을 수 있다. 문제가 되면 핸들 기반 OS 잠금(msvcrt.locking/LockFileEx)으로 바꾼다
             _unlink(guard)
         return False
     try:
@@ -191,7 +192,11 @@ def new_req_id(project) -> str:
 def _write_json(path: Path, data) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    _retry(lambda: os.replace(tmp, path))
+    try:
+        _retry(lambda: os.replace(tmp, path))
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def save(project, req) -> None:
@@ -246,12 +251,16 @@ def claim(project, req_id) -> bool:
     lock = bus_dir(project) / "02-Claimed" / f"{req_id}.lock"
     if not exclusive_create(lock, str(os.getpid())):
         return False
-    req = load(project, req_id)
-    if req["status"] != "open":
-        _unlink(lock)
-        return False
-    transition(project, req, "claimed", "bus")
-    return True
+    try:
+        req = load(project, req_id)
+        if req["status"] == "open":
+            transition(project, req, "claimed", "bus")
+            return True
+    except BaseException:
+        _unlink(lock)  # 실패한 claim의 잠금이 남으면 이 요청은 영영 claim되지 않는다
+        raise
+    _unlink(lock)
+    return False
 
 
 def transition(project, req, to_status, by, detail="", cost_usd=None) -> None:

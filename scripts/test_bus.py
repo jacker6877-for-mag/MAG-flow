@@ -206,6 +206,22 @@ class CoreTest(unittest.TestCase):
         ev = json.loads((bus_core.bus_dir(self.p) / "events.jsonl").read_text(encoding="utf-8").splitlines()[-1])
         self.assertEqual(ev["runs"], 3)
 
+    def test_claim_failure_releases_lock(self):
+        lock = bus_core.bus_dir(self.p) / "02-Claimed" / "R-20261129-0009.lock"
+        with self.assertRaises(FileNotFoundError):  # 요청 파일 없음 → load 실패
+            bus_core.claim(self.p, "R-20261129-0009")
+        self.assertFalse(lock.exists())
+        _mk(self.p, "R-20261129-0009")
+        orig = bus_core.save
+        bus_core.save = lambda *a: (_ for _ in ()).throw(OSError("저장 실패"))
+        try:
+            with self.assertRaises(OSError):
+                bus_core.claim(self.p, "R-20261129-0009")
+        finally:
+            bus_core.save = orig
+        self.assertFalse(lock.exists())
+        self.assertTrue(bus_core.claim(self.p, "R-20261129-0009"))
+
     def test_run_lock_single(self):
         self.assertTrue(bus_core.acquire_run_lock(self.p))
         self.assertFalse(bus_core.acquire_run_lock(self.p))

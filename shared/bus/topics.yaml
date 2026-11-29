@@ -1,0 +1,21 @@
+version: 1
+topics:
+  parts.verify:            # 부품 후보 검증 (사양·판매·데이터시트)
+    owner: parts
+    needs: [spec]
+    returns: parts_verified_yaml
+  parts.select:
+    owner: parts
+    needs: [spec]
+  mech.outline:            # PCB 외곽·고정 구멍·외부 노출 부품 위치
+    owner: mech
+    needs: [spec]
+    returns: dxf
+  sch.netlist:
+    owner: sch-pcb
+    needs: [spec, interface]
+# 물린 쌍: 서로 제안을 왕복할 수 있는 에이전트 쌍 (설계 7.2)
+pairs: [[mech, sch-pcb], [sch-pcb, parts], [sch-pcb, fw]]
+limits: {attempt: 3, depth: 3, round_trips: 3}
+# 같은 도구를 쓰는 에이전트끼리는 동시 실행 1개
+groups: {kicad: [sch-pcb], fusion: [mech]}

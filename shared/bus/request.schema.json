@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Bus Request",
+  "description": "98-Bus/0x-*/<req_id>.json. 경로는 프로젝트 폴더 기준 상대 경로.",
+  "type": "object",
+  "required": ["req_id", "topic", "from", "parent", "root", "depth", "goal", "inputs", "status", "attempt", "created", "history"],
+  "properties": {
+    "req_id": {"type": "string"},
+    "topic": {"type": "string"},
+    "from": {"type": "string", "description": "요청자. 사용자 user, 메인 main"},
+    "parent": {"type": ["string", "null"]},
+    "root": {"type": "string"},
+    "depth": {"type": "integer", "minimum": 0},
+    "goal": {"type": "string"},
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "path"],
+        "properties": {"kind": {"type": "string"}, "path": {"type": "string"}, "sha256": {"type": "string"}}
+      }
+    },
+    "needed_by": {"type": ["string", "null"]},
+    "status": {"type": "string", "enum": ["open", "claimed", "running", "waiting", "needs_approval", "done", "failed", "unhandled", "blocked", "cancelled"]},
+    "attempt": {"type": "integer", "minimum": 0},
+    "session_id": {"type": ["string", "null"]},
+    "task_id": {"type": ["string", "null"]},
+    "waiting_on": {"type": "array", "items": {"type": "string"}},
+    "created": {"type": "string"},
+    "history": {
+      "type": "array",
+      "items": {"type": "object", "required": ["at", "status"], "properties": {"at": {"type": "string"}, "status": {"type": "string"}, "by": {"type": "string"}}}
+    },
+    "runs": {"type": "integer", "minimum": 0, "description": "실행 횟수. task_id = req_id.runs"},
+    "resumes": {"type": "integer", "minimum": 0},
+    "answers": {"type": ["array", "null"], "items": {"type": "string"}},
+    "result": {"type": ["string", "null"], "description": "결과 파일 상대 경로"},
+    "card": {
+      "type": ["object", "null"],
+      "required": ["question", "options"],
+      "properties": {"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}}
+    },
+    "resolution": {"type": ["string", "null"]},
+    "detail": {"type": "string"},
+    "missing": {"type": "array"}
+  }
+}

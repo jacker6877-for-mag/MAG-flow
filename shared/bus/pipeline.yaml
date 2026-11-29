@@ -1,0 +1,12 @@
+stages:
+  parts_1:      {owner: parts,   needs: [spec],                      gives: [parts_candidates]}
+  mech_concept: {owner: mech,    needs: [spec],                      gives: [concept_step, exposed_parts]}
+  gate_1:       {gate: user,     needs: [parts_candidates, exposed_parts]}
+  interface:    {owner: mech,    needs: [gate_1],                    gives: [interface]}
+  schematic:    {owner: sch-pcb, needs: [interface, parts_candidates], gives: [netlist]}
+  mech_detail:  {owner: mech,    needs: [interface],                 gives: [case_step]}
+  parts_2:      {owner: parts,   needs: [netlist],                   gives: [parts_verified]}
+  pcb:          {owner: sch-pcb, needs: [parts_verified, interface], gives: [kicad_pcb, pinmap]}
+  gate_pinmap:  {gate: user,     needs: [pinmap]}
+  firmware:     {owner: fw,      needs: [gate_pinmap],               gives: [fw_src]}
+  bom:          {owner: bom,     needs: [gate_pinmap, parts_verified], gives: [bom_csv]}

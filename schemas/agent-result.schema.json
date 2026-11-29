@@ -7,7 +7,7 @@
   "properties": {
     "task_id": {"type": "string", "description": "예: T-REQ-001, T-012"},
     "agent": {"type": "string", "enum": ["requirements", "main", "mech", "sch-pcb", "parts", "bom", "fw"]},
-    "status": {"type": "string", "enum": ["running", "done", "failed", "needs_approval"]},
+    "status": {"type": "string", "enum": ["running", "done", "failed", "needs_approval", "waiting", "blocked"]},
     "created": {"type": "string", "description": "ISO 8601 시각"},
     "summary": {"type": "string", "description": "한두 문장 요약"},
     "artifacts": {
@@ -18,7 +18,8 @@
         "properties": {
           "type": {"type": "string", "description": "spec_yaml, kicad_sch, kicad_pcb, step, dxf, bom_csv, fw_src 등"},
           "path": {"type": "string"},
-          "commit": {"type": "string"}
+          "commit": {"type": "string"},
+          "sha256": {"type": "string", "description": "산출물 해시 (git 없을 때 추적용)"}
         }
       }
     },
@@ -62,6 +63,35 @@
           "multi": {"type": "boolean", "default": false},
           "answer": {"type": ["array", "null"], "items": {"type": "string"}}
         }
+      }
+    },
+    "req_id": {"type": "string", "description": "이 실행이 처리한 버스 요청"},
+    "session_id": {"type": "string", "description": "--resume용"},
+    "inputs": {
+      "type": "array",
+      "description": "실제로 읽은 입력",
+      "items": {
+        "type": "object",
+        "required": ["kind", "path"],
+        "properties": {"kind": {"type": "string"}, "path": {"type": "string"}, "sha256": {"type": "string"}}
+      }
+    },
+    "requests": {
+      "type": "array",
+      "description": "실행 중 올린 하위 요청. 배정 스크립트가 요청 파일로 만든다",
+      "items": {
+        "type": "object",
+        "required": ["topic", "goal"],
+        "properties": {"topic": {"type": "string"}, "goal": {"type": "string"}, "inputs": {"type": "array", "items": {"type": "object"}}}
+      }
+    },
+    "missing": {
+      "type": "array",
+      "description": "필수 입력이 없어 멈췄을 때 필요한 것",
+      "items": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {"kind": {"type": "string"}, "why": {"type": "string"}}
       }
     },
     "next": {"type": "string", "description": "다음 단계 제안 또는 실패 시 원인·해결 방법"},

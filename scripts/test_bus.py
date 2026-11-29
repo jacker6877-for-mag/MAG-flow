@@ -731,18 +731,40 @@ class TickTest(unittest.TestCase):
 
     def test_claude_launcher_command(self):
         from unittest import mock
-        req = {"req_id": "R-1", "topic": "parts.verify", "session_id": "S", "runs": 1}
+        req = {"req_id": "R-1", "topic": "parts.verify", "session_id": "S", "runs": 2}
         with mock.patch.object(self.flow.subprocess, "Popen") as popen, \
                 mock.patch.object(self.flow.shutil, "which", return_value=r"C:\x\claude.exe"):
-            self.flow.claude_launcher(self.p, req, "지시")
-            self.flow.claude_launcher(self.p, dict(req, runs=2), "재개")
-            self.flow.claude_launcher(self.p, dict(req, runs=3), "답")
+            self.flow.claude_launcher(self.p, req, "지시")  # runs와 무관: 세션을 연 적이 없으면 --session-id
+            self.flow.claude_launcher(self.p, dict(req, session_started=True), "재개")
+            self.flow.claude_launcher(self.p, dict(req, session_started=True, runs=1), "답")
         tail = ["--output-format", "json", "--permission-mode", "acceptEdits"]
         cmds = [c.args[0][1:] for c in popen.call_args_list]
         self.assertEqual(cmds[0], ["-p", "--agent", "parts", "--session-id", "S", *tail, "지시"])
         self.assertEqual(cmds[1], ["-p", "--resume", "S", *tail, "재개"])
         self.assertEqual(cmds[2][:3], ["-p", "--resume", "S"])
         self.assertEqual(popen.call_args.kwargs["cwd"], self.flow.REPO)
+
+    def test_session_started_tracking(self):
+        from unittest import mock
+        self.script({"parts.verify": [{"status": "done"}, {"$exit": 1}, {"status": "done"}]})
+        seen = []
+
+        def flaky(project, req, message):  # 1회: 실행 자체 실패, 2회: 실행됐지만 결과 없음, 3회: done
+            seen.append(dict(req))
+            if len(seen) == 1:
+                raise OSError("실행 실패 흉내")
+            return self.flow.fake_launcher(project, req, message)
+        req = self.post("parts.verify", [self.SPEC])
+        self.flow.run_until_idle(self.p, self.reg, flaky, agents_dir=self.agents_dir, timeout=30)
+        self.assertEqual(self.get(req)["status"], "done")
+        self.assertEqual([bool(r.get("session_started")) for r in seen], [False, False, True])
+        self.assertTrue(self.get(req)["session_started"])
+        with mock.patch.object(self.flow.subprocess, "Popen") as popen, \
+                mock.patch.object(self.flow.shutil, "which", return_value=r"C:\x\claude.exe"):
+            for r in seen:
+                self.flow.claude_launcher(self.p, r, "지시")
+        heads = [c.args[0][2] for c in popen.call_args_list]
+        self.assertEqual(heads, ["--agent", "--agent", "--resume"])  # 실행 실패 뒤 재시도는 여전히 새 세션
 
     def test_claude_not_exe_fails(self):
         from unittest import mock

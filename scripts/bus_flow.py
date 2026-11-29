@@ -88,7 +88,7 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
     req = {"req_id": req_id, "topic": topic, "from": frm, "parent": parent["req_id"] if parent else None,
            "root": root or req_id, "depth": depth, "goal": goal, "inputs": ins, "needed_by": None,
            "status": None, "attempt": 0, "runs": 0, "resumes": 0, "session_id": None, "task_id": None,
-           "waiting_on": [], "answers": None, "resume_kind": None, "result": None, "card": None, "resolution": None,
+           "waiting_on": [], "answers": None, "resume_kind": None, "session_started": False, "result": None, "card": None, "resolution": None,
            "detail": "", "missing": [], "created": bus_core._now(), "history": []}
 
     t = reg["topics"].get(topic)
@@ -120,8 +120,7 @@ def claude_launcher(project, req, message) -> subprocess.Popen:
         raise FileNotFoundError("claude 실행 파일을 찾을 수 없음 (PATH)")
     if Path(exe).suffix.lower() != ".exe":  # .cmd/.bat은 cmd.exe가 인자를 다시 해석한다
         raise RuntimeError(f"claude 실행 파일이 .exe가 아님: {exe} — cmd.exe 경유 실행은 인자 주입 위험")
-    if req["runs"] == 1:  # 세션을 처음 여는 실행. 재시도·재개·답은 모두 같은 세션을 이어 간다
-        head = ["--agent", _owner(bus_core.load_registry(), req["topic"]), "--session-id", req["session_id"]]
+    if not req.get("session_started"):  # 세션을 처음 여는 실행. 그 뒤 재시도·재개·답은 같은 세션을 이어 간다
         head = ["--agent", _owner(bus_core.load_registry(), req["topic"]), "--session-id", req["session_id"]]
     else:
         head = ["--resume", req["session_id"]]
@@ -398,6 +397,9 @@ def _launch_one(project, reg, launcher, req, procs):
         return False
     _start_reader(proc)
     procs[rid] = proc
+    if not req.get("session_started"):  # 이제부터 이 session_id는 --resume으로만 쓴다
+        req["session_started"] = True
+        bus_core.save(project, req)
     return True
 
 

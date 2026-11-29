@@ -21,6 +21,7 @@
 | 승인 처리 (v0.4) | Task 경계에서 처리: `needs_approval`로 종료 → 대시보드 선택 카드 → `--resume`으로 재개 |
 | 외부 접속 (v0.4) | 포트 직접 개방 금지, **VPN(Synology VPN/Tailscale/WireGuard)** 경유. 대시보드에 자유 입력 명령창 없음 |
 | 요구사항 인터뷰 UI (v0.4) | 1단계는 Claude Code의 선택형 질문(AskUserQuestion, 복수 선택)으로 구현 → 이후 대시보드 카드로 이전 |
+| 에이전트 간 통신 (v0.5) | 서브에이전트는 메인을 거치지 않고 **게시판**(`projects/<p>/98-Bus/`, `scripts/bus.py`)으로 요청을 주고받음. 메인은 최초 분할·감시·종합만 함. 상세: `shared/bus/bus.md`, 설계 `docs/superpowers/specs/2026-11-29-agent-bus-design.md` |
 | 미정 | 부품 자동 대체 범위, 형상관리 하네스화 |
 
 ---
@@ -66,6 +67,7 @@
   5. 단가
   - 우선순위로 결론이 안 나면 → 사용자에게 선택지 UI로 질문
 - ⚠️ C5 비용 상한만으로는 부족. **Task별 최대 반복 3회**를 추가. 무한루프가 비용 상한까지 돈을 다 쓰는 걸 막음.
+  - 게시판 기준 (v0.5): 요청 `attempt` 3, `depth` 3, 물린 쌍(`mech↔sch-pcb`, `sch-pcb↔parts`, `sch-pcb↔fw`) 왕복 3. 시간·비용 상한은 두지 않으며 root 전체 실행 횟수는 기록·표시만 한다. 설계 7.2 참고: `docs/superpowers/specs/2026-11-29-agent-bus-design.md`
 
 ### D. 도구
 - 회로 시뮬레이터 추천: **ngspice** (KiCad 내장, 무료). PC에 연결된 kicad-mcp-pro에 `sim_run_transient`, `sim_run_ac_analysis` 등 시뮬레이션 도구가 이미 있음. 보조로 LTspice(무료, 제조사 모델 많음).
@@ -204,7 +206,7 @@ keepouts:
 
 ## 6. 폴더 구조 제안
 
-> 2026-11-18: 프로젝트 폴더 트리는 CLAUDE.md의 '프로젝트 폴더 트리'(00-Spec ~ 99-Agent)로 대체됨. 아래 project-x 구조는 초안 기록.
+> 2026-11-18: 프로젝트 폴더 트리는 CLAUDE.md의 '프로젝트 폴더 트리'(00-Spec ~ 99-Agent)로 대체됨(에이전트 간 요청 게시판 `98-Bus/` 포함, 설계: `docs/superpowers/specs/2026-11-29-agent-bus-design.md`). 아래 project-x 구조는 초안 기록.
 
 ```
 project-x/                    # NAS Git 저장소 (LFS: *.f3d *.step *.zip *.pdf)

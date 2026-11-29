@@ -11,7 +11,7 @@
 
 ## 구조
 - 요구사항 에이전트 → 메인 감독 에이전트 → 서브에이전트(기구 / 회로·PCB / 부품 검증·시뮬레이션 / BOM / 펌웨어)
-- 서브에이전트끼리 직접 통신하지 않고 메인을 거친다.
+- 서브에이전트는 게시판(`projects/<p>/98-Bus/`, `scripts/bus.py`, 설명 `shared/bus/bus.md`)으로 요청을 주고받는다. 메인은 최초 분할·감시·종합만 한다.
 - 실행 환경: Claude Code CLI (로컬 Windows PC). Claude Agent SDK는 쓰지 않는다.
 - 대시보드(추후): 로컬 웹 서버가 `claude -p`를 실행하고 결과 JSON을 읽어 표시. 외부 접속은 VPN 경유.
 
@@ -62,6 +62,7 @@
 │  └─ 07-Reference/    사용자 전용 — 에이전트는 쓰지 않음
 ├─ 03-Firmware/        펌웨어 에이전트 (VS Code 작업 공간), 하위 트리 미정
 ├─ 04-Application/     하위 트리 미정
+├─ 98-Bus/             에이전트 간 요청 게시판 (bus.py가 관리)
 └─ 99-Agent/           에이전트 결과 JSON (<task_id>.json, 대시보드가 읽음)
 ```
 

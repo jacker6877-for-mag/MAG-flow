@@ -36,11 +36,13 @@
 - 시험 프로젝트:
   - `projects/test-product` spec v5 (계약 v5, 부품 정책 JLCPCB·LCSC 5단계)
   - `projects/interview-test` spec v1 — 처음부터 끝까지 시험 인터뷰 (질문 11회, 콘셉트 3안 + 부품·PCB 피드백 + 분해도·간섭 검사). 찾은 문제 6건 수정 완료
+- 에이전트 버스 구현 완료 (2026-11-29): 서브에이전트가 메인을 거치지 않고 게시판으로 요청을 주고받음
+  - `scripts/bus.py`(post·run·status·answer·provide·next·start·cancel), 등록부 `shared/bus/`, 프로젝트 폴더 `98-Bus/`
+  - 설명 `shared/bus/bus.md`, 설계 `docs/superpowers/specs/2026-11-29-agent-bus-design.md`
 
 ## 5. 다음 할 일
-1. **메인 감독 에이전트**: 승인된 spec을 받아 계약 검사 → route 항목·담당별 Task 분배 (계약이 준비돼 있어 바로 착수 가능)
-   — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
-2. 부품 검증 에이전트 (`.claude/agents/parts-verifier.md`) — interview-test 시험에서 서브에이전트 프롬프트로 쓴 내용이 출발점
+1. **부품 검증 에이전트(parts) — 게시판 계약(설계 9장)대로** (`.claude/agents/parts-verifier.md`) — interview-test 시험에서 서브에이전트 프롬프트로 쓴 내용이 출발점
+2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합 (브리프 `docs/briefs/2026-11-28_main-supervisor.md`)
 3. `git init` (현재 백업은 `_backup/YYMMDD*/` 폴더 복사)
 4. 체크리스트에서 보류한 항목(IP 시험 조건, EVT/DVT/PVT, 안전 요구, 수명·신뢰성, 보안, 유해물질)은 사용하다 필요하면 추가 (사용자 결정 2026-11-28)
 

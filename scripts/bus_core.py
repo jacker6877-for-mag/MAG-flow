@@ -102,25 +102,50 @@ def _lock_stale(path: Path) -> bool:
         return True
 
 
-def _try_lock(path: Path) -> bool:
-    if exclusive_create(path, str(os.getpid())):
-        return True
-    # shortcut: 두 프로세스가 같은 죽은 잠금을 동시에 회수하면 드물게 둘 다 잡을 수 있다. 실제로 겹치면 원자적 회수로 바꾼다
-    if _lock_stale(path):
+def _retry(fn):
+    """Windows는 다른 프로세스가 열어 둔 파일을 지우거나 교체하지 못한다(PermissionError). 최대 2초 다시 시도한다."""
+    deadline = time.monotonic() + 2
+    while True:
         try:
-            path.unlink(missing_ok=True)  # 잠금 파일은 상태 데이터가 아니라 _trash로 옮기지 않는다
+            return fn()
         except PermissionError:
-            return False
-        return exclusive_create(path, str(os.getpid()))
-    return False
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.02)
+
+
+def _unlink(path: Path) -> None:
+    _retry(lambda: path.unlink(missing_ok=True))  # 잠금·이전 위치 파일만 지운다 (상태 데이터 아님)
+
+
+def _try_lock(path: Path) -> bool:
+    me = str(os.getpid())
+    if exclusive_create(path, me):
+        return True
+    if not _lock_stale(path):
+        return False
+    # 회수는 .reclaim 배타 생성으로 한 프로세스만 한다. 다른 쪽이 먼저 회수해 새로 잡았으면 재확인에서 걸러진다
+    guard = path.with_name(path.name + ".reclaim")
+    if not exclusive_create(guard, me):
+        if _lock_stale(guard):  # 회수 도중 죽은 프로세스가 남긴 것. 이번 시도는 양보하고 다음 시도에서 회수한다
+            _unlink(guard)
+        return False
+    try:
+        if _lock_stale(path):
+            _unlink(path)
+        return exclusive_create(path, me)
+    finally:
+        _unlink(guard)
 
 
 def _release(path: Path) -> None:
-    try:
-        if path.read_text(encoding="utf-8").strip() == str(os.getpid()):
-            path.unlink()
-    except FileNotFoundError:
-        pass
+    def go():
+        try:
+            if path.read_text(encoding="utf-8").strip() == str(os.getpid()):
+                path.unlink()
+        except FileNotFoundError:
+            pass
+    _retry(go)
 
 
 def acquire_run_lock(project) -> bool:
@@ -166,53 +191,71 @@ def new_req_id(project) -> str:
 def _write_json(path: Path, data) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    _retry(lambda: os.replace(tmp, path))
 
 
 def save(project, req) -> None:
+    """호출자가 state_lock을 잡고 있어야 한다 (이 함수는 잠금을 잡지 않는다)."""
     ensure_dirs(project)
     target = "04-Closed" if is_closed(req) else STATUS_DIR[req["status"]]
     name = f"{req['req_id']}.json"
     _write_json(bus_dir(project) / target / name, req)
     for d in _DIRS:
         if d != target:  # 같은 요청의 이전 위치라서 지워도 데이터 손실이 아니다
-            (bus_dir(project) / d / name).unlink(missing_ok=True)
+            _unlink(bus_dir(project) / d / name)
     if target != "02-Claimed":  # claim 잠금을 풀어야 재시도(open 복귀) 때 다시 claim할 수 있다
-        (bus_dir(project) / "02-Claimed" / f"{req['req_id']}.lock").unlink(missing_ok=True)
+        _unlink(bus_dir(project) / "02-Claimed" / f"{req['req_id']}.lock")
 
 
-def _newest(paths):
-    return max(paths, key=lambda x: x.stat().st_mtime_ns)  # 저장 도중 멈춰 두 곳에 남았으면 새 쪽이 맞다
+def _read_newest(paths):
+    """후보 중 가장 새 파일을 읽는다. 읽는 사이 옮겨지거나 지워진 파일은 건너뛴다. 없으면 None."""
+    stamped = []
+    for x in paths:
+        try:
+            stamped.append((x.stat().st_mtime_ns, x))
+        except FileNotFoundError:
+            pass
+    for _, x in sorted(stamped, reverse=True):  # 저장 도중 멈춰 두 곳에 남았으면 새 쪽이 맞다
+        try:
+            return json.loads(_retry(lambda: x.read_text(encoding="utf-8")))
+        except FileNotFoundError:
+            continue
+    return None
 
 
 def load(project, req_id) -> dict:
-    found = [x for x in (bus_dir(project) / d / f"{req_id}.json" for d in _DIRS) if x.exists()]
-    if not found:
-        raise FileNotFoundError(f"요청 없음: {req_id}")
-    return json.loads(_newest(found).read_text(encoding="utf-8"))
+    for _ in range(5):  # 다른 프로세스가 폴더를 옮기는 중이면 다시 찾는다
+        req = _read_newest([bus_dir(project) / d / f"{req_id}.json" for d in _DIRS])
+        if req is not None:
+            return req
+    raise FileNotFoundError(f"요청 없음: {req_id}")
 
 
 def list_requests(project) -> list[dict]:
+    """state_lock 없이 부르면 그 순간의 스냅샷이다. 옮겨지는 중인 요청은 빠질 수 있다."""
     by_id = {}
     for d in _DIRS:
         for x in (bus_dir(project) / d).glob("*.json"):
             by_id.setdefault(x.stem, []).append(x)
-    return [json.loads(_newest(v).read_text(encoding="utf-8")) for _, v in sorted(by_id.items())]
+    out = (_read_newest(v) for _, v in sorted(by_id.items()))
+    return [r for r in out if r is not None]
 
 
 def claim(project, req_id) -> bool:
+    """호출자가 state_lock을 잡고 있어야 한다. claim 자체의 배타성은 .lock의 O_EXCL 생성이 보장한다."""
     lock = bus_dir(project) / "02-Claimed" / f"{req_id}.lock"
     if not exclusive_create(lock, str(os.getpid())):
         return False
     req = load(project, req_id)
     if req["status"] != "open":
-        lock.unlink(missing_ok=True)
+        _unlink(lock)
         return False
     transition(project, req, "claimed", "bus")
     return True
 
 
 def transition(project, req, to_status, by, detail="", cost_usd=None) -> None:
+    """호출자가 state_lock을 잡고 있어야 한다. events의 runs = 같은 root 아래 모든 요청의 runs 합."""
     from_status = req.get("status")
     at = _now()
     req["status"] = to_status
@@ -222,13 +265,7 @@ def transition(project, req, to_status, by, detail="", cost_usd=None) -> None:
     req.setdefault("history", []).append(entry)
     save(project, req)
     root_id = req.get("root") or req["req_id"]
-    if root_id == req["req_id"]:
-        runs = req.get("runs", 0)
-    else:
-        try:
-            runs = load(project, root_id).get("runs", 0)
-        except FileNotFoundError:
-            runs = 0
+    runs = sum(r.get("runs", 0) for r in list_requests(project) if (r.get("root") or r["req_id"]) == root_id)
     ev = {"at": at, "req_id": req["req_id"], "root": root_id, "topic": req.get("topic"), "agent": by,
           "from_status": from_status, "to_status": to_status, "detail": detail, "cost_usd": cost_usd,
           "runs": runs}

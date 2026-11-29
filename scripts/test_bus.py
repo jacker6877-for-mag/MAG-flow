@@ -84,6 +84,39 @@ def _make_ids(args):
     return [bus_core.new_req_id(project) for _ in range(n)]
 
 
+def _read_loop(path, started, secs):  # 잠금·요청 파일을 계속 열어 읽는 쪽 (대기자·대시보드 흉내)
+    started.set()
+    end = time.time() + secs
+    while time.time() < end:
+        try:
+            with open(path, encoding="utf-8") as f:  # 절반쯤은 열어 둔 채로 있게 한다
+                f.read()
+                time.sleep(0.005)
+        except OSError:
+            pass
+        time.sleep(0.005)
+
+
+def _flip_loop(project, ids, secs):
+    end = time.time() + secs
+    while time.time() < end:
+        for i in ids:
+            req = bus_core.load(project, i)
+            bus_core.transition(project, req, "waiting" if req["status"] == "open" else "open", "bus")
+
+
+def _reclaim_all(args):
+    projects, t0 = args
+    time.sleep(max(0, t0 - time.time()))
+    return [n for n, p in enumerate(projects) if bus_core.acquire_run_lock(p)]
+
+
+def _dead_pid() -> int:
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
+
+
 class CoreTest(unittest.TestCase):
     def setUp(self):
         self.p = _tmp_project()
@@ -106,6 +139,72 @@ class CoreTest(unittest.TestCase):
         self.assertFalse(bus_core.claim(self.p, "R-20261129-0001"))
         bus_core.transition(self.p, bus_core.load(self.p, "R-20261129-0001"), "open", "bus", "재시도")
         self.assertTrue(bus_core.claim(self.p, "R-20261129-0001"))
+
+    def test_release_while_reader(self):
+        lock = bus_core.bus_dir(self.p) / "state.lock"
+        started = multiprocessing.Event()
+        with bus_core.state_lock(self.p):
+            reader = multiprocessing.Process(target=_read_loop, args=(str(lock), started, 3))
+            reader.start()
+            started.wait(30)
+            time.sleep(0.3)
+        self.assertFalse(lock.exists())
+        reader.join()
+        with bus_core.state_lock(self.p):
+            pass
+
+    def test_save_while_file_open(self):
+        req = _mk(self.p, "R-20261129-0001")
+        path = bus_core.bus_dir(self.p) / "01-Open" / "R-20261129-0001.json"
+        for to in ("open", "waiting"):  # 같은 폴더 교체(os.replace) / 폴더 이동(이전 위치 삭제)
+            f = open(path, encoding="utf-8")
+            t = __import__("threading").Timer(0.5, f.close)
+            t.start()
+            bus_core.transition(self.p, req, to, "bus")
+            t.join()
+        self.assertEqual(bus_core.load(self.p, "R-20261129-0001")["status"], "waiting")
+        self.assertFalse(path.exists())
+
+    def test_list_during_saves(self):
+        ids = [f"R-20261129-{i:04d}" for i in range(1, 21)]
+        for i in ids:
+            _mk(self.p, i)
+        saver = multiprocessing.Process(target=_flip_loop, args=(self.p, ids, 3))
+        saver.start()
+        end = time.time() + 3
+        while time.time() < end:
+            got = bus_core.list_requests(self.p)  # 예외 없이 읽혀야 한다
+            self.assertLessEqual(len(got), 20)
+            self.assertTrue(all(r["req_id"] in ids for r in got))
+        saver.join()
+        self.assertEqual(saver.exitcode, 0)
+        self.assertEqual(len(bus_core.list_requests(self.p)), 20)
+
+    def test_reclaim_race(self):
+        dead = _dead_pid()
+        projects = []
+        for n in range(40):
+            p = self.p.parent / f"회수 {n:02d}"
+            bus_core.ensure_dirs(p)
+            (bus_core.bus_dir(p) / "bus.lock").write_text(str(dead), encoding="utf-8")
+            projects.append(p)
+        t0 = time.time() + 2
+        with multiprocessing.Pool(4) as pool:
+            got = pool.map(_reclaim_all, [(projects, t0)] * 4)
+        flat = sorted(n for g in got for n in g)
+        self.assertEqual(flat, list(range(40)))  # 잠금마다 정확히 1개가 잡는다
+        self.assertEqual(list((bus_core.bus_dir(projects[0])).glob("*.reclaim")), [])
+
+    def test_runs_cumulative(self):
+        root = _mk(self.p, "R-20261129-0001")
+        root["runs"] = 2
+        bus_core.save(self.p, root)
+        child = {"req_id": "R-20261129-0002", "root": "R-20261129-0001", "topic": "parts.verify",
+                 "status": "open", "runs": 1, "history": []}
+        bus_core.save(self.p, child)
+        bus_core.transition(self.p, child, "claimed", "bus")
+        ev = json.loads((bus_core.bus_dir(self.p) / "events.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual(ev["runs"], 3)
 
     def test_run_lock_single(self):
         self.assertTrue(bus_core.acquire_run_lock(self.p))

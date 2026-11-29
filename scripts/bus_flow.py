@@ -483,10 +483,15 @@ def answer(project, req_id, choices: list[str], file: str | None = None) -> dict
         if not choices or any(c not in card.get("options", []) for c in choices):
             raise ValueError(f"선택지에 없음: {choices} (선택지: {card.get('options')})")
         if req["topic"].startswith("gate."):
-            if "통과" in choices:
+            gate = req["topic"][len("gate."):]
+            if "통과" in choices and req.get("stale"):  # 카드를 연 뒤 입력이 바뀌었다: 다시 확인받는다
+                req["stale"] = False
+                req["card"] = {**card, "question": f"{gate} 입력이 바뀜 — 다시 확인 후 통과?"}
+                bus_core.transition(project, req, "needs_approval", "bus", "입력 변경, 다시 확인 필요")
+            elif "통과" in choices:
                 bus_core.transition(project, req, "done", "user", "통과")
                 import bus_pipeline  # 지연 import: bus_pipeline이 bus_flow를 import한다
-                bus_pipeline._pass_gate(project, req["topic"][len("gate."):])
+                bus_pipeline._pass_gate(project, gate)
         elif req["status"] == "unhandled":
             c = choices[0]
             if c == "파일을 직접 지정":

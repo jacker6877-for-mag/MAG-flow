@@ -989,22 +989,74 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(state["gates"]["gate_pinmap"], "passed")
         self.assertNotIn("gate_pinmap", state["review"])
 
-    def test_review_rerun_stage(self):
+    PCB_ARTS = [{"type": "kicad_pcb", "path": "01-Case/kicad_pcb.yaml"}, {"type": "pinmap", "path": "01-Case/pinmap.yaml"}]
+
+    def _pcb_in_review(self, arts, extra=None):
         for k in ("parts_verified", "interface", "kicad_pcb", "pinmap"):
             self.provide(k)
         self.assertNotIn("pcb", self.ready())  # gives가 모두 있다
         self.provide("parts_verified", "v2\n")
         self.assertIn("pcb", self.ready())
-        (self.p / "fake_script.json").write_text(json.dumps({"stage.pcb": [{"status": "done", "artifacts": [
-            {"type": "pinmap", "path": "01-Case/pinmap.yaml"}]}]}), encoding="utf-8")
+        (self.p / "fake_script.json").write_text(json.dumps({"stage.pcb": [{"status": "done", "artifacts": arts,
+                                                                            **(extra or {})}]}), encoding="utf-8")
         req = self.start("pcb")
         self.assertNotIn("pcb", self.ready())  # 열린 root 요청
+        return req
+
+    def test_review_rerun_stage(self):
+        req = self._pcb_in_review(self.PCB_ARTS)
         self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents_dir=self.agents_dir)
         self.assertEqual(bus_core.load(self.p, req["req_id"])["status"], "done")
         state = self.pl.load_state(self.p)
         self.assertNotIn("pcb", state["review"])
-        self.assertEqual(state["artifacts"]["pinmap"]["by"], "sch-pcb")
+        self.assertEqual(state["artifacts"]["pinmap"]["by"], "sch-pcb")  # 내용이 같아도(False) 기록 성공
         self.assertNotIn("pcb", self.ready())
+
+    def test_rerun_missing_gives_keeps_review(self):
+        for arts in (self.PCB_ARTS[1:], [self.PCB_ARTS[0], {"type": "pinmap", "path": "01-Case/없음.yaml"}]):
+            with self.subTest(arts=arts):
+                self.setUp()
+                self._pcb_in_review(arts)
+                self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents_dir=self.agents_dir)
+                self.assertIn("pcb", self.pl.load_state(self.p)["review"])
+                self.assertIn("재검토 표시 유지", (bus_core.bus_dir(self.p) / "bus.log").read_text(encoding="utf-8"))
+
+    def test_stale_stage_records_nothing(self):
+        req = self._pcb_in_review(self.PCB_ARTS, {"$sleep": 2})
+        procs, deadline = {}, time.monotonic() + 30
+        while bus_core.load(self.p, req["req_id"])["status"] != "running":
+            self.assertLess(time.monotonic(), deadline)
+            procs = self.flow.tick(self.p, self.reg, self.flow.fake_launcher, procs=procs, agents_dir=self.agents_dir)
+        self.provide("parts_verified", "v3\n")  # 실행 중 입력 변경
+        self.assertTrue(bus_core.load(self.p, req["req_id"])["stale"])
+        while procs:
+            procs = self.flow.tick(self.p, self.reg, self.flow.fake_launcher, procs=procs, agents_dir=self.agents_dir)
+            time.sleep(0.05)
+        self.assertEqual(bus_core.load(self.p, req["req_id"])["status"], "done")
+        state = self.pl.load_state(self.p)
+        self.assertEqual(state["artifacts"]["pinmap"]["by"], "user")
+        self.assertIn("pcb", state["review"])
+        self.assertIn("pcb", self.ready())  # 사용자가 다시 돌린다
+        self.assertIn("기록 안 함", (bus_core.bus_dir(self.p) / "bus.log").read_text(encoding="utf-8"))
+
+    def test_stale_gate_needs_recheck(self):
+        self.provide("pinmap")
+        req = self.start("gate_pinmap")
+        self.provide("pinmap", "v2\n")
+        self.assertTrue(bus_core.load(self.p, req["req_id"])["stale"])
+        got = self.flow.answer(self.p, req["req_id"], ["통과"])
+        self.assertEqual((got["status"], got["stale"]), ("needs_approval", False))
+        self.assertEqual(got["card"]["question"], "gate_pinmap 입력이 바뀜 — 다시 확인 후 통과?")
+        self.assertEqual(got["card"]["options"], ["통과", "보류"])
+        self.assertNotIn("gate_pinmap", self.pl.load_state(self.p)["gates"])
+        self.assertEqual(self.flow.answer(self.p, req["req_id"], ["통과"])["status"], "done")
+        state = self.pl.load_state(self.p)
+        self.assertEqual(state["gates"]["gate_pinmap"], "passed")
+        self.assertNotIn("gate_pinmap", state["review"])
+
+    def test_artifacts_not_list(self):
+        self.pl.on_stage_done(self.p, self.reg, {"req_id": "R-1", "topic": "stage.parts_1"}, {"artifacts": "x"})
+        self.assertEqual(self.pl.load_state(self.p)["artifacts"], {})
 
     def test_provide_rejects_non_artifact(self):
         for kind in ("gate_1", "parts_1", "spec", "없는것"):

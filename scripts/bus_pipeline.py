@@ -43,17 +43,28 @@ def _record_artifact(project, reg, kind, path, by) -> bool:
     changed = old is None or old.get("sha256") != sha
     state["artifacts"][kind] = {"path": Path(path).as_posix(), "sha256": sha, "by": by, "at": bus_core._now()}
     if old is not None and changed:
-        stages = reg["stages"]
+        stages, marked = reg["stages"], {}
         for stage, s in stages.items():
             if kind in s.get("needs", []):
-                state["review"][stage] = f"{kind} 변경"
+                marked[stage] = f"{kind} 변경"
                 if "gate" in s:  # 입력이 바뀐 게이트는 다시 승인받아야 하고, 게이트 뒤 단계도 재검토 대상이다
                     state["gates"].pop(stage, None)
                     for nxt, t in stages.items():
                         if stage in t.get("needs", []):
-                            state["review"][nxt] = f"{kind} 변경 ({stage} 재승인 필요)"
+                            marked[nxt] = f"{kind} 변경 ({stage} 재승인 필요)"
+        state["review"].update(marked)
+        _mark_stale(project, reg, marked)  # 이번에 표시한 단계만: 이미 표시된 단계의 재실행 요청은 새 입력으로 돈다
     _save_state(project, state)
     return changed
+
+
+def _mark_stale(project, reg, stages) -> None:
+    """호출자가 state_lock을 잡고 있어야 한다. 재검토 표시된 단계의 열린 root 요청은 바뀌기 전 입력으로 돌고 있다."""
+    topics = {_topic(reg, st) for st in stages if st in reg["stages"]}
+    for r in bus_core.list_requests(project):
+        if r["topic"] in topics and not r.get("parent") and not bus_core.is_closed(r) and not r.get("stale"):
+            r["stale"] = True
+            bus_core.save(project, r)
 
 
 def record_artifact(project, reg, kind, path, by) -> bool:
@@ -136,15 +147,30 @@ def on_stage_done(project, reg, req, result: dict) -> None:
     s = reg["stages"].get(stage)
     if not s:
         return
-    for a in result.get("artifacts", []):
+    if req.get("stale"):  # 실행 중 입력 산출물이 바뀌었다. review 표시를 남겨 사용자가 다시 돌리게 한다
+        bus_flow._log(project, f"{req['req_id']} 입력 변경 후 끝난 실행 — 기록 안 함")
+        return
+    arts = result.get("artifacts", [])
+    if not isinstance(arts, list):
+        bus_flow._log(project, f"{req['req_id']} artifacts가 목록이 아님, 빈 목록으로 봄: {arts!r}")
+        arts = []
+    ok = set()
+    for a in arts:
         if not (isinstance(a, dict) and isinstance(a.get("type"), str) and isinstance(a.get("path"), str)):
             bus_flow._log(project, f"{req['req_id']} 산출물 항목 형식 오류, 건너뜀: {a!r}")
             continue
         if a["type"] in s.get("gives", []):
             try:
                 _record_artifact(project, reg, a["type"], a["path"], s["owner"])
+                ok.add(a["type"])
             except (OSError, ValueError) as e:  # 산출물 하나의 오류로 나머지 기록을 잃지 않는다
                 bus_flow._log(project, f"{req['req_id']} 산출물 기록 실패 {a['type']} {a['path']}: {e!r}")
     state = load_state(project)
-    if state["review"].pop(stage, None) is not None:  # 다시 실행해 끝났으니 재검토 완료
+    if stage not in state["review"]:
+        return
+    lack = [g for g in s.get("gives", []) if g not in ok]
+    if lack:
+        bus_flow._log(project, f"{req['req_id']} 산출물 빠짐 {', '.join(lack)} — 재검토 표시 유지")
+    else:  # 다시 실행해 모든 산출물을 냈으니 재검토 완료
+        del state["review"][stage]
         _save_state(project, state)

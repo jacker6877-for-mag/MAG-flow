@@ -88,7 +88,7 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
     req = {"req_id": req_id, "topic": topic, "from": frm, "parent": parent["req_id"] if parent else None,
            "root": root or req_id, "depth": depth, "goal": goal, "inputs": ins, "needed_by": None,
            "status": None, "attempt": 0, "runs": 0, "resumes": 0, "session_id": None, "task_id": None,
-           "waiting_on": [], "answers": None, "result": None, "card": None, "resolution": None,
+           "waiting_on": [], "answers": None, "resume_kind": None, "result": None, "card": None, "resolution": None,
            "detail": "", "missing": [], "created": bus_core._now(), "history": []}
 
     t = reg["topics"].get(topic)
@@ -115,8 +115,13 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
 # ---- 실행기 (Launcher = Callable[[Path, dict, str], Popen]) ----
 
 def claude_launcher(project, req, message) -> subprocess.Popen:
-    exe = shutil.which("claude") or "claude"  # Windows: claude.cmd는 전체 경로로 줘야 CreateProcess가 찾는다
-    if req["resumes"] == 0 and not req.get("answers"):
+    exe = shutil.which("claude")
+    if not exe:
+        raise FileNotFoundError("claude 실행 파일을 찾을 수 없음 (PATH)")
+    if Path(exe).suffix.lower() != ".exe":  # .cmd/.bat은 cmd.exe가 인자를 다시 해석한다
+        raise RuntimeError(f"claude 실행 파일이 .exe가 아님: {exe} — cmd.exe 경유 실행은 인자 주입 위험")
+    if req["runs"] == 1:  # 세션을 처음 여는 실행. 재시도·재개·답은 모두 같은 세션을 이어 간다
+        head = ["--agent", _owner(bus_core.load_registry(), req["topic"]), "--session-id", req["session_id"]]
         head = ["--agent", _owner(bus_core.load_registry(), req["topic"]), "--session-id", req["session_id"]]
     else:
         head = ["--resume", req["session_id"]]
@@ -213,9 +218,7 @@ def _check_result(project, reg, req, owner):
 
 
 def _reopen(project, req, detail, cost=None):
-    req["attempt"] = req.get("attempt", 0) + 1
-    if not req.get("resumes") and not req.get("answers"):
-        req["session_id"] = None  # 첫 실행 세션을 다시 --session-id로 쓰면 이미 있는 id라 실패한다. 새로 시작한다
+    req["attempt"] = req.get("attempt", 0) + 1  # session_id·answers·resume_kind는 그대로: 같은 세션에 같은 지시를 다시 보낸다
     bus_core.transition(project, req, "open", "bus", detail, cost)
 
 
@@ -237,6 +240,7 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
     if err or res["status"] == "failed":
         return _fail(project, reg, req, err or res.get("summary") or "실패", cost)
     st = res["status"]
+    req["answers"] = req["resume_kind"] = None  # 이번 지시가 처리됐다. 실패 재시도 때는 남겨 같은 지시를 다시 보낸다
     req["result"] = f"99-Agent/{req['task_id']}.json"
     req["detail"] = res.get("summary") or ""
     if st == "blocked":
@@ -301,34 +305,57 @@ def _handle_cancelled(project, procs):
 
 
 def _resume_parents(project):
-    """호출자가 state_lock을 잡고 있어야 한다."""
+    """호출자가 state_lock을 잡고 있어야 한다. 하위가 취소됐으면 조용히 재개하지 않고 사용자에게 묻는다 (설계 7.1)."""
     by_id = {r["req_id"]: r for r in bus_core.list_requests(project)}
     for req in by_id.values():
         if req["status"] != "waiting":  # cancelled 부모는 여기서 걸러진다
             continue
-        if all(c in by_id and bus_core.is_closed(by_id[c]) for c in req.get("waiting_on", [])):
-            try:
-                req["resumes"] = req.get("resumes", 0) + 1
-                bus_core.transition(project, req, "open", "bus", "하위 요청 완료")
-            except Exception as e:
-                _log(project, f"{req['req_id']} 재개 오류: {e!r}")
+        kids = req.get("waiting_on", [])
+        if not all(c in by_id and bus_core.is_closed(by_id[c]) for c in kids):
+            continue
+        try:
+            gone = [c for c in kids if by_id[c]["status"] == "cancelled"]
+            if gone:
+                req["card"] = {"question": f"하위 요청 취소됨: {', '.join(gone)}", "options": ["계속", "취소"],
+                               "kind": "limit"}
+                bus_core.transition(project, req, "needs_approval", "bus", req["card"]["question"])
+            else:
+                _resume(project, req, "children", "bus", "하위 요청 완료")
+        except Exception as e:
+            _log(project, f"{req['req_id']} 재개 오류: {e!r}")
+
+
+def _resume(project, req, kind, by, detail):
+    req["resumes"] = req.get("resumes", 0) + 1
+    req["resume_kind"] = kind
+    bus_core.transition(project, req, "open", by, detail)
+
+
+def _prefix(project):
+    """claude는 cwd=REPO로 돈다. 에이전트에게 줄 경로는 REPO 기준(안 되면 절대 경로)으로 바꾼다."""
+    p = Path(project).resolve()
+    return p.relative_to(REPO).as_posix() if p.is_relative_to(REPO) else p.as_posix()
 
 
 def _message(project, req):
-    rid, tid = req["req_id"], req["task_id"]
-    if not req.get("answers") and not req.get("resumes"):
-        return (f"요청 파일: 98-Bus/02-Claimed/{rid}.json\ntask_id: {tid}\n"
-                f"결과를 99-Agent/{tid}.json 에 schemas/agent-result.schema.json 형식으로 쓴다. "
-                "다른 담당의 값이 필요하면 requests[]에 적고 status: waiting 으로 끝낸다.")
-    if req.get("answers"):
-        msg = f"사용자 답: {', '.join(req['answers'])}"
-    else:
+    rid, tid, pre = req["req_id"], req["task_id"], _prefix(project)
+    kind = req.get("resume_kind")
+    if not kind:  # 첫 실행 (실패 뒤 재시도도 같은 지시)
+        return (f"요청 파일: {pre}/98-Bus/02-Claimed/{rid}.json\ntask_id: {tid}\n"
+                f"결과를 {pre}/99-Agent/{tid}.json 에 schemas/agent-result.schema.json 형식으로 쓴다. "
+                "다른 담당의 값이 필요하면 requests[]에 적고 status: waiting 으로 끝낸다.\n"
+                f"artifacts[]·requests[].inputs 경로는 프로젝트 폴더({pre}) 기준 상대 경로로 쓴다.")
+    parts = []
+    if kind in ("answer", "limit"):
+        parts.append(f"사용자 답: {', '.join(req.get('answers') or [])}")
+    kids = req.get("waiting_on", [])
+    if kind in ("children", "limit") and kids:
         lines = []
-        for c in req.get("waiting_on", []):
+        for c in kids:
             ch = bus_core.load(project, c)
-            lines.append(f"{c} {ch['topic']} {ch['status']} {ch.get('result') or '-'}")
-        msg = "하위 요청 결과:\n" + "\n".join(lines)
-    return msg + f"\ntask_id: {tid}\n결과를 99-Agent/{tid}.json 에 쓴다."  # 재개마다 task_id가 바뀌므로 알려 준다
+            lines.append(f"{c} {ch['topic']} {ch['status']} " + (f"{pre}/{ch['result']}" if ch.get("result") else "-"))
+        parts.append("하위 요청 결과:\n" + "\n".join(lines))
+    return "\n".join(parts) + f"\ntask_id: {tid}\n결과를 {pre}/99-Agent/{tid}.json 에 쓴다."  # 재개마다 task_id가 바뀐다
 
 
 def _input_problem(project, req):
@@ -371,9 +398,6 @@ def _launch_one(project, reg, launcher, req, procs):
         return False
     _start_reader(proc)
     procs[rid] = proc
-    if req.get("answers"):
-        req["answers"] = None
-        bus_core.save(project, req)
     return True
 
 
@@ -423,11 +447,16 @@ def run_until_idle(project, reg, launcher, agents=None, agents_dir: Path = AGENT
 # ---- 복구·취소·답 ----
 
 def recover(project) -> int:
-    """02-Claimed에 남은 claimed/running 요청(실행 프로세스 없음)을 open으로 되돌린다 (설계 7.4)."""
+    """02-Claimed에 남은 claimed/running 요청(실행 프로세스 없음)을 open으로 되돌린다 (설계 7.4). 반환: 처리한 수."""
     with bus_core.state_lock(project):
         stuck = [r for r in bus_core.list_requests(project) if r["status"] in ("claimed", "running")]
+        limit = bus_core.load_registry()["limits"]["attempt"]
         for req in stuck:
-            _reopen(project, req, "재시작 복구")
+            if req.get("attempt", 0) < limit - 1:
+                _reopen(project, req, "재시작 복구")
+            else:  # 마지막 허용 시도 중에 죽었다
+                req["detail"] = "재시작 복구: 시도 상한 초과"
+                bus_core.transition(project, req, "failed", "bus", req["detail"])
     return len(stuck)
 
 
@@ -463,9 +492,29 @@ def answer(project, req_id, choices: list[str], file: str | None = None) -> dict
             else:
                 req["resolution"] = "skip"
                 bus_core.transition(project, req, "unhandled", "user", "이 값 없이 진행")
-        elif card.get("kind") == "limit" and "취소" in choices:
-            bus_core.transition(project, req, "cancelled", "user", "취소")
+        elif card.get("kind") == "limit":
+            _answer_limit(project, req, "취소" in choices)
         else:
-            req["answers"] = list(choices)
+            req["answers"], req["resume_kind"] = list(choices), "answer"
             bus_core.transition(project, req, "open", "user", f"사용자 답: {', '.join(choices)}")
         return req
+
+
+def _answer_limit(project, req, cancel):
+    """상한·순환·하위 취소 카드. 그 전에 이미 올린 하위 요청도 함께 처리한다 (부분 팬아웃)."""
+    reqs = bus_core.list_requests(project)
+    if cancel:
+        family, grew = {req["req_id"]}, True
+        while grew:  # 이 요청 아래 모든 자손
+            new = {r["req_id"] for r in reqs if r.get("parent") in family} - family
+            family, grew = family | new, bool(new)
+        for r in reqs:
+            if r["req_id"] in family and r["req_id"] != req["req_id"] and not bus_core.is_closed(r):
+                bus_core.transition(project, r, "cancelled", "user", f"상위 {req['req_id']} 취소")
+        return bus_core.transition(project, req, "cancelled", "user", "취소")
+    by_id = {r["req_id"]: r for r in reqs}
+    if not all(c in by_id and bus_core.is_closed(by_id[c]) for c in req.get("waiting_on", [])):
+        req["answers"] = None
+        return bus_core.transition(project, req, "waiting", "user", "계속: 올린 하위 요청을 기다림")
+    req["answers"] = ["계속"]
+    _resume(project, req, "limit", "user", "계속")

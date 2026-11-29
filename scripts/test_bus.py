@@ -514,7 +514,9 @@ class TickTest(unittest.TestCase):
         self.assertEqual((child["status"], child["depth"], child["root"]), ("done", 1, parent["req_id"]))
         resume = self.messages()[-1]
         self.assertTrue(resume.startswith("하위 요청 결과:\n"), resume)
-        self.assertIn(f"{child['req_id']} parts.verify done 99-Agent/{child['task_id']}.json", resume)
+        pre = self.flow._prefix(self.p)
+        self.assertIn(f"{child['req_id']} parts.verify done {pre}/99-Agent/{child['task_id']}.json", resume)
+        self.assertIn(f"{pre}/99-Agent/{parent['req_id']}.2.json", resume)
         self.assertIn(f"{parent['req_id']}.2", resume)  # 재개 실행의 task_id도 알려 준다
 
     def test_no_result_file_retries(self):
@@ -729,17 +731,140 @@ class TickTest(unittest.TestCase):
 
     def test_claude_launcher_command(self):
         from unittest import mock
-        req = {"req_id": "R-1", "topic": "parts.verify", "session_id": "S", "resumes": 0, "answers": None}
-        with mock.patch.object(self.flow.subprocess, "Popen") as popen:
+        req = {"req_id": "R-1", "topic": "parts.verify", "session_id": "S", "runs": 1}
+        with mock.patch.object(self.flow.subprocess, "Popen") as popen, \
+                mock.patch.object(self.flow.shutil, "which", return_value=r"C:\x\claude.exe"):
             self.flow.claude_launcher(self.p, req, "지시")
-            self.flow.claude_launcher(self.p, dict(req, resumes=1), "재개")
-            self.flow.claude_launcher(self.p, dict(req, answers=["A"]), "답")
+            self.flow.claude_launcher(self.p, dict(req, runs=2), "재개")
+            self.flow.claude_launcher(self.p, dict(req, runs=3), "답")
         tail = ["--output-format", "json", "--permission-mode", "acceptEdits"]
         cmds = [c.args[0][1:] for c in popen.call_args_list]
         self.assertEqual(cmds[0], ["-p", "--agent", "parts", "--session-id", "S", *tail, "지시"])
         self.assertEqual(cmds[1], ["-p", "--resume", "S", *tail, "재개"])
         self.assertEqual(cmds[2][:3], ["-p", "--resume", "S"])
         self.assertEqual(popen.call_args.kwargs["cwd"], self.flow.REPO)
+
+    def test_claude_not_exe_fails(self):
+        from unittest import mock
+        req = self.post("parts.verify", [self.SPEC])
+        with mock.patch.object(self.flow.shutil, "which", return_value=r"C:\x\claude.cmd"), \
+                mock.patch.object(self.flow.subprocess, "Popen") as popen:
+            self.flow.run_until_idle(self.p, self.reg, self.flow.claude_launcher, agents_dir=self.agents_dir,
+                                     timeout=30)
+        popen.assert_not_called()
+        got = self.get(req)
+        self.assertEqual(got["status"], "failed")
+        self.assertIn(r"claude 실행 파일이 .exe가 아님: C:\x\claude.cmd", got["detail"])
+
+    def test_messages_use_project_prefix(self):
+        self.assertEqual(self.flow._prefix(self.flow.REPO / "projects" / "시험 01"), "projects/시험 01")
+        pre = self.p.resolve().as_posix()  # 임시 프로젝트는 REPO 밖 → 절대 경로
+        self.assertEqual(self.flow._prefix(self.p), pre)
+        self.script({"parts.verify": [{"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        first = self.messages()[0]
+        self.assertIn(f"요청 파일: {pre}/98-Bus/02-Claimed/{req['req_id']}.json", first)
+        self.assertIn(f"결과를 {pre}/99-Agent/{req['req_id']}.1.json", first)
+        self.assertIn(f"artifacts[]·requests[].inputs 경로는 프로젝트 폴더({pre}) 기준 상대 경로로 쓴다.", first)
+
+    def test_answer_survives_failed_retry(self):
+        ask = {"status": "needs_approval", "approvals": [{"id": "q1", "question": "어느 쪽?", "options": ["A", "B"]}]}
+        self.script({"parts.verify": [ask, {"$exit": 1}, {"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        session = self.get(req)["session_id"]
+        self.flow.answer(self.p, req["req_id"], ["A"])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["runs"], got["session_id"], got["answers"]), ("done", 3, session, None))
+        self.assertEqual(len(self.messages()), 3)
+        self.assertTrue(all(m.startswith("사용자 답: A") for m in self.messages()[1:]), self.messages())
+
+    def test_children_resume_survives_failed_retry(self):
+        self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"$exit": 1}, {"status": "done"}],
+                     "parts.verify": [{"status": "done"}]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["runs"], got["resumes"]), ("done", 3, 1))
+        lines = (bus_core.bus_dir(self.p) / "fake_messages.jsonl").read_text(encoding="utf-8").splitlines()
+        mine = [m["message"] for m in map(json.loads, lines) if m["req_id"] == parent["req_id"]]
+        self.assertEqual([m.startswith("하위 요청 결과:\n") for m in mine], [False, True, True])
+
+    def test_cancelled_child_asks_parent(self):
+        parent, child = self._parent_waiting_child_running({"$sleep": 30, "status": "done"})
+        with bus_core.state_lock(self.p):
+            bus_core.transition(self.p, self.get(child), "cancelled", "user")
+        self.tick_until(lambda: self.get(parent)["status"] != "waiting")
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["resumes"]), ("needs_approval", 0))
+        self.assertEqual(got["card"]["question"], f"하위 요청 취소됨: {child['req_id']}")
+        self.assertEqual(got["card"]["options"], ["계속", "취소"])
+        self.flow.answer(self.p, parent["req_id"], ["계속"])
+        self.run_idle()
+        self.assertEqual(self.get(parent)["status"], "done")
+        last = self.messages()[-1]
+        self.assertIn("사용자 답: 계속", last)
+        self.assertIn(f"{child['req_id']} parts.verify cancelled", last)
+
+    def _fanout_hits_limit(self, child_script):
+        items = []
+        for i in range(4):
+            (self.p / f"후보 {i}.yaml").write_text(str(i), encoding="utf-8")
+            items.append({"topic": "parts.verify", "goal": "x",
+                          "inputs": [self.SPEC, {"kind": "file", "path": f"후보 {i}.yaml"}]})
+        self.script({"sch.netlist": [{"status": "waiting", "requests": items}, {"status": "done"}],
+                     "parts.verify": [child_script]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.tick_until(lambda: self.get(parent)["status"] == "needs_approval")
+        got = self.get(parent)
+        self.assertIn("왕복 3회 초과", got["card"]["question"])
+        self.assertEqual(len(got["waiting_on"]), 3)
+        return parent, got["waiting_on"]
+
+    def test_partial_fanout_cancel(self):
+        parent, kids = self._fanout_hits_limit({"$sleep": 30, "status": "done"})
+        self.tick_until(lambda: bool(self.procs))
+        proc = next(iter(self.procs.values()))
+        self.flow.answer(self.p, parent["req_id"], ["취소"])
+        self.assertEqual([self.get(r)["status"] for r in [parent["req_id"], *kids]], ["cancelled"] * 4)
+        self.tick()
+        proc.wait(10)
+        self.assertEqual(self.procs, {})
+
+    def test_partial_fanout_continue(self):
+        parent, kids = self._fanout_hits_limit({"$sleep": 0.3, "status": "done"})
+        self.flow.answer(self.p, parent["req_id"], ["계속"])
+        self.assertEqual(self.get(parent)["status"], "waiting")
+        self.tick_until(lambda: self.get(parent)["status"] == "done", 60)  # 이미 띄운 자식이 self.procs에 있다
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["resumes"]), ("done", 1))
+        last = self.messages()[-1]
+        self.assertTrue(last.startswith("하위 요청 결과:\n"), last)
+        for k in kids:
+            self.assertIn(f"{k} parts.verify done", last)
+
+    def test_recover_attempt_limit(self):
+        req = self.post("parts.verify", [self.SPEC])
+        with bus_core.state_lock(self.p):
+            r = self.get(req)
+            r["attempt"] = 2
+            bus_core.save(self.p, r)
+            self.assertTrue(bus_core.claim(self.p, req["req_id"]))
+        self.assertEqual(self.flow.recover(self.p), 1)
+        got = self.get(req)
+        self.assertEqual((got["status"], got["detail"]), ("failed", "재시작 복구: 시도 상한 초과"))
+
+    def test_group_concurrency(self):
+        self.reg["groups"] = {"kicad": ["sch-pcb", "parts"]}
+        self.script({"parts.verify": [{"$sleep": 2, "status": "done"}],
+                     "sch.netlist": [{"$sleep": 2, "status": "done"}]})
+        a = self.post("parts.verify", [self.SPEC])
+        b = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.tick()
+        self.assertEqual(sorted(self.get(r)["status"] for r in (a, b)), ["open", "running"])
+        self.assertEqual(len(self.procs), 1)
 
     def test_launch_error_fails(self):
         def broken(project, req, message):

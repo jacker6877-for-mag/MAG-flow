@@ -43,9 +43,15 @@ def _record_artifact(project, reg, kind, path, by) -> bool:
     changed = old is None or old.get("sha256") != sha
     state["artifacts"][kind] = {"path": Path(path).as_posix(), "sha256": sha, "by": by, "at": bus_core._now()}
     if old is not None and changed:
-        for stage, s in reg["stages"].items():
+        stages = reg["stages"]
+        for stage, s in stages.items():
             if kind in s.get("needs", []):
                 state["review"][stage] = f"{kind} 변경"
+                if "gate" in s:  # 입력이 바뀐 게이트는 다시 승인받아야 하고, 게이트 뒤 단계도 재검토 대상이다
+                    state["gates"].pop(stage, None)
+                    for nxt, t in stages.items():
+                        if stage in t.get("needs", []):
+                            state["review"][nxt] = f"{kind} 변경 ({stage} 재승인 필요)"
     _save_state(project, state)
     return changed
 
@@ -56,6 +62,9 @@ def record_artifact(project, reg, kind, path, by) -> bool:
 
 
 def provide(project, reg, kind, path) -> bool:
+    gives = {g for s in reg["stages"].values() for g in s.get("gives", [])}
+    if kind not in gives:  # 단계·게이트 이름, spec, 오타는 산출물이 아니다
+        raise ValueError(f"지정할 수 없는 산출물 종류: {kind} (가능: {', '.join(sorted(gives))})")
     return record_artifact(project, reg, kind, path, "user")
 
 
@@ -63,6 +72,7 @@ def _pass_gate(project, gate) -> None:
     """호출자가 state_lock을 잡고 있어야 한다 (bus_flow.answer 훅)."""
     state = load_state(project)
     state["gates"][gate] = "passed"
+    state["review"].pop(gate, None)
     _save_state(project, state)
 
 
@@ -87,7 +97,9 @@ def _not_ready(project, reg, stage, state, reqs) -> str | None:
     lack = [n for n in s["needs"] if not have(state, project, n)]
     if lack:
         return f"시작 조건 미충족: {', '.join(lack)}"
-    if "gate" in s:
+    if stage in state["review"]:
+        pass  # 재검토 표시된 단계는 산출물이 있어도 다시 실행할 수 있다
+    elif "gate" in s:
         if state["gates"].get(stage) == "passed":
             return "이미 통과한 게이트"
     elif all(g in state["artifacts"] for g in s.get("gives", [])):
@@ -125,8 +137,14 @@ def on_stage_done(project, reg, req, result: dict) -> None:
     if not s:
         return
     for a in result.get("artifacts", []):
-        if a.get("type") in s.get("gives", []):
+        if not (isinstance(a, dict) and isinstance(a.get("type"), str) and isinstance(a.get("path"), str)):
+            bus_flow._log(project, f"{req['req_id']} 산출물 항목 형식 오류, 건너뜀: {a!r}")
+            continue
+        if a["type"] in s.get("gives", []):
             try:
                 _record_artifact(project, reg, a["type"], a["path"], s["owner"])
             except (OSError, ValueError) as e:  # 산출물 하나의 오류로 나머지 기록을 잃지 않는다
                 bus_flow._log(project, f"{req['req_id']} 산출물 기록 실패 {a['type']} {a['path']}: {e!r}")
+    state = load_state(project)
+    if state["review"].pop(stage, None) is not None:  # 다시 실행해 끝났으니 재검토 완료
+        _save_state(project, state)

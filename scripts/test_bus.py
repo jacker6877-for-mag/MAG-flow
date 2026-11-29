@@ -970,11 +970,55 @@ class PipelineTest(unittest.TestCase):
         self.assertTrue(self.provide("pinmap"))
         self.assertEqual(self.pl.load_state(self.p)["review"], {})
         self.assertFalse(self.provide("pinmap"))  # 같은 내용
+        self.pl.pass_gate(self.p, "gate_pinmap")
         self.assertTrue(self.provide("pinmap", "v2\n"))
-        review = self.pl.load_state(self.p)["review"]
-        self.assertIn("gate_pinmap", review)
-        self.assertNotIn("firmware", review)
-        self.assertEqual(review["gate_pinmap"], "pinmap 변경")
+        state = self.pl.load_state(self.p)
+        self.assertEqual(sorted(state["review"]), ["bom", "firmware", "gate_pinmap"])  # 게이트 너머 한 단계까지
+        self.assertEqual(state["review"]["gate_pinmap"], "pinmap 변경")
+        self.assertNotIn("gate_pinmap", state["gates"])  # 통과 취소
+
+    def test_gate_rerun_clears_review(self):
+        self.provide("pinmap")
+        self.pl.pass_gate(self.p, "gate_pinmap")
+        self.assertNotIn("gate_pinmap", self.ready())
+        self.provide("pinmap", "v2\n")
+        self.assertIn("gate_pinmap", self.ready())
+        req = self.start("gate_pinmap")
+        self.flow.answer(self.p, req["req_id"], ["통과"])
+        state = self.pl.load_state(self.p)
+        self.assertEqual(state["gates"]["gate_pinmap"], "passed")
+        self.assertNotIn("gate_pinmap", state["review"])
+
+    def test_review_rerun_stage(self):
+        for k in ("parts_verified", "interface", "kicad_pcb", "pinmap"):
+            self.provide(k)
+        self.assertNotIn("pcb", self.ready())  # gives가 모두 있다
+        self.provide("parts_verified", "v2\n")
+        self.assertIn("pcb", self.ready())
+        (self.p / "fake_script.json").write_text(json.dumps({"stage.pcb": [{"status": "done", "artifacts": [
+            {"type": "pinmap", "path": "01-Case/pinmap.yaml"}]}]}), encoding="utf-8")
+        req = self.start("pcb")
+        self.assertNotIn("pcb", self.ready())  # 열린 root 요청
+        self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents_dir=self.agents_dir)
+        self.assertEqual(bus_core.load(self.p, req["req_id"])["status"], "done")
+        state = self.pl.load_state(self.p)
+        self.assertNotIn("pcb", state["review"])
+        self.assertEqual(state["artifacts"]["pinmap"]["by"], "sch-pcb")
+        self.assertNotIn("pcb", self.ready())
+
+    def test_provide_rejects_non_artifact(self):
+        for kind in ("gate_1", "parts_1", "spec", "없는것"):
+            with self.assertRaises(ValueError):
+                self.provide(kind)
+        self.assertEqual(self.pl.load_state(self.p)["artifacts"], {})
+
+    def test_stage_done_bad_entries_skipped(self):
+        self.write("02-PCB/_temp/x.yaml", "후보: 1\n")
+        req = {"req_id": "R-1", "topic": "stage.parts_1"}
+        self.pl.on_stage_done(self.p, self.reg, req, {"artifacts": [
+            {"type": None, "path": "02-PCB/_temp/x.yaml"}, {"type": "parts_candidates", "path": None}, "x",
+            {"type": "parts_candidates", "path": "02-PCB/_temp/x.yaml"}]})
+        self.assertEqual(self.pl.load_state(self.p)["artifacts"]["parts_candidates"]["by"], "parts")
 
     def test_parts_verified_review(self):
         self.provide("parts_verified")

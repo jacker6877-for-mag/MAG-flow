@@ -898,5 +898,91 @@ class TickTest(unittest.TestCase):
         self.assertIn("실행 실패", got["detail"])
 
 
+class PipelineTest(unittest.TestCase):
+    def setUp(self):
+        import bus_flow
+        import bus_pipeline
+        self.flow, self.pl = bus_flow, bus_pipeline
+        self.reg = bus_core.load_registry()
+        self.p = _tmp_project()
+        self.agents_dir = self.p.parent / "agents"
+        self.agents_dir.mkdir()
+        for name in ("parts", "mech", "sch-pcb", "fw", "bom"):
+            (self.agents_dir / f"{name}.md").write_text("시험", encoding="utf-8")
+        self.write("00-Spec/spec.yaml", "name: 시험\n")
+
+    def write(self, rel, text):
+        (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.p / rel).write_text(text, encoding="utf-8")
+        return rel
+
+    def provide(self, kind, text="v1\n"):
+        return self.pl.provide(self.p, self.reg, kind, self.write(f"01-Case/{kind}.yaml", text))
+
+    def ready(self):
+        return self.pl.ready_stages(self.p, self.reg)
+
+    def start(self, stage):
+        return self.pl.start_stage(self.p, self.reg, stage, agents_dir=self.agents_dir)
+
+    def test_initial_ready(self):
+        self.assertEqual(self.ready(), ["parts_1", "mech_concept"])
+
+    def test_provided_artifacts_unlock(self):
+        self.provide("interface")
+        self.provide("parts_candidates")
+        self.assertIn("schematic", self.ready())
+
+    def test_start_unready_raises(self):
+        with self.assertRaises(ValueError) as cm:
+            self.start("pcb")
+        self.assertIn("parts_verified", str(cm.exception))
+
+    def test_gate_flow(self):
+        self.provide("parts_candidates")
+        self.provide("exposed_parts")
+        self.assertIn("gate_1", self.ready())
+        req = self.start("gate_1")
+        self.assertEqual((req["topic"], req["status"]), ("gate.gate_1", "needs_approval"))
+        self.assertEqual(sorted(i["kind"] for i in req["inputs"]), ["exposed_parts", "parts_candidates"])
+        self.assertNotIn("gate_1", self.ready())  # 열린 root 요청이 있다
+        self.flow.answer(self.p, req["req_id"], ["통과"])
+        self.assertEqual(self.pl.load_state(self.p)["gates"], {"gate_1": "passed"})
+        self.assertIn("interface", self.ready())
+        self.assertNotIn("gate_1", self.ready())
+
+    def test_stage_done_records(self):
+        (self.p / "fake_script.json").write_text(json.dumps({"stage.parts_1": [{"status": "done", "artifacts": [
+            {"type": "parts_candidates", "path": "02-PCB/_temp/x.yaml"},
+            {"type": "netlist", "path": "02-PCB/_temp/y.net"}]}]}), encoding="utf-8")
+        self.write("02-PCB/_temp/x.yaml", "후보: 1\n")
+        self.write("02-PCB/_temp/y.net", "x\n")
+        req = self.start("parts_1")
+        self.assertEqual(req["inputs"][0]["path"], "00-Spec/spec.yaml")
+        self.assertNotIn("parts_1", self.ready())
+        self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents_dir=self.agents_dir)
+        state = self.pl.load_state(self.p)
+        self.assertEqual(state["artifacts"]["parts_candidates"]["by"], "parts")
+        self.assertNotIn("netlist", state["artifacts"])  # gives에 없는 종류는 기록하지 않는다
+        self.assertNotIn("parts_1", self.ready())
+
+    def test_change_marks_review(self):
+        self.assertTrue(self.provide("pinmap"))
+        self.assertEqual(self.pl.load_state(self.p)["review"], {})
+        self.assertFalse(self.provide("pinmap"))  # 같은 내용
+        self.assertTrue(self.provide("pinmap", "v2\n"))
+        review = self.pl.load_state(self.p)["review"]
+        self.assertIn("gate_pinmap", review)
+        self.assertNotIn("firmware", review)
+        self.assertEqual(review["gate_pinmap"], "pinmap 변경")
+
+    def test_parts_verified_review(self):
+        self.provide("parts_verified")
+        self.provide("parts_verified", "v2\n")
+        review = self.pl.load_state(self.p)["review"]
+        self.assertIn("pcb", review)
+        self.assertIn("bom", review)
+
+
 if __name__ == "__main__":
     unittest.main()

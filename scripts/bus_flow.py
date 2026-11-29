@@ -263,6 +263,9 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
             if child["req_id"] not in req["waiting_on"]:
                 req["waiting_on"].append(child["req_id"])
     bus_core.transition(project, req, st, owner, req["detail"], cost)
+    if st == "done" and req["topic"].startswith("stage."):
+        import bus_pipeline  # 지연 import: bus_pipeline이 bus_flow를 import한다
+        bus_pipeline.on_stage_done(project, reg, req, res)
 
 
 # ---- 배정 루프 ----
@@ -480,8 +483,10 @@ def answer(project, req_id, choices: list[str], file: str | None = None) -> dict
         if not choices or any(c not in card.get("options", []) for c in choices):
             raise ValueError(f"선택지에 없음: {choices} (선택지: {card.get('options')})")
         if req["topic"].startswith("gate."):
-            if "통과" in choices:  # state 반영은 Task 5
+            if "통과" in choices:
                 bus_core.transition(project, req, "done", "user", "통과")
+                import bus_pipeline  # 지연 import: bus_pipeline이 bus_flow를 import한다
+                bus_pipeline._pass_gate(project, req["topic"][len("gate."):])
         elif req["status"] == "unhandled":
             c = choices[0]
             if c == "파일을 직접 지정":

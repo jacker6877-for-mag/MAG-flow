@@ -1,0 +1,108 @@
+# 전달 계약 — 요구사항 에이전트(생산자) → 메인 감독 에이전트(소비자)
+# 대상: projects/<프로젝트>/00-Spec/spec.yaml
+# 사람용 설명: shared/contracts/spec.md   검사: python scripts/check_spec_contract.py <spec.yaml>
+#
+# on_missing   — 값이 없을 때 (키 없음, null, "", 빈 목록)
+# on_undecided — state가 undecided/accepted_undecided이거나 값이 undecided·미정일 때 (생략 시 on_missing과 같음)
+#   block : 메인은 작업을 나누지 않고 요구사항 에이전트로 되돌린다
+#   route : 메인은 진행하되 owner 에이전트에 "미정 해결" Task를 만들고, 그 값에 기대는 Task는 보류한다
+#   allow : 그대로 진행 (기록만)
+# owner        — 이 값을 채우거나 소비하는 에이전트 (requirements | main | mech | sch-pcb | parts | bom | fw | user)
+# allow_empty  — 빈 목록이 "해당 없음"이라는 뜻으로 유효한 필드
+# when         — 조건부 필드: 조건이 참일 때만 검사 ("경로 ~ 문자열" = 값에 문자열 포함, "경로 !~ 문자열" = 포함 안 함)
+# each_requires — 목록 필드: 각 항목(dict)에 있어야 하는 키. 빠지면 on_missing. 문자열 항목("없음")은 검사 안 함
+#
+# 변경 이력
+#   v1 2026-11-27 최초
+#   v2 2026-11-27 power.protection, sensors.list 항목별 성능 사양(range·accuracy·interval_s) 필수
+#   v3 2026-11-27 설계 착수 정보: pcb.special_signals·max_internal_V, firmware.fault_handling·debug_lock,
+#                 certification.standards·mandatory_cert(판매 제품) 필수. PCB 외곽·커넥터·전원 트리·기구 제조/서비스·펌웨어 모드 등 route
+#   v4 2026-11-27 verification.acceptance·production_test·calibration(센서 있을 때) route
+#   v5 2026-11-27 production.parts_policy 필수, mechanical.appearance·overview.external_docs route
+
+contract_version: 5
+
+fields:
+  # --- 메타·승인 ---
+  - {path: meta.project,          on_missing: block, owner: requirements}
+  - {path: meta.version,          on_missing: block, owner: requirements}
+  - {path: meta.status,           on_missing: block, owner: requirements, equals: approved}
+  - {path: meta.approved,         on_missing: block, owner: requirements}
+
+  # --- 개요 ---
+  - {path: overview.product_type, on_missing: block, owner: requirements}
+  - {path: overview.purpose,      on_missing: block, owner: requirements}
+  - {path: overview.external_docs, on_missing: route, owner: user}   # 호스트 규격서 등. 해당 없음은 [없음]
+
+  # --- 전원 ---
+  - {path: power.sources,           on_missing: block, owner: requirements}
+  - {path: power.input_range.min_V, on_missing: block, owner: requirements}
+  - {path: power.input_range.max_V, on_missing: block, owner: requirements}
+  - {path: power.protection,        on_missing: block, owner: requirements, each_requires: [type, where]}   # 노출 커넥터별 ESD·역극성 등
+  - {path: power.rails,             on_missing: route, owner: sch-pcb}
+  - {path: power.low_power,         on_missing: route, owner: parts}
+  - {path: power.power_tree,        on_missing: route, owner: sch-pcb}   # 레일 시퀀싱
+  - {path: power.per_module_peak_mA, on_missing: route, owner: parts, when: "overview.product_type ~ 모듈"}
+
+  # --- 통신 ---
+  - {path: comms.wired,     on_missing: block, owner: requirements}
+  - {path: comms.wireless,  on_missing: block, owner: requirements}
+  - {path: comms.host_link, on_missing: block, owner: requirements, when: "overview.product_type ~ 모듈"}
+
+  # --- 센서·출력 ---
+  - {path: sensors.list,          on_missing: block, owner: requirements, each_requires: [type, range, accuracy, interval_s]}   # 부품 선정 기준
+  - {path: outputs.exposed_parts, on_missing: route, owner: mech}
+
+  # --- 회로·PCB 설계 조건 ---
+  - {path: pcb.special_signals,      on_missing: block, owner: requirements}   # 고속·RF·차동. 해당 없음은 [없음]
+  - {path: pcb.max_internal_V,       on_missing: block, owner: requirements}   # 절연·연면거리·안전 규격 적용 여부
+  - {path: pcb.board_outline.source, on_missing: route, owner: mech}           # 외곽·홀·높이 제한 DXF
+  - {path: pcb.connectors,           on_missing: route, owner: sch-pcb}        # 외부 커넥터 전체 목록·핀 배정
+  - {path: pcb.deliverables,         on_missing: allow, owner: user}           # 없으면 JLCPCB 세트 기본
+
+  # --- MCU ---
+  - {path: mcu.family, on_missing: block, on_undecided: route, owner: parts}
+
+  # --- 기구 ---
+  - {path: mechanical.size.x_mm, on_missing: block, owner: requirements}
+  - {path: mechanical.size.y_mm, on_missing: block, owner: requirements}
+  - {path: mechanical.size.z_mm, on_missing: block, owner: requirements}
+  - {path: mechanical.concept,   on_missing: route, owner: mech}
+  - {path: mechanical.manufacturing.method, on_missing: route, owner: mech}
+  - {path: mechanical.service,   on_missing: route, owner: mech}
+  - {path: mechanical.appearance, on_missing: route, owner: mech}   # 색상·로고·라벨·포장
+
+  # --- 펌웨어 ---
+  - {path: firmware.features,  on_missing: route, owner: fw}
+  - {path: firmware.framework, on_missing: route, owner: fw}
+  - {path: firmware.modes,     on_missing: route, owner: fw}
+  - {path: firmware.fault_handling, on_missing: block, owner: requirements}   # 워치독·브라운아웃 등
+  - {path: firmware.debug_lock, on_missing: block, owner: requirements}       # 출하 시 읽기 보호
+
+  # --- 검증·양산 준비 ---
+  - {path: verification.acceptance,      on_missing: route, owner: main}      # 요구별 검증 방법·합격 기준
+  - {path: verification.production_test, on_missing: route, owner: sch-pcb}   # 테스트·기록 패드
+  - {path: verification.calibration,     on_missing: route, owner: fw, when: "sensors.list ~ type"}   # 센서 항목이 있을 때
+
+  # --- 인증·생산 ---
+  - {path: certification.market, on_missing: route, owner: user}
+  - {path: certification.standards,      on_missing: block, on_undecided: route, owner: user, when: "certification.market !~ 내부용"}   # 규격마다 sources
+  - {path: certification.mandatory_cert, on_missing: block, on_undecided: route, owner: user, when: "certification.market !~ 내부용"}   # 측정기기·의료 등
+  - {path: production.pcb_maker, on_missing: block, owner: requirements}   # L1 DFM 기준 공정을 정함
+  - {path: production.parts_policy, on_missing: block, owner: requirements}   # 부품 에이전트 판단 기준
+  - {path: production.layers,    on_missing: route, owner: sch-pcb}
+  - {path: production.target_cost, on_missing: route, on_undecided: allow, owner: bom}
+  - {path: production.deadline,    on_missing: allow, owner: user}
+
+  # --- 등록부 (키는 반드시 있어야 함, 빈 목록 허용) ---
+  - {path: user_specified_parts, on_missing: block, owner: requirements, allow_empty: true}
+  - {path: consistency_checks,   on_missing: block, owner: requirements, allow_empty: true}
+  - {path: open_items,           on_missing: block, owner: requirements, allow_empty: true}
+  - {path: sources,              on_missing: block, owner: requirements, allow_empty: true}
+
+# 필드 외 규칙 (check_spec_contract.py가 검사)
+rules:
+  conflict_register: "consistency_checks 중 result: fail → 모순. 하나라도 있으면 block"
+  missing_register: "open_items 항목은 item·needed_by 필수. owner 없으면 메인이 정한다"
+  inferred: "source: inferred 값은 '확인 필요'로 owner에게 넘긴다. 사실로 쓰지 않고, L1 판단 근거로 쓰지 않는다"
+  sources: "sources 항목은 claim·url 필수 (page·retrieved 권장)"

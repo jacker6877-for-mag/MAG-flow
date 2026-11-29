@@ -1,0 +1,53 @@
+# HANDOFF — claude.ai 대화에서 Claude Code로 이관
+
+> 작성: 2026-11-18, 갱신: 2026-11-28 (요구사항 에이전트 완료). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
+> Claude Code 세션은 이 문서와 `docs/architecture.md`를 기준으로 이어서 작업한다.
+
+## 1. 지금까지의 흐름
+1. 멀티 에이전트 구조 결정: 메인 감독 에이전트가 Task를 서브에이전트에 분배하고, 검증된 결과를 받아 통합.
+2. 하네스 설계 질문 리스트(A~J) 작성 → 사용자 답변 및 아키텍처 초안 수령 (`harness-questions-answered.md`).
+3. 검토 v0.2 → 사용자 결정 반영 v0.3 → 실행 환경 결정 v0.4 (`architecture.md`).
+
+## 2. 확정된 결정
+- 규칙 우선순위: **DFM(Hard) > 사용자 개발 관점(Soft)**. Soft 규칙은 사용하며 피드백으로 수정.
+- 기구: 3D프린터로 확인 → 사출. 구배 등은 금형 업체가 변경 → 에이전트는 구배 설계 안 함.
+- Fusion 360: STEP만 출력. 특정 요청 시에만 구속 없는 히스토리 모델로 변환.
+- 회로: 전원 **레일당** 벌크 캡 3개 이상.
+- PCB: GND Pour Outline 이격 **0.3mm 이상**. 규칙 6번(종단 Top/횡단 Bottom) 우선 → 1번(레이어 변경 최소화).
+- 서브에이전트 출력: md 필수 아님. 대시보드가 현황·결과물·검증 데이터를 보여줄 수 있으면 됨 → 공통 JSON(`schemas/agent-result.schema.json`).
+- 실행 환경: Claude Code CLI. **Claude Agent SDK 미사용.**
+- 대시보드: 로컬 PC를 서버로 사용, 외부 접속은 DDNS가 있으나 **VPN 경유** 권장(포트 직접 개방 금지). 자유 입력 명령창 없음.
+- 승인: Task 경계에서 `needs_approval`로 종료 → 사용자 선택 → `--resume`으로 재개.
+
+## 3. 미정 항목
+- 부품 자동 대체 허용 범위 (결정 전까지 모든 대체는 승인 필요)
+- 형상관리: 에이전트 vs 하네스 (추천: 기본 하네스 자동 커밋, 판단 필요 시에만 에이전트)
+- 충돌 우선순위 (제안: 안전 > DFM > 기구 기능 > 디자인 > 단가)
+- PART-S01에 "재고 충분 + JLCPCB Basic 우선" 추가 여부
+
+## 4. 현재 단계: 1단계 요구사항 에이전트 — 완료 (2026-11-28)
+- 구현: `.claude/skills/requirements-interview/` (`/requirements-interview`). 스킬로 만든 이유: 서브에이전트는 실행 중 사용자에게 질문할 수 없음
+- 체크리스트 87항목 (`checklist.yaml`): 일반 하드웨어 설계 착수 정보 조사(`docs/research/2026-11-27_hw-design-inputs.md`) + 1·2·3순위 보완 반영
+- 전달 계약 v5 (`shared/contracts/spec.contract.yaml`, 설명 `spec.md`, 검사 `scripts/check_spec_contract.py`, 자체 시험 15건)
+  - block: 보호 회로, 센서별 범위·정확도·주기, PCB 특수 신호·최대 전압, 고장 대응·디버그 출하, 적용 규격·법정 인증(판매 제품), 부품 정책 등
+  - route: 전원 트리, PCB 외곽, 커넥터, 제조·분해·외관, 펌웨어 모드, 수용 기준·생산 테스트·교정 등 → 담당 에이전트
+- 기구 콘셉트: Fusion 360 시안(STEP, 약 5초) → 확정안만 히스토리 모델(`--history`). `scripts/fusion/run_fusion.py`
+  - Fusion 멈춤 시 강제 종료·재실행·1회 재시도, 시작 메뉴 바로가기 런처 사용, MCP 호출 시간 제한
+- 시험 프로젝트:
+  - `projects/test-product` spec v5 (계약 v5, 부품 정책 JLCPCB·LCSC 5단계)
+  - `projects/interview-test` spec v1 — 처음부터 끝까지 시험 인터뷰 (질문 11회, 콘셉트 3안 + 부품·PCB 피드백 + 분해도·간섭 검사). 찾은 문제 6건 수정 완료
+
+## 5. 다음 할 일
+1. **메인 감독 에이전트**: 승인된 spec을 받아 계약 검사 → route 항목·담당별 Task 분배 (계약이 준비돼 있어 바로 착수 가능)
+   — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
+2. 부품 검증 에이전트 (`.claude/agents/parts-verifier.md`) — interview-test 시험에서 서브에이전트 프롬프트로 쓴 내용이 출발점
+3. `git init` (현재 백업은 `_backup/YYMMDD*/` 폴더 복사)
+4. 체크리스트에서 보류한 항목(IP 시험 조건, EVT/DVT/PVT, 안전 요구, 수명·신뢰성, 보안, 유해물질)은 사용하다 필요하면 추가 (사용자 결정 2026-11-28)
+
+## 6. 참고: 사용자 환경
+- Windows PC, KiCad 10.0, Fusion 360, ESP-IDF, VS Code, GitHub, Notion, Synology NAS(Git 활용 검토), DDNS 보유
+- 부품 구매: 엘레파츠, LCSC / 제작: JLCPCB (SMT 포함)
+- 로컬 MCP: kicad, kicad-mcp-pro, Autodesk Fusion
+
+## 7. 평가 기록
+- 2026-11-20 요구사항 에이전트 골든 레퍼런스 비교: `docs/evaluations/2026-11-20_requirements-agent.md`

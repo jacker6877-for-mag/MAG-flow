@@ -1,0 +1,147 @@
+# 기능 명세서 템플릿 — 요구사항 에이전트 출력 (projects/<이름>/00-Spec/spec.yaml)
+# value 값의 출처: user(사용자 답변) | reference(레퍼런스 분석) | inferred(추정, 확인 필요)
+# 결정 상태: decided | undecided | accepted_undecided(사용자가 미정으로 진행 승인)
+
+meta:
+  project: ""
+  version: 1
+  contract_version: 5      # 전달 계약 버전 (shared/contracts/spec.md)
+  status: draft            # draft | approved
+  created: ""              # YYYY-MM-DD
+  approved: ""
+  approved_by: user
+
+overview:
+  product_type: {value: "", source: user, state: decided}
+  purpose: ""
+  scenarios:
+    - {who: "", where: "", how: "", duration: ""}
+  environment: []
+  quantity: ""
+  references:
+    - {type: link, value: "", note: ""}
+  external_docs: []        # [{name: 호스트 규격서, url: "", state: 받을 예정}]
+
+power:
+  sources: []              # [USB, 배터리, 포고핀, DC 잭]
+  input_range: {min_V: null, max_V: null, note: "", source: user}   # 전달 계약 block 필드
+  peak_current_mA: {value: null, scope: "", source: user, state: undecided}   # 공급 가능 최대 또는 모듈당 허용 피크
+  protection: []           # [{type: ESD, where: 포고핀, level: "±4kV 접촉/±8kV 기중", source: user}] — ESD | 역극성 | 과전류 | 돌입전류 | 서지·과전압
+  battery: {type: "", capacity_mAh: null, runtime_target: ""}
+  charging: []
+  rails: []                # [{name: 3V3, voltage: 3.3, est_current_mA: null}]
+  power_path: ""
+  power_tree: {sequencing: "", note: ""}   # P4 레일 켜짐 순서 (부하별 전류는 rails[].est_current_mA)
+  low_power: ""
+  budget_estimate:         # 2단계 일관성 검토 결과
+    total_active_mA: null
+    total_sleep_uA: null
+    basis: ""
+
+comms:
+  wired: []
+  wireless: []
+  usb: {role: [], connector: ""}
+  external_bus: []
+  wired_detail: []         # [{bus: RS-485, speed_bps: 115200, length_m: 50}]
+  host_link:               # 모듈/확장 보드일 때 (checklist host_link)
+    connector: ""
+    bus: []
+    topology: ""           # 1:1 | 1:N 공유 버스 | 데이지 체인
+    arbitration: ""
+    extra_signals: []      # 웨이크, 인터럽트, 모듈 감지 …
+    speed_bps: null
+    level_V: null
+    passthrough: ""
+    max_modules: null
+    pinout: []             # [{pin: 1, signal: VIN}] — 3단계 핀 배정 검토 대상
+
+sensors:
+  list: []                 # 센서마다 성능 사양 (부품 선정 기준, 단위 필수)
+  #  - {type: 온습도, range: "-10~60°C / 0~100%RH", accuracy: "±0.5°C / ±3%RH", interval_s: 5, response_s: 8, source: user}
+  inputs: []
+  analog_in: []
+
+outputs:
+  display: []
+  indicators: []
+  actuators: []
+  exposed_parts:           # 기구 에이전트 승인 대상
+    - {part: "", preferred_position: "", note: ""}
+
+pcb:                       # 회로·PCB 설계 조건 (checklist pcb)
+  special_signals: []      # P2 [없음] | 고속 | RF | 차동·임피던스
+  max_internal_V: {value: "", ac_mains: false, source: user}   # P3 절연·연면거리 결정
+  board_outline: {source: "", dxf: "", keepout: [], max_height_mm: null}   # P1 기구 에이전트가 확정
+  connectors: []           # P5 [{name: USB-C, position: "", pinout: []}]
+  deliverables: []         # P7 [Gerber, 드릴, BOM, 좌표, STEP, 회로도 PDF, KiCad 원본]
+
+mcu:
+  family: ""
+  compute: ""
+  memory: []
+  debug: []
+  interface_count:         # 2단계 검토용 추정치
+    uart: null
+    i2c: null
+    spi: null
+    adc: null
+    gpio: null
+
+mechanical:
+  size: {x_mm: null, y_mm: null, z_mm: null, source: user}
+  mounting: ""
+  modular: false
+  ip_rating: ""
+  temp_range: ""
+  thermal: {separation: "", cooling: "", source: user}   # 측정부-발열부 분리, 방열 방식
+  material: ""
+  appearance: {color: "", logo: "", label: "", packaging: ""}   # 인증 마크·시리얼 라벨 위치 포함
+  manufacturing: {method: "", key_tolerance_mm: null, source: user}   # M5
+  service: ""              # M3 분해 불필요 | 나사 분해 | 일부 교체
+  cable_entry: []          # M4 [{cable: "", position: ""}]
+  concept:                 # 요구사항 단계 기구 콘셉트 (기구 에이전트의 출발점, 확정 형상 아님)
+    selected: ""           # A | B | C | 섞기 설명
+    options: []            # [{id: A, name: "", assembly: "", pros: [], cons: [], image: "00-Spec/01-Concept/concept_A.svg"}]
+
+firmware:
+  features: []             # 동작 순서대로
+  framework: ""
+  update: []
+  data: []
+  modes: []                # F1 [저전력 슬립, 고장·안전, 업데이트, 서비스]
+  timing: []               # F3 [{item: 부팅, max_s: 1}]
+  fault_handling: []       # F2 [워치독, 브라운아웃, 쓰기 보호, 안전 상태]
+  diagnostics: []          # F5 [리셋 원인, 오류 카운트, 업데이트 실패]
+  debug_lock: ""           # F6 출하 시 읽기 보호·디버그 비활성화
+
+certification:
+  market: []
+  certs: []
+  emc_class: ""
+  standards: []            # V3 [{name: "", scope: 안전|EMC|무선|환경, source: inferred}] — 출처는 sources
+  mandatory_cert: ""       # V4 제품군 법정 인증 (없음 확인 | 측정기기 | …)
+
+verification:               # 검증·양산 준비 (checklist verification)
+  acceptance: []           # V1 [{req: sensors.list[0].accuracy, method: 시험, criteria: "", source: inferred}]
+  production_test: {methods: [], test_points: "", programming: "", serial: ""}
+  calibration: []          # [공장 보정 없음 | 공장 보정 | 현장 보정 | 자동 보정]
+
+production:
+  pcb_maker: ""
+  layers: ""
+  parts_policy: []         # 단계 기준 {tiers: [JLCPCB Basic, Preferred Extended, Extended, LCSC 선구매, Global Sourcing], rules: [...]} 또는 목록
+  target_cost: ""
+  deadline: ""
+
+user_specified_parts: []   # 사용자가 직접 지정한 부품만 (에이전트가 선정하지 않음)
+#  - {function: 전원 ORing, part: TPS259470A, reason: ""}
+
+consistency_checks: []     # 2단계 결과
+#  - {check: 전원 예산, result: pass|warn|fail, detail: ""}
+
+open_items: []             # 미정 항목과 결정 필요 시점
+#  - {item: mechanical.ip_rating, needed_by: 기구 상세 설계 전}
+
+sources: []                # 데이터시트·조회 수치 출처 (계약: claim·url 필수)
+#  - {claim: "", url: "", page: "", retrieved: YYYY-MM-DD}

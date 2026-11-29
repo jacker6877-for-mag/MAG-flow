@@ -1,0 +1,148 @@
+# 요구사항 인터뷰 체크리스트
+# - required: true  → 결정 또는 "미정으로 진행" 명시 필요
+# - multi: true     → 복수 선택 질문
+# - options         → 선택지 예시 (상황에 맞게 4개 이하로 골라 제시, "기타"는 자동 제공)
+# - quick: true     → 1단계(개요 파악)에서 묻는 항목. 나머지는 2단계에서 when 조건이 맞을 때만 묻는다.
+# - required_when   → 조건이 맞으면 required: true로 본다 (예: 실외 제품의 동작 온도)
+# 사용하면서 항목·선택지를 계속 수정한다.
+
+sections:
+  - id: overview
+    title: 제품 개요와 사용 시나리오
+    items:
+      - {id: product_type, quick: true, required: true, q: "어떤 종류의 제품인가요?", options: [센서 노드, 휴대용 기기, 제어 보드, 모듈/확장 보드]}
+      - {id: purpose, required: true, q: "제품의 핵심 기능을 한 문장으로 설명해 주세요.", free_text: true}
+      - {id: scenarios, quick: true, required: true, q: "대표 사용 시나리오는? (누가, 어디서, 어떻게, 얼마나 오래)", options: [가정 상시 사용, 휴대하며 사용, 현장·벽면 고정 설치, 다른 장비에 장착], min: 1, note: "고른 뒤 누가·어디서·어떻게·얼마나 오래로 풀어 spec에 기록. 시나리오 충돌은 3단계에서 확인"}
+      - {id: environment, quick: true, required: true, multi: true, q: "사용 환경은?", options: [실내, 실외, 차량, 산업 현장]}
+      - {id: quantity, quick: true, required: false, q: "예상 생산 수량은?", options: ["시제품 5개 이하", "소량 10~100", "양산 100~1000", "1000 이상"]}
+      - {id: references, required: false, q: "레퍼런스 제품이나 회로가 있나요? (링크·이미지)", free_text: true}
+      - {id: external_docs, required: false, q: "설계가 기대는 외부 문서가 있나요? (호스트 규격서, 고객 사양서, 표준 등)", options: [없음, "있음 (목록·링크 입력)", "아직 없음 → 받을 예정"], note: "받을 예정이면 open_items에 받는 시점과 함께 기록. 예: 호스트 포고핀 핀 순서"}
+
+  - id: power
+    title: 전원
+    items:
+      - {id: sources, quick: true, required: true, multi: true, q: "전원 공급 방식은?", options: [USB, 배터리, 포고핀, DC 잭]}
+      - {id: input_range, required: true, q: "입력 전압 범위는? (최소~최대 V)", options: ["USB 5V (4.5~5.5V)", "Li-ion 1셀 (3.0~4.2V)", "3.3V 고정 공급", "넓은 범위 (예: 3.0~5.5V, 직접 입력)"], note: "레일 생성 가능 여부(벅/LDO/벅-부스트)를 3단계 전압 검토에서 확인. 공급원이 여럿이면 전체 범위"}
+      - {id: peak_current, required: false, when: "sources has 배터리 or sources has 포고핀 or overview.product_type == 모듈/확장 보드", q: "전원이 줄 수 있는 최대 전류(또는 모듈당 허용 피크)는?", options: ["500mA 이하", "1A 이하", "2A 이상", "모름 → 부품 검증 후 결정"], note: "체인·공유 전원이면 전체 합계와 커넥터 정격도 기록. 모르면 수치를 지어내지 않고 open_items로"}
+      - {id: battery_type, required: false, when: "sources has 배터리", q: "배터리 종류는?", options: ["Li-ion/Li-Po 1셀", "Li-ion 2셀 이상", 코인셀, 건전지]}
+      - {id: charging, required: false, when: "sources has 배터리", multi: true, q: "충전 방식은?", options: [USB 충전, 포고핀 충전, 무선 충전, 충전 없음]}
+      - {id: runtime, required: false, when: "sources has 배터리", q: "목표 사용 시간은?", options: ["수 시간", "하루", "일주일 이상", "수개월 이상(저전력)"]}
+      - {id: rails, required: false, multi: true, q: "필요한 전원 레일은? (모르면 미정)", options: ["3.3V", "5V", "1.8V", "기타/미정"]}
+      - {id: power_tree, required: false, when: "rails에 2개 이상", q: "레일 간 켜지는 순서·부하별 전류 요구가 있나요?", options: [순서 무관, "특정 순서 필요 (직접 입력)", 미정 → 회로 설계에서 결정], note: "P4. 데이터시트 시퀀싱 요구는 회로 에이전트가 확인. 부하별 전류는 rails[].est_current_mA"}
+      - {id: power_path, required: false, q: "전원 동시 연결 시 동작은? (예: USB+배터리)", options: [자동 전환, 우선순위 지정, 동시 연결 없음]}
+      - {id: low_power, quick: true, required: false, q: "저전력(슬립) 동작이 필요한가요?", options: [필수, 있으면 좋음, 불필요]}
+      - {id: protection, required: true, multi: true, q: "필요한 보호 회로는? (외부 노출 커넥터 기준으로 기본 세트를 제안)", options: ["ESD (노출 커넥터·포고핀)", 역극성 보호, "과전류 (퓨즈/eFuse)", "핫플러그 돌입전류 제한"], note: "기본값 제안 방식: USB·포고핀·DC 잭 등 노출 커넥터가 있으면 ESD+역극성 기본 선택, 탈착식이면 돌입전류 추가 제안 후 확인. 서지·과전압은 기타로"}
+
+  - id: comms
+    title: 통신
+    items:
+      - {id: wired, quick: true, required: true, multi: true, q: "유선 통신은?", options: [USB, Ethernet, "UART/RS-232", "RS-485/CAN"]}
+      - {id: wireless, quick: true, required: true, multi: true, q: "무선 통신은?", options: [WiFi, BLE, LoRa/Sub-GHz, 없음]}
+      - {id: usb_role, required: false, when: "wired has USB", q: "USB 용도는?", options: [전원만, "데이터(Device)", "데이터(Host)", 펌웨어 다운로드]}
+      - {id: usb_connector, required: false, when: "wired has USB", q: "USB 커넥터는?", options: [USB-C, Micro-B, 기타]}
+      - {id: external_bus, required: false, multi: true, q: "외부 모듈과 연결할 버스는?", options: [I2C, SPI, UART, 없음]}
+      - {id: wired_speed, required: false, when: "wired 또는 external_bus에 없음 외 항목", q: "유선 통신 속도·선로 길이는?", free_text: true, note: "예: RS-485 115200bps 50m. 미정이면 미정"}
+
+  - id: host_link
+    title: 호스트 연결 (모듈/확장 보드일 때)
+    when: "overview.product_type == 모듈/확장 보드"
+    items:
+      - {id: connector, required: true, q: "호스트와 연결하는 방식은?", options: [포고핀, 보드 대 보드 커넥터, 핀헤더, 케이블 커넥터]}
+      - {id: bus, required: true, multi: true, q: "호스트와 통신 버스는?", options: [UART, I2C, SPI, "CAN/RS-485"]}
+      - {id: topology, required: true, q: "연결 구조는?", options: ["1:1", "1:N 공유 버스", 데이지 체인, 미정]}
+      - {id: arbitration, required: false, when: "topology == 1:N 공유 버스", q: "버스 사용 권한·주소는 어떻게 정하나요?", options: [호스트가 주소 자동 할당, 펌웨어 고정 ID, "Request/Grant 등 중재선", 하드웨어 설정]}
+      - {id: speed, required: true, q: "호스트 통신 속도는?", options: ["115.2kbps 이하", "1Mbps 이하", "5Mbps 이상", 미정], note: "공유 버스·체인이면 최대 선로 길이·모듈 수와 함께 신호 무결성 검토 대상"}
+      - {id: level_V, required: true, q: "신호 전압 레벨은?", options: ["3.3V", "5V", "1.8V", 미정], note: "MCU I/O 전압과 다르면 레벨 시프터 필요 — 3단계 전압 검토"}
+      - {id: extra_signals, required: false, multi: true, q: "통신선 외 필요한 신호는?", options: [웨이크, 인터럽트/요청, 모듈 감지, 필요 없음], note: "3단계 커넥터 핀 배정 검토와 연결"}
+      - {id: passthrough, required: false, q: "다른 모듈로 신호·전원을 넘겨주나요(체인)?", options: ["예 (같은 넷 관통)", "예 (넷 순서 반전)", 아니오]}
+      - {id: max_modules, required: false, when: "topology != 1:1", q: "한 호스트에 최대 몇 개까지 붙나요?", options: ["4개 이하", "8개 이하", "16개 이상", 미정]}
+      - {id: pinout, required: true, q: "커넥터 핀 수와 핀 배정은? (전원·GND 포함)", free_text: true, note: "핀 수가 필요한 신호를 모두 담는지 3단계에서 확인"}
+
+  - id: sensors
+    title: 센서·입력
+    items:
+      - {id: sensors, quick: true, required: true, multi: true, q: "필요한 센서는? (1)", options: [가속도/자이로, 온습도, 기압, 조도]}
+      - {id: sensors_2, quick: true, required: false, multi: true, q: "필요한 센서는? (2)", options: [카메라, 마이크, 근접/거리, 없음]}
+      - {id: sensor_specs, required: true, when: "sensors 또는 sensors_2에 없음 외 항목", q: "센서별 측정 범위·정확도·측정 주기·응답 시간은?", options: ["제안값으로 진행 (센서 등급별 일반값)", 센서별로 직접 입력, 미정], note: "기본값 제안 방식: 센서마다 일반 등급 값을 source: inferred로 제시하고 확인받으면 user로 바꾼다. 부품 선정 기준이 되므로 수치마다 단위 필수"}
+      - {id: inputs, quick: true, required: false, multi: true, q: "사용자 입력은?", options: [버튼, 키보드, 터치, 엔코더]}
+      - {id: analog_in, required: false, q: "아날로그 입력(전압·전류 측정)이 필요한가요?", free_text: true}
+
+  - id: outputs
+    title: 출력·표시·사용자 인터페이스
+    items:
+      - {id: display, quick: true, required: true, multi: true, q: "표시 장치는?", options: [TFT LCD, OLED, "LCD bar/세그먼트", 없음]}
+      - {id: indicators, quick: true, required: false, multi: true, q: "표시등·출력은?", options: [LED, RGB LED, 부저/스피커, 진동 모터]}
+      - {id: actuators, required: false, multi: true, q: "구동 출력은?", options: [릴레이, 모터 드라이버, "MOSFET 스위치", 없음]}
+      - {id: exposed_parts, required: true, q: "외부로 노출되는 부품(USB, 마이크, LED, 포고핀, 버튼 등)의 위치 선호가 있나요?", free_text: true, note: "기구 에이전트의 외부 노출 부품 승인 항목과 연결"}
+
+  - id: pcb
+    title: 회로·PCB 설계 조건
+    items:
+      - {id: special_signals, required: true, multi: true, q: "특수 신호가 있나요?", options: [해당 없음, "고속 (USB HS·Ethernet·DDR 등)", "RF (안테나·50Ω 급전)", "차동·임피던스 제어"], note: "P2. 기본값 제안: wireless·USB 답을 보고 해당 항목을 미리 선택해 확인. 있으면 적층·층 수 결정에 영향 → production.layers 검토"}
+      - {id: insulation, required: true, q: "보드 안 최대 전압은? (상용 AC 연결 여부)", options: ["저전압만 (DC 60V 이하, AC 연결 없음)", "AC 상용 전원 직접 연결", "DC 60V 초과", 미정], note: "P3. 기본값 제안: 전원 답이 USB·배터리·포고핀뿐이면 저전압만. AC·고전압이면 연면·공간거리와 안전 규격(certification.standards)이 붙음"}
+      - {id: board_outline, required: false, when: "mechanical.concept 결정 후", q: "PCB 외곽·고정 홀·배치 금지 영역·부품 높이 제한이 정해졌나요?", options: ["콘셉트에서 도출 (기구 에이전트가 DXF로 전달)", 사용자 도면 있음, 미정], note: "P1. 콘셉트 형상에서 외곽·높이 제한을 inferred로 적고 기구 에이전트가 확정"}
+      - {id: connectors, required: false, q: "외부 커넥터 전체 목록(종류·위치·핀 배정)은?", options: ["노출 부품 답에서 정리 (제안 후 확인)", 직접 입력, 미정], note: "P5. USB·포고핀·디버그·전원 잭 등 모든 외부 커넥터. 모듈이면 host_link.pinout과 합친다"}
+      - {id: deliverables, required: false, multi: true, q: "PCB 산출물 형식은?", options: ["JLCPCB 세트 (Gerber·드릴·BOM·좌표)", "STEP (기구 연동)", "회로도 PDF", "KiCad 원본"], note: "P7. 기본값 제안: 4개 전부"}
+
+  - id: mcu
+    title: MCU·연산
+    items:
+      - {id: family, quick: true, required: false, q: "선호 MCU 계열은?", options: [ESP32 계열, STM32 계열, nRF 계열, 상관없음]}
+      - {id: compute, required: false, q: "연산 요구 수준은?", options: [단순 제어, 신호 처리, 영상/오디오 처리, ML 추론]}
+      - {id: memory, required: false, multi: true, q: "추가 메모리 필요?", options: ["PSRAM", "외부 Flash", "SD 카드", 불필요]}
+      - {id: debug, required: false, multi: true, q: "디버그·프로그래밍 방식은?", options: [USB, SWD/JTAG, UART, OTA]}
+
+  - id: mechanical
+    title: 기구·크기·환경
+    items:
+      - {id: size, quick: true, required: true, q: "목표 크기는? (모르면 레퍼런스 제품 제시)", free_text: true}
+      - {id: mounting, required: false, q: "설치·사용 형태는?", options: [손에 들고 사용, 벽/패널 부착, 책상 거치, 다른 장비 내장]}
+      - {id: modular, required: false, q: "모듈 탈부착 구조인가요?", options: ["예 (포고핀 등)", 아니오]}
+      - {id: ip_rating, required: false, q: "방수·방진 등급이 필요한가요?", options: [불필요, 생활 방수, "IP67 이상", 미정]}
+      - {id: temp_range, required: false, required_when: "environment has 실외 or environment has 차량 or environment has 산업 현장", q: "동작 온도 범위는?", options: ["0~40°C(실내)", "-20~60°C", "-40~85°C(산업)", 미정], note: "실내 전용이면 0~40°C를 inferred로 채워도 된다. 실외·차량·산업이면 필수로 묻는다 (2026-11-28 시험: 실외 제품에서 누락)"}
+      - {id: thermal, required: false, multi: true, q: "발열·방열 조건은?", options: ["측정부를 발열부(MCU·전원)와 분리", "자연 대류 (통기구)", "방열판·금속 케이스", 해당 없음], note: "온습도·기압·온도 센서가 있으면 분리를 기본 선택으로 제안. 밀폐(IP) 요구와 통기구가 부딪치면 3단계 시나리오 충돌로"}
+      - {id: appearance, required: false, multi: true, q: "외관 사양 요구는?", options: ["색상·마감 지정", 로고·각인, "라벨 (인증 마크·시리얼 위치)", 포장], note: "인증 마크·시리얼 라벨 위치는 기구 에이전트가 확보. 고른 항목만 세부를 묻는다"}
+      - {id: material, required: false, q: "외관 소재 선호는?", options: [플라스틱 사출, 알루미늄, "3D프린팅만", 미정]}
+      - {id: manufacturing, required: false, q: "케이스 제조 방식·핵심 공차는?", options: ["3D프린팅 (±0.2mm 수준)", 사출, 판금·CNC, 미정], note: "M5. 공차 수치는 업체 사양을 sources에 남긴다. 결합면·커넥터 개구부·고정 패턴이 핵심 공차"}
+      - {id: service, required: false, q: "분해·부품 교체가 필요한가요?", options: ["분해 불필요 (접착·초음파 가능)", "나사로 분해 가능", "배터리 등 일부만 교체", 미정], note: "M3. 체결 방식(나사·스냅·접착)을 정함"}
+      - {id: cable_entry, required: false, when: "외부 케이블 연결이 있을 때", q: "케이블 진입 위치·방향은?", options: [측면, 후면, 하면, 미정], note: "M4. 굽힘 반경·커넥터 공차·PCB-벽 간격은 기구 에이전트가 검토"}
+      - {id: concept, required: true, when: "size 결정 후", q: "기구 콘셉트 3안 중 어느 방향인가요?", options: [A안, B안, C안, 섞기/새 안], note: "SKILL.md 2단계 '기구 콘셉트 3안' — 등각 이미지를 먼저 보여준 뒤 묻는다"}
+
+  - id: firmware
+    title: 펌웨어 기능
+    items:
+      - {id: features, required: true, q: "펌웨어가 해야 하는 주요 동작을 순서대로 설명해 주세요.", free_text: true}
+      - {id: framework, required: false, q: "펌웨어 환경은?", options: [ESP-IDF, STM32Cube, Arduino, 미정]}
+      - {id: update, required: false, multi: true, q: "펌웨어 업데이트 방식은?", options: [OTA, USB, 디버거, 불필요]}
+      - {id: data, required: false, multi: true, q: "데이터 저장·전송은?", options: [로컬 저장, 서버 전송, 앱 연동, 없음]}
+      - {id: modes, required: false, multi: true, q: "필요한 동작 모드는? (정상 동작 외)", options: [저전력 슬립, "고장·안전 모드", 업데이트 모드, "서비스·공장 시험 모드"], note: "F1. 모드 간 전환 조건은 펌웨어 에이전트가 상태 머신으로 정리"}
+      - {id: timing, required: false, q: "시간 요구가 있나요? (부팅·응답)", options: ["특별한 요구 없음", "부팅 1초 이내", "입력 응답 100ms 이내", 직접 입력], note: "F3. 수치마다 단위(_s, _ms)"}
+      - {id: fault_handling, required: true, multi: true, q: "고장 대응은? (표준 세트 제안)", options: [워치독 리셋, 브라운아웃 감지, "쓰기 중 전원 차단 보호", "고장 시 안전 상태 유지"], note: "F2. 기본값 제안: 워치독+브라운아웃 선택 후 확인. 저장 기능이 있으면 쓰기 보호 추가 제안. 안전 상태는 actuators가 있을 때"}
+      - {id: diagnostics, required: false, multi: true, q: "남겨야 할 로그·진단은?", options: [리셋 원인, 오류 카운트, "업데이트 실패 기록", 불필요], note: "F5. 비밀정보(키·비밀번호)는 기록하지 않는다"}
+      - {id: debug_lock, required: true, q: "출하 시 디버그 포트 처리는?", options: ["읽기 보호 + 디버그 비활성화", "디버그 출력만 제거", "개방 유지 (내부용)", 미정], note: "F6. 기본값 제안: 판매 제품이면 읽기 보호+비활성화, 내부용이면 개방. 업데이트 방식과 충돌(디버거 업데이트)은 3단계에서"}
+
+  - id: certification
+    title: 인증·시험
+    items:
+      - {id: market, quick: true, required: true, multi: true, q: "판매·사용 지역은?", options: [한국, 미국, 유럽, 내부용(판매 안 함)]}
+      - {id: certs, required: false, multi: true, q: "필요한 인증은?", options: ["KC(EMC)", "KC 전파인증", "CE/FCC", 미정]}
+      - {id: emc_class, required: false, q: "EMC 등급 목표는?", options: ["Class B(가정용)", "Class A(산업용)", 미정]}
+      - {id: standards, required: true, when: "market != 내부용", q: "적용 규격 목록 (제안 후 확인)", options: ["제안 목록으로 진행", 직접 입력, 미정 → 인증 업체 문의], note: "V3. 시장·제품군·무선·전원 답에서 안전·EMC·무선·환경 규격을 inferred로 제안. 규격명마다 sources에 출처"}
+      - {id: mandatory_cert, required: true, when: "market != 내부용", q: "제품군 때문에 붙는 별도 법정 인증이 있나요?", options: ["없음 (확인함)", "측정기기 (예: 간이측정기 성능인증)", "의료·어린이 제품", 모름 → 조사], note: "V4. 측정값을 사용자에게 보여주는 제품이면 측정기기 해당 여부를 조사 항목으로"}
+      - {id: esd_level, required: false, when: "power.protection에 ESD", q: "ESD·서지 시험 레벨은?", options: ["제품군 규격 기본 (예: 접촉 ±4kV / 기중 ±8kV)", "산업용 상향 (예: ±8kV / ±15kV)", 직접 입력, 미정], note: "V5. IEC 61000-4-2는 레벨만 정의, 레벨은 제품군 규격이 정함. 선택한 레벨은 protection 항목의 level로 기록"}
+
+  - id: verification
+    title: 검증·양산 준비
+    items:
+      - {id: acceptance, required: false, q: "핵심 요구별 검증 방법·합격 기준 제안표를 확인해 주세요.", options: ["제안표로 진행", 일부 수정, "미정 → 설계 검증 단계에서"], note: "V1. 3단계에서 센서 사양·전원·통신·기구 요구마다 {요구, 검증 방법(시험/분석/검사), 합격 기준(단위 포함)}을 inferred로 만들어 한 번에 확인"}
+      - {id: production_test, required: false, multi: true, q: "생산 시 테스트·기록 방식은?", options: ["테스트 포인트·지그 (포고 지그)", "펌웨어 기록: 실장 후 패드/커넥터", "시리얼·ID 기록 (공장 단계)", "수작업 (시제품만)"], note: "PCB에 테스트 패드·기록 패드가 필요한지 결정. 시제품 수량이어도 양산 계획이 있으면 패드는 미리 넣는 것을 제안"}
+      - {id: calibration, required: false, when: "sensors 또는 sensors_2에 없음 외 항목", multi: true, q: "센서 교정·보정은?", options: [공장 보정 없음 (센서 출하 보정 사용), "공장 보정 (기준기 대비)", "현장 보정 (사용자·호스트 명령)", "자동 보정 (예: CO2 ABC)"], note: "공장 보정이면 보정 장비·시간·보정값 저장 위치(플래시)가 생김 → firmware.fault_handling 쓰기 보호 검토와 연결"}
+
+  - id: production
+    title: 생산·비용·일정
+    items:
+      - {id: pcb_maker, required: false, q: "PCB 제작·실장은?", options: ["JLCPCB + SMT", "JLCPCB PCB만 + 수작업", 국내 업체, 미정]}
+      - {id: parts_policy, required: true, multi: true, q: "부품 선정 정책은? (기본 세트 제안)", options: ["JLCPCB·LCSC 단계 기준 (Basic → Preferred → Extended → LCSC 선구매 → Global Sourcing)", "단종 예정·NRND 부품 제외", "핵심 부품마다 대체 부품 1개 이상", "금지·지정 제조사 있음 (직접 입력)"], note: "부품 에이전트의 판단 기준. 기본값 제안: JLCPCB 제작이면 앞 3개 선택 후 확인. 단계 기준이면 BOM 행마다 LCSC 부품번호·JLCPCB 분류·재고(조회일) 기록, 4단계부터 구매는 사용자, 5단계는 사용자 승인. 예시: projects/test-product spec v5. 사용자 지정 부품(user_specified_parts)은 정책보다 우선"}
+      - {id: layers, required: false, q: "PCB 레이어 수 선호는?", options: ["2층", "4층", 상관없음]}
+      - {id: target_cost, required: false, q: "보드 1개당 목표 원가(부품+제작)는?", free_text: true}
+      - {id: deadline, required: false, q: "시제품 목표 일정은?", free_text: true}

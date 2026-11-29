@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Task Result",
+  "description": "모든 에이전트가 Task 종료 시 projects/<프로젝트>/99-Agent/<task_id>.json 으로 저장하는 결과. 대시보드와 메인 감독 에이전트가 읽는다.",
+  "type": "object",
+  "required": ["task_id", "agent", "status", "summary", "created"],
+  "properties": {
+    "task_id": {"type": "string", "description": "예: T-REQ-001, T-012"},
+    "agent": {"type": "string", "enum": ["requirements", "main", "mech", "sch-pcb", "parts", "bom", "fw"]},
+    "status": {"type": "string", "enum": ["running", "done", "failed", "needs_approval"]},
+    "created": {"type": "string", "description": "ISO 8601 시각"},
+    "summary": {"type": "string", "description": "한두 문장 요약"},
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "path"],
+        "properties": {
+          "type": {"type": "string", "description": "spec_yaml, kicad_sch, kicad_pcb, step, dxf, bom_csv, fw_src 등"},
+          "path": {"type": "string"},
+          "commit": {"type": "string"}
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "level", "result"],
+        "properties": {
+          "name": {"type": "string", "description": "검사 이름 또는 규칙 ID (예: ERC, PCB-S06)"},
+          "level": {"type": "string", "enum": ["hard", "soft"]},
+          "result": {"type": "string", "enum": ["pass", "warn", "fail", "skip"]},
+          "detail": {"type": "string"},
+          "reason": {"type": "string", "description": "soft 규칙 위반 시 사유"}
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["claim", "url"],
+        "properties": {
+          "claim": {"type": "string"},
+          "url": {"type": "string"},
+          "page": {"type": ["integer", "string"]},
+          "retrieved": {"type": "string", "description": "조회일 (가격·재고 등)"}
+        }
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "description": "사용자 승인이 필요한 질문. 대시보드에서 선택형 카드로 표시",
+      "items": {
+        "type": "object",
+        "required": ["id", "question", "options"],
+        "properties": {
+          "id": {"type": "string"},
+          "question": {"type": "string"},
+          "options": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+          "multi": {"type": "boolean", "default": false},
+          "answer": {"type": ["array", "null"], "items": {"type": "string"}}
+        }
+      }
+    },
+    "next": {"type": "string", "description": "다음 단계 제안 또는 실패 시 원인·해결 방법"},
+    "usage": {
+      "type": "object",
+      "properties": {
+        "tokens_in": {"type": "integer"},
+        "tokens_out": {"type": "integer"},
+        "cost_usd": {"type": "number"},
+        "sec": {"type": "number"}
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# 하네스 코드·문서만 관리. 개별 하드웨어 프로젝트와 관리용 폴더는 제외 (사용자 결정 2026-11-29)
+projects/
+_backup/
+_trash/
+.superpowers/
+.venv-cad/
+__pycache__/
+.claude/settings.local.json

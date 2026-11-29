@@ -433,5 +433,323 @@ class PostTest(unittest.TestCase):
         self.assertFalse(oa(self.reg, "parts", {"sch-pcb"}, self.agents_dir))
 
 
+class TickTest(unittest.TestCase):
+    SPEC = {"kind": "spec", "path": "00-Spec/spec.yaml"}
+    IFACE = {"kind": "interface", "path": "01-Case/interface.yaml"}
+
+    def setUp(self):
+        import bus_flow
+        self.flow = bus_flow
+        self.reg = bus_core.load_registry()
+        self.p = _tmp_project()
+        self.agents_dir = self.p.parent / "agents"
+        self.agents_dir.mkdir()
+        for name in ("parts", "sch-pcb"):
+            (self.agents_dir / f"{name}.md").write_text("시험", encoding="utf-8")
+        for rel, text in (("00-Spec/spec.yaml", "name: 시험\n"), ("01-Case/interface.yaml", "외곽: 1\n")):
+            (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.p / rel).write_text(text, encoding="utf-8")
+        self.procs = {}
+
+    def tearDown(self):
+        for proc in self.procs.values():
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(10)
+
+    def script(self, data):
+        (self.p / "fake_script.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def post(self, topic, inputs, frm="user"):
+        req, err = self.flow.post(self.p, self.reg, topic, frm, inputs, "시험 목표", agents_dir=self.agents_dir)
+        self.assertIsNone(err)
+        return req
+
+    def run_idle(self):
+        self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents_dir=self.agents_dir, timeout=60)
+
+    def tick(self):
+        self.procs = self.flow.tick(self.p, self.reg, self.flow.fake_launcher, procs=self.procs,
+                                    agents_dir=self.agents_dir)
+
+    def tick_until(self, pred, secs=30):
+        end = time.time() + secs
+        while not pred():
+            self.assertLess(time.time(), end, "시간 초과")
+            self.tick()
+            time.sleep(0.05)
+
+    def get(self, req):
+        return bus_core.load(self.p, req["req_id"] if isinstance(req, dict) else req)
+
+    def children(self, parent):
+        return [r for r in bus_core.list_requests(self.p) if r.get("parent") == parent["req_id"]]
+
+    def messages(self):
+        path = bus_core.bus_dir(self.p) / "fake_messages.jsonl"
+        return [json.loads(x)["message"] for x in path.read_text(encoding="utf-8").splitlines()]
+
+    def waiting_on(self, topic, inputs=None):
+        return {"status": "waiting", "requests": [{"topic": topic, "goal": "x", "inputs": inputs or [self.SPEC]}]}
+
+    def test_done(self):
+        self.script({"parts.verify": [{"status": "done", "summary": "완료"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["runs"]), ("done", 1))
+        self.assertEqual(got["result"], f"99-Agent/{got['task_id']}.json")
+        evs = [json.loads(x) for x in (bus_core.bus_dir(self.p) / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        last = [e for e in evs if e["req_id"] == req["req_id"]][-1]
+        self.assertEqual((last["from_status"], last["to_status"], last["cost_usd"]), ("running", "done", 0.0))
+
+    def test_waiting_resumes_parent(self):
+        self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"status": "done"}],
+                     "parts.verify": [{"status": "done"}]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["resumes"], got["runs"]), ("done", 1, 2))
+        [child] = self.children(parent)
+        self.assertEqual((child["status"], child["depth"], child["root"]), ("done", 1, parent["req_id"]))
+        resume = self.messages()[-1]
+        self.assertTrue(resume.startswith("하위 요청 결과:\n"), resume)
+        self.assertIn(f"{child['req_id']} parts.verify done 99-Agent/{child['task_id']}.json", resume)
+        self.assertIn(f"{parent['req_id']}.2", resume)  # 재개 실행의 task_id도 알려 준다
+
+    def test_no_result_file_retries(self):
+        self.script({"parts.verify": [{"$exit": 1}] * 3})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["runs"], got["attempt"]), ("failed", 3, 2))
+        self.assertEqual(got["detail"], "결과 JSON 없음")
+
+    def test_malformed_result_fails(self):
+        self.script({"parts.verify": [{"$raw": "{깨짐"}] * 3})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["runs"]), ("failed", 3))
+        self.assertIn("JSON", got["detail"])
+
+    def test_result_validation(self):
+        cases = [{"$raw": "[1]"}, {"$raw": json.dumps({"status": "done"})}, {"status": "모름"},
+                 {"status": "running"}, {"status": "needs_approval"}, {"status": "waiting"}]
+        for case in cases:
+            self.script({"parts.verify": [case] * 3})
+            req = self.post("parts.verify", [self.SPEC])
+            self.run_idle()
+            got = self.get(req)
+            self.assertEqual(got["status"], "failed", case)
+            self.assertTrue(got["detail"].startswith("결과 JSON 오류"), (case, got["detail"]))
+
+    def test_malformed_requests_fails(self):
+        bad = [[{"topic": "parts.verify"}], [{"topic": "parts.verify", "goal": "x", "inputs": [{"kind": "spec"}]}],
+               [{"topic": 1, "goal": "x", "inputs": []}], ["문자열"], {"topic": "parts.verify"}]
+        for rq in bad:
+            self.script({"sch.netlist": [{"status": "waiting", "requests": rq}] * 3})
+            req = self.post("sch.netlist", [self.SPEC, self.IFACE])
+            self.run_idle()
+            got = self.get(req)
+            self.assertEqual((got["status"], got["detail"]), ("failed", "결과 JSON 오류: requests 형식"), rq)
+            self.assertEqual(self.children(req), [])
+
+    def test_input_deleted_blocks(self):
+        req = self.post("parts.verify", [self.SPEC])
+        (self.p / "00-Spec" / "spec.yaml").unlink()
+        self.tick()
+        got = self.get(req)
+        self.assertEqual(got["status"], "blocked")
+        self.assertIn("00-Spec/spec.yaml", [m.get("path") for m in got["missing"]])
+        self.assertEqual(self.procs, {})
+
+    def test_hash_changed_blocks(self):
+        req = self.post("parts.verify", [self.SPEC])
+        (self.p / "00-Spec" / "spec.yaml").write_text("name: 바뀜\n", encoding="utf-8")
+        self.tick()
+        got = self.get(req)
+        self.assertEqual(got["status"], "blocked")
+        self.assertIn("입력이 바뀜", got["detail"])
+
+    def test_writer_enforced(self):
+        self.script({"parts.verify": [{"status": "done", "artifacts": [{"type": "x", "path": "01-Case/interface.yaml"}]}] * 3})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("쓰기 담당 아님", got["detail"])
+
+    def test_one_per_agent(self):
+        self.script({"parts.verify": [{"$sleep": 2, "status": "done"}]})
+        a = self.post("parts.verify", [self.SPEC])
+        b = self.post("parts.verify", [self.SPEC, self.IFACE])
+        self.tick()
+        self.assertEqual(sorted(self.get(r)["status"] for r in (a, b)), ["open", "running"])
+        self.assertEqual(len(self.procs), 1)
+
+    def _parent_waiting_child_running(self, child_script):
+        self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"status": "done"}],
+                     "parts.verify": [child_script]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.tick_until(lambda: any(c["status"] == "running" for c in self.children(parent)))
+        [child] = self.children(parent)
+        self.assertEqual(self.get(parent)["status"], "waiting")
+        return parent, child
+
+    def test_cancel_root(self):
+        parent, child = self._parent_waiting_child_running({"$sleep": 30, "status": "done"})
+        proc = self.procs[child["req_id"]]
+        self.assertEqual(self.flow.cancel_root(self.p, parent["req_id"]), 2)
+        self.tick()
+        proc.wait(10)
+        self.assertIsNotNone(proc.poll())
+        self.assertEqual([self.get(r)["status"] for r in (parent, child)], ["cancelled", "cancelled"])
+        self.assertEqual(self.procs, {})
+
+    def test_cancelled_parent_not_resumed(self):
+        parent, child = self._parent_waiting_child_running({"$sleep": 1, "status": "done"})
+        with bus_core.state_lock(self.p):
+            bus_core.transition(self.p, self.get(parent), "cancelled", "user")
+        self.tick_until(lambda: not self.procs)
+        self.tick()
+        self.assertEqual(self.get(child)["status"], "done")
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["resumes"]), ("cancelled", 0))
+
+    def test_recover(self):
+        req = self.post("parts.verify", [self.SPEC])
+        with bus_core.state_lock(self.p):
+            self.assertTrue(bus_core.claim(self.p, req["req_id"]))
+        self.assertEqual(self.flow.recover(self.p), 1)
+        got = self.get(req)
+        self.assertEqual((got["status"], got["attempt"]), ("open", 1))
+        self.assertFalse((bus_core.bus_dir(self.p) / "02-Claimed" / f"{req['req_id']}.lock").exists())
+
+    def _parent_with_unhandled(self):
+        self.script({"sch.netlist": [self.waiting_on("mech.outline"), {"status": "done"}]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        [child] = self.children(parent)
+        self.assertEqual((child["status"], self.get(parent)["status"]), ("unhandled", "waiting"))
+        return parent, child
+
+    def test_unhandled_provide_file(self):
+        parent, child = self._parent_with_unhandled()
+        with self.assertRaises(ValueError):
+            self.flow.answer(self.p, child["req_id"], ["파일을 직접 지정"])
+        self.flow.answer(self.p, child["req_id"], ["파일을 직접 지정"], file="01-Case/03-PCB/outline.dxf")
+        got = self.get(child)
+        self.assertEqual((got["status"], got["result"]), ("done", "01-Case/03-PCB/outline.dxf"))
+        self.run_idle()
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["resumes"]), ("done", 1))
+        self.assertIn("01-Case/03-PCB/outline.dxf", self.messages()[-1])
+
+    def test_unhandled_skip(self):
+        parent, child = self._parent_with_unhandled()
+        self.flow.answer(self.p, child["req_id"], ["이 값 없이 진행(해당 항목 보류)"])
+        got = self.get(child)
+        self.assertEqual((got["status"], got["resolution"]), ("unhandled", "skip"))
+        self.assertTrue(bus_core.is_closed(got))
+        self.run_idle()
+        self.assertEqual(self.get(parent)["resumes"], 1)
+        self.assertIn(f"{child['req_id']} mech.outline unhandled", self.messages()[-1])
+
+    def test_unhandled_cancel(self):
+        parent, child = self._parent_with_unhandled()
+        self.flow.answer(self.p, child["req_id"], ["취소"])
+        self.assertEqual(self.get(child)["status"], "cancelled")
+
+    def test_approval_answer_resumes(self):
+        ask = {"status": "needs_approval", "approvals": [{"id": "q1", "question": "어느 쪽?", "options": ["A", "B"]}]}
+        self.script({"parts.verify": [ask, {"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["card"]), ("needs_approval", {"question": "어느 쪽?", "options": ["A", "B"]}))
+        with self.assertRaises(ValueError):
+            self.flow.answer(self.p, req["req_id"], ["C"])
+        self.flow.answer(self.p, req["req_id"], ["A"])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["answers"]), ("done", None))
+        self.assertIn("사용자 답: A", self.messages()[-1])
+
+    def test_gate_answer(self):
+        ins = []
+        for kind in self.reg["topics"]["gate.gate_1"]["needs"]:
+            (self.p / f"{kind}.yaml").write_text(kind, encoding="utf-8")
+            ins.append({"kind": kind, "path": f"{kind}.yaml"})
+        req = self.post("gate.gate_1", ins)
+        self.assertEqual(self.flow.answer(self.p, req["req_id"], ["보류"])["status"], "needs_approval")
+        self.assertEqual(self.flow.answer(self.p, req["req_id"], ["통과"])["status"], "done")
+
+    def test_round_trip_needs_approval(self):
+        runs = []
+        for i in range(4):
+            (self.p / f"후보 {i}.yaml").write_text(str(i), encoding="utf-8")
+            runs.append(self.waiting_on("parts.verify", [self.SPEC, {"kind": "file", "path": f"후보 {i}.yaml"}]))
+        self.script({"sch.netlist": runs, "parts.verify": [{"status": "done"}]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["resumes"]), ("needs_approval", 3))
+        self.assertIn("왕복 3회 초과", got["card"]["question"])
+        self.assertEqual(got["card"]["options"], ["계속", "취소"])
+        self.assertEqual(len(self.children(parent)), 3)
+        self.flow.answer(self.p, parent["req_id"], ["취소"])
+        self.assertEqual(self.get(parent)["status"], "cancelled")
+
+    def test_bad_result_does_not_stop_others(self):
+        from unittest import mock
+        self.script({"parts.verify": [{"status": "done"}] * 3, "sch.netlist": [{"status": "done"}]})
+        bad = self.post("parts.verify", [self.SPEC])
+        good = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        orig = self.flow._check_result
+
+        def boom(project, reg, req, owner):
+            if req["req_id"] == bad["req_id"]:
+                raise PermissionError("잠긴 결과 파일")
+            return orig(project, reg, req, owner)
+        with mock.patch.object(self.flow, "_check_result", side_effect=boom):
+            self.run_idle()
+        self.assertEqual(self.get(good)["status"], "done")
+        got = self.get(bad)
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("결과 처리 오류", got["detail"])
+
+    def test_self_cycle_needs_approval(self):
+        self.script({"sch.netlist": [self.waiting_on("sch.netlist", [self.SPEC, self.IFACE])]})
+        req = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual(got["status"], "needs_approval")
+        self.assertIn("순환", got["card"]["question"])
+
+    def test_claude_launcher_command(self):
+        from unittest import mock
+        req = {"req_id": "R-1", "topic": "parts.verify", "session_id": "S", "resumes": 0, "answers": None}
+        with mock.patch.object(self.flow.subprocess, "Popen") as popen:
+            self.flow.claude_launcher(self.p, req, "지시")
+            self.flow.claude_launcher(self.p, dict(req, resumes=1), "재개")
+            self.flow.claude_launcher(self.p, dict(req, answers=["A"]), "답")
+        tail = ["--output-format", "json", "--permission-mode", "acceptEdits"]
+        cmds = [c.args[0][1:] for c in popen.call_args_list]
+        self.assertEqual(cmds[0], ["-p", "--agent", "parts", "--session-id", "S", *tail, "지시"])
+        self.assertEqual(cmds[1], ["-p", "--resume", "S", *tail, "재개"])
+        self.assertEqual(cmds[2][:3], ["-p", "--resume", "S"])
+        self.assertEqual(popen.call_args.kwargs["cwd"], self.flow.REPO)
+
+    def test_launch_error_fails(self):
+        def broken(project, req, message):
+            raise FileNotFoundError("claude 없음")
+        req = self.post("parts.verify", [self.SPEC])
+        self.flow.run_until_idle(self.p, self.reg, broken, agents_dir=self.agents_dir, timeout=30)
+        got = self.get(req)
+        self.assertEqual((got["status"], got["runs"]), ("failed", 3))
+        self.assertIn("실행 실패", got["detail"])
+
+
 if __name__ == "__main__":
     unittest.main()

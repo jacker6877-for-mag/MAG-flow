@@ -29,12 +29,22 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
         return None, "깊이 초과"
 
     ins, missing = [], []
+    base = project.resolve()
     for i in inputs:
-        f = project / i["path"]
-        ok = f.is_file()
-        ins.append({"kind": i["kind"], "path": i["path"], "sha256": bus_core.sha256_file(f) if ok else None})
-        if not ok:
-            missing.append({"kind": i["kind"], "path": i["path"]})
+        f = (base / i["path"]).resolve()  # 에이전트가 준 경로: 프로젝트 밖(절대 경로, ..)은 받지 않는다
+        sha, why = None, None
+        if Path(i["path"]).is_absolute() or not f.is_relative_to(base):
+            why = "프로젝트 밖 경로"
+        elif not f.is_file():
+            why = "파일 없음"
+        else:
+            try:
+                sha = bus_core.sha256_file(f)
+            except OSError:  # is_file 뒤에 지워졌거나 잠김
+                why = "읽기 실패"
+        ins.append({"kind": i["kind"], "path": i["path"], "sha256": sha})
+        if why:
+            missing.append({"kind": i["kind"], "path": i["path"], "why": why})
 
     root = parent["root"] if parent else None
     if parent:
@@ -64,7 +74,7 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
 
     t = reg["topics"].get(topic)
     have = {i["kind"] for i in inputs}
-    missing = [{"kind": k} for k in (t or {}).get("needs", []) if k not in have] + missing
+    missing = [{"kind": k, "why": "필수 입력 없음"} for k in (t or {}).get("needs", []) if k not in have] + missing
     if missing:
         status = "blocked"
         req["missing"] = missing

@@ -324,13 +324,30 @@ class PostTest(unittest.TestCase):
         req, err = self.post("parts.verify", [])
         self.assertIsNone(err)
         self.assertEqual(req["status"], "blocked")
-        self.assertEqual(req["missing"][0]["kind"], "spec")
+        self.assertEqual(req["missing"][0], {"kind": "spec", "why": "필수 입력 없음"})
         self.assertEqual(self.where(req), ["04-Closed"])
 
     def test_missing_file_blocks(self):
         req, _ = self.post("parts.verify", [{"kind": "spec", "path": "00-Spec/없음.yaml"}])
         self.assertEqual(req["status"], "blocked")
-        self.assertEqual(req["missing"][0]["path"], "00-Spec/없음.yaml")
+        self.assertEqual(req["missing"], [{"kind": "spec", "path": "00-Spec/없음.yaml", "why": "파일 없음"}])
+
+    def test_outside_path_blocks(self):
+        outside = self.p.parent / "밖.txt"
+        outside.write_text("밖", encoding="utf-8")
+        for path in ("../밖.txt", str(outside)):
+            req, _ = self.post("parts.verify", [self.SPEC, {"kind": "file", "path": path}])
+            self.assertEqual(req["status"], "blocked", path)
+            self.assertEqual(req["missing"], [{"kind": "file", "path": path, "why": "프로젝트 밖 경로"}])
+            self.assertIsNone(req["inputs"][1]["sha256"])
+
+    def test_read_failure_blocks(self):
+        from unittest import mock
+        with mock.patch.object(bus_core, "sha256_file", side_effect=PermissionError("잠김")):
+            req, err = self.post("parts.verify", [self.SPEC])
+        self.assertIsNone(err)
+        self.assertEqual(req["status"], "blocked")
+        self.assertEqual(req["missing"][0]["why"], "읽기 실패")
 
     def test_no_owner_unhandled(self):
         req, _ = self.post("mech.outline", [self.SPEC])
@@ -373,6 +390,20 @@ class PostTest(unittest.TestCase):
         f.write_text("3", encoding="utf-8")
         self.assertEqual(self.post("parts.verify", [self.SPEC, {"kind": "file", "path": f.name}],
                                    parent=parent, frm="sch-pcb"), (None, "왕복 3회 초과"))
+
+    def test_round_trip_reverse_direction(self):
+        root, _ = self.post("sch.netlist", [])  # 담당 sch-pcb
+        child, _ = self.post("parts.verify", [self.SPEC], parent=root, frm="sch-pcb")  # sch-pcb→parts 1
+        f = self.p / "후보.yaml"
+        f.write_text("x", encoding="utf-8")
+        self.post("parts.verify", [self.SPEC, {"kind": "file", "path": f.name}], parent=root, frm="sch-pcb")  # 2
+        back, err = self.post("sch.netlist", [self.SPEC], parent=child, frm="parts")  # parts→sch-pcb 3 (역방향)
+        self.assertIsNone(err)
+        self.assertEqual(back["root"], root["req_id"])
+        g = self.p / "후보2.yaml"
+        g.write_text("y", encoding="utf-8")
+        self.assertEqual(self.post("parts.verify", [self.SPEC, {"kind": "file", "path": g.name}],
+                                   parent=root, frm="sch-pcb"), (None, "왕복 3회 초과"))
 
     def test_gate_card(self):
         ins = []

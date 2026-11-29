@@ -13,6 +13,7 @@ TREE = {
                "06-JLCPCB 전달자료", "07-Reference"],
     "03-Firmware": [],
     "04-Application": [],
+    "98-Bus": ["01-Open", "02-Claimed", "03-Waiting", "04-Closed"],
     "99-Agent": [],
 }
 # 관리용 폴더 (CLAUDE.md '작업 파일 관리'): 작업 폴더마다 _archive(완료 작업 zip), 프로젝트에 _trash(삭제 대신 이동)

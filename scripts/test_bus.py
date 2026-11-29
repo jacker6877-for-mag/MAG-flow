@@ -1080,5 +1080,84 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("bom", review)
 
 
+class CliTest(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        self.p = _tmp_project()
+        self.agents_dir = self.p.parent / "agents"
+        self.agents_dir.mkdir()
+        (self.agents_dir / "sch-pcb.md").write_text("시험", encoding="utf-8")
+        for rel in ("00-Spec/spec.yaml", "01-Case/03-PCB/outline.dxf"):
+            (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.p / rel).write_text("x\n", encoding="utf-8")
+        wait = {"status": "waiting", "requests": [{"topic": "mech.outline", "goal": "x",
+                "inputs": [{"kind": "spec", "path": "00-Spec/spec.yaml"}]}]}
+        (self.p / "fake_script.json").write_text(json.dumps(
+            {"sch.netlist": [wait, {"status": "done"}]}, ensure_ascii=False), encoding="utf-8")
+
+    def bus(self, *args):
+        return subprocess.run([sys.executable, str(self.ROOT / "scripts" / "bus.py"), *args,
+                               "--project-dir", str(self.p), "--agents-dir", str(self.agents_dir)],
+                              capture_output=True, encoding="utf-8", cwd=self.ROOT)
+
+    def post_and_run(self):
+        r = self.bus("post", "--topic", "sch.netlist", "--from", "user", "--goal", "시험",
+                     "--input", "spec=00-Spec/spec.yaml", "--input", "interface=01-Case/03-PCB/outline.dxf")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.bus("run", "--agents", "sch-pcb", "--fake", "--once")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def test_cli_single_use(self):
+        self.post_and_run()
+        out = self.bus("status").stdout
+        self.assertIn("받을 에이전트가 없습니다", out)
+        self.assertIn("1. 파일을 직접 지정", out)
+        self.assertIn("실행 1회 / 재개 0회", out)
+
+    def test_cli_answer_numbers(self):
+        self.post_and_run()
+        child = next(r for r in bus_core.list_requests(self.p) if r["topic"] == "mech.outline")
+        r = self.bus("answer", child["req_id"], "9")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("선택지 밖", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        r = self.bus("answer", child["req_id"], "1", "--file", "01-Case/03-PCB/outline.dxf")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.bus("run", "--agents", "sch-pcb", "--fake", "--once").returncode, 0)
+        [parent] = [r for r in bus_core.list_requests(self.p) if r["topic"] == "sch.netlist"]
+        self.assertEqual(parent["status"], "done")
+
+    def test_cli_run_lock(self):
+        import os
+        bus_core.ensure_dirs(self.p)
+        (bus_core.bus_dir(self.p) / "bus.lock").write_text(str(os.getpid()), encoding="utf-8")
+        r = self.bus("run", "--fake", "--once")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("이미 실행 중", r.stdout)
+
+    def test_cli_next_start(self):
+        self.assertEqual(self.bus("next").stdout.split(), ["parts_1", "mech_concept"])
+        r = self.bus("start", "pcb")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("시작 조건 미충족", r.stderr)
+
+    def test_init_project_bus(self):
+        import shutil
+        import init_project
+        name = f"cli-test-{time.time_ns()}"
+        root = self.ROOT / "projects" / name
+        try:
+            init_project.main(name)
+            for sub in ("01-Open", "02-Claimed", "03-Waiting", "04-Closed"):
+                self.assertTrue((root / "98-Bus" / sub).is_dir())
+        finally:
+            trash = self.ROOT / "projects" / "_trash"
+            trash.mkdir(exist_ok=True)
+            if root.exists():
+                shutil.move(str(root), str(trash / name))
+
+
 if __name__ == "__main__":
     unittest.main()

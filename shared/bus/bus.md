@@ -34,6 +34,8 @@ python scripts/bus.py start  <단계> --project <p>
 python scripts/bus.py cancel <root> --project <p>
 ```
 
+공통 옵션: `--project <이름>`(= `projects/<이름>`) 또는 `--project-dir <경로>`, 선택 `--agents-dir`(기본 `.claude/agents/`). `post`는 `--goal` 필수, `run`은 `--fake`(가짜 에이전트)·`--once`(한 번 비우고 종료). `answer`는 번호(1부터, 쉼표로 여러 개)와 `--file`. 오류는 한국어 메시지와 종료 코드 2, 이미 실행 중이면 1.
+
 ## 단독 실행 (설계 7.3)
 기구를 사용자가 직접 끝낸 경우:
 ```

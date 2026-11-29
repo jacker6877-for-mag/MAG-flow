@@ -341,6 +341,17 @@ class PostTest(unittest.TestCase):
             self.assertEqual(req["missing"], [{"kind": "file", "path": path, "why": "프로젝트 밖 경로"}])
             self.assertIsNone(req["inputs"][1]["sha256"])
 
+    def test_bad_path_blocks(self):
+        req, err = self.post("parts.verify", [self.SPEC, {"kind": "file", "path": "a\x00b.txt"}])
+        self.assertIsNone(err)
+        self.assertEqual(req["status"], "blocked")
+        self.assertEqual(req["missing"], [{"kind": "file", "path": "a\x00b.txt", "why": "경로 오류"}])
+        self.assertEqual(req["detail"], "a\x00b.txt: 경로 오류")
+
+    def test_detail_lists_whys(self):
+        req, _ = self.post("sch.netlist", [{"kind": "spec", "path": "없음.yaml"}])
+        self.assertEqual(req["detail"], "interface: 필수 입력 없음, 없음.yaml: 파일 없음")
+
     def test_read_failure_blocks(self):
         from unittest import mock
         with mock.patch.object(bus_core, "sha256_file", side_effect=PermissionError("잠김")):

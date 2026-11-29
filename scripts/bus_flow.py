@@ -1,4 +1,5 @@
 """Agent Bus 흐름: 요청 올리기와 상한 판정 (설계 6.2, 7.2, 7.3)."""
+import stat
 from pathlib import Path
 
 import bus_core
@@ -31,13 +32,18 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
     ins, missing = [], []
     base = project.resolve()
     for i in inputs:
-        f = (base / i["path"]).resolve()  # 에이전트가 준 경로: 프로젝트 밖(절대 경로, ..)은 받지 않는다
         sha, why = None, None
-        if Path(i["path"]).is_absolute() or not f.is_relative_to(base):
-            why = "프로젝트 밖 경로"
-        elif not f.is_file():
+        try:  # 에이전트가 준 경로: NUL, 너무 긴 경로, 링크 순환, 접근 제한이 예외를 낼 수 있다
+            f = (base / i["path"]).resolve()
+            if Path(i["path"]).is_absolute() or not f.is_relative_to(base):  # 프로젝트 밖(절대 경로, ..)은 받지 않는다
+                why = "프로젝트 밖 경로"
+            elif not stat.S_ISREG(f.stat().st_mode):  # is_file()은 NUL 등 오류를 False로 삼켜 "파일 없음"과 구분이 안 된다
+                why = "파일 없음"
+        except FileNotFoundError:
             why = "파일 없음"
-        else:
+        except (ValueError, RuntimeError, OSError):
+            why = "경로 오류"
+        if not why:
             try:
                 sha = bus_core.sha256_file(f)
             except OSError:  # is_file 뒤에 지워졌거나 잠김
@@ -78,7 +84,7 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
     if missing:
         status = "blocked"
         req["missing"] = missing
-        req["detail"] = "필수 입력 없음: " + ", ".join(m.get("path") or m["kind"] for m in missing)
+        req["detail"] = ", ".join(f"{m.get('path') or m['kind']}: {m['why']}" for m in missing)
     elif t is None or not owner_available(reg, t["owner"], agents, agents_dir):
         status = "unhandled"
         req["detail"] = "받을 에이전트 없음"

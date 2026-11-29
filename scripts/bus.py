@@ -1,5 +1,6 @@
 """Agent Bus CLI. 사용: python scripts/bus.py <명령> --project <이름> ... (명령 설명: shared/bus/bus.md)"""
 import argparse
+import re
 import sys
 import time
 from pathlib import Path
@@ -13,7 +14,19 @@ TICK_SECS = 5
 
 
 def _agents(s):
-    return s.split(",") if s else None
+    return [x.strip() for x in s.split(",") if x.strip()] or None if s else None
+
+
+def loop(project, reg, launcher, agents, agents_dir, tick=bus_flow.tick, sleep=time.sleep, max_iter=None):
+    """tick 하나가 실패해도 게시판은 계속 돈다. KeyboardInterrupt는 호출자가 처리한다."""
+    procs, n = {}, 0
+    while max_iter is None or n < max_iter:
+        n += 1
+        try:
+            procs = tick(project, reg, launcher, agents, procs, agents_dir)
+        except Exception as e:
+            print(f"오류: {e!r}", file=sys.stderr)
+        sleep(TICK_SECS)
 
 
 def cmd_post(a, project, reg):
@@ -42,12 +55,9 @@ def cmd_run(a, project, reg):
         if a.once:
             bus_flow.run_until_idle(project, reg, launcher, agents, a.agents_dir)
         else:
-            procs = {}
             print(f"실행 중 ({TICK_SECS}초마다 확인, 종료는 Ctrl+C)")
             try:
-                while True:
-                    procs = bus_flow.tick(project, reg, launcher, agents, procs, a.agents_dir)
-                    time.sleep(TICK_SECS)
+                loop(project, reg, launcher, agents, a.agents_dir)
             except KeyboardInterrupt:
                 print("종료합니다")
     finally:
@@ -161,12 +171,19 @@ def build_parser():
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
-    project = Path(a.project_dir) if a.project_dir else REPO / "projects" / a.project
     try:
+        if a.project_dir:
+            project = Path(a.project_dir)
+        else:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.project):
+                raise ValueError(f"프로젝트명은 영문 소문자·숫자·하이픈만: {a.project!r}")
+            project = (REPO / "projects" / a.project).resolve()
+            if not project.is_relative_to(REPO / "projects"):
+                raise ValueError(f"projects/ 밖의 경로: {a.project!r}")
         if not project.is_dir():
             raise ValueError(f"프로젝트 폴더 없음: {project}")
         return a.fn(a, project, bus_core.load_registry()) or 0
-    except (ValueError, FileNotFoundError, TimeoutError) as e:
+    except (ValueError, OSError, KeyError) as e:  # JSONDecodeError는 ValueError
         print(f"오류: {e}", file=sys.stderr)
         return 2
 

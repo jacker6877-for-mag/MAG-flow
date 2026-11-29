@@ -1143,6 +1143,43 @@ class CliTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("시작 조건 미충족", r.stderr)
 
+    def test_cli_project_name_rejected(self):
+        for bad in ("../x", "A b", "x/y"):
+            r = subprocess.run([sys.executable, str(self.ROOT / "scripts" / "bus.py"), "status", "--project", bad],
+                               capture_output=True, encoding="utf-8", cwd=self.ROOT)
+            self.assertEqual(r.returncode, 2, bad)
+            self.assertIn("오류", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+
+    def test_cli_bad_json_exit2(self):
+        bus_core.ensure_dirs(self.p)
+        (bus_core.bus_dir(self.p) / "state.json").write_text("{깨짐", encoding="utf-8")
+        r = self.bus("next")
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_agents_list_stripped(self):
+        import bus
+        self.assertEqual(bus._agents("a, b,,"), ["a", "b"])
+        self.assertIsNone(bus._agents(" , "))
+
+    def test_loop_survives_tick_error(self):
+        import contextlib
+        import io
+        import bus
+        calls = []
+
+        def tick(*args):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("한 번 실패")
+            return {}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            bus.loop(self.p, {}, None, None, None, tick=tick, sleep=lambda s: None, max_iter=3)
+        self.assertEqual(len(calls), 3)
+        self.assertIn("오류", err.getvalue())
+
     def test_init_project_bus(self):
         import shutil
         import init_project

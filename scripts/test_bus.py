@@ -290,5 +290,106 @@ class CoreTest(unittest.TestCase):
                          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 
 
+class PostTest(unittest.TestCase):
+    SPEC = {"kind": "spec", "path": "00-Spec/spec.yaml"}
+
+    def setUp(self):
+        import bus_flow
+        self.flow = bus_flow
+        self.reg = bus_core.load_registry()
+        self.p = _tmp_project()
+        self.agents_dir = self.p.parent / "agents"
+        self.agents_dir.mkdir()
+        for name in ("parts", "sch-pcb"):
+            (self.agents_dir / f"{name}.md").write_text("시험", encoding="utf-8")
+        (self.p / "00-Spec").mkdir()
+        (self.p / "00-Spec" / "spec.yaml").write_text("name: 시험\n", encoding="utf-8")
+
+    def post(self, topic, inputs, parent=None, frm="user", agents=None):
+        return self.flow.post(self.p, self.reg, topic, frm, inputs, "시험 목표", parent=parent,
+                              agents=agents, agents_dir=self.agents_dir)
+
+    def where(self, req):
+        return [d for d in ("01-Open", "02-Claimed", "03-Waiting", "04-Closed")
+                if (bus_core.bus_dir(self.p) / d / f"{req['req_id']}.json").exists()]
+
+    def test_open(self):
+        req, err = self.post("parts.verify", [self.SPEC])
+        self.assertIsNone(err)
+        self.assertEqual((req["status"], req["depth"], req["root"]), ("open", 0, req["req_id"]))
+        self.assertEqual(len(req["inputs"][0]["sha256"]), 64)
+        self.assertEqual(bus_core.load(self.p, req["req_id"])["status"], "open")
+
+    def test_needs_missing_blocks(self):
+        req, err = self.post("parts.verify", [])
+        self.assertIsNone(err)
+        self.assertEqual(req["status"], "blocked")
+        self.assertEqual(req["missing"][0]["kind"], "spec")
+        self.assertEqual(self.where(req), ["04-Closed"])
+
+    def test_missing_file_blocks(self):
+        req, _ = self.post("parts.verify", [{"kind": "spec", "path": "00-Spec/없음.yaml"}])
+        self.assertEqual(req["status"], "blocked")
+        self.assertEqual(req["missing"][0]["path"], "00-Spec/없음.yaml")
+
+    def test_no_owner_unhandled(self):
+        req, _ = self.post("mech.outline", [self.SPEC])
+        self.assertEqual(req["status"], "unhandled")
+        self.assertEqual(req["card"]["question"], "`mech.outline` 요청을 받을 에이전트가 없습니다")
+        self.assertEqual(req["card"]["options"], ["파일을 직접 지정", "이 값 없이 진행(해당 항목 보류)", "취소"])
+        self.assertEqual(self.where(req), ["03-Waiting"])
+
+    def test_unknown_topic_unhandled(self):
+        req, _ = self.post("없는.주제", [])
+        self.assertEqual(req["status"], "unhandled")
+
+    def test_agents_filter_unhandled(self):
+        req, _ = self.post("parts.verify", [self.SPEC], agents={"sch-pcb"})
+        self.assertEqual(req["status"], "unhandled")
+
+    def test_depth_limit(self):
+        parent = {"req_id": "R-20261129-0099", "root": "R-20261129-0099", "depth": 3, "topic": "sch.netlist"}
+        self.assertEqual(self.post("parts.verify", [self.SPEC], parent=parent, frm="sch-pcb"), (None, "깊이 초과"))
+
+    def test_cycle_returns_existing(self):
+        root, _ = self.post("sch.netlist", [])  # 부모로만 쓴다 (blocked여도 무관)
+        a, _ = self.post("parts.verify", [self.SPEC], parent=root, frm="main")
+        n = len(bus_core.list_requests(self.p))
+        b, err = self.post("parts.verify", [self.SPEC], parent=root, frm="main")
+        self.assertIsNone(err)
+        self.assertEqual(a["req_id"], b["req_id"])
+        self.assertEqual(len(bus_core.list_requests(self.p)), n)
+
+    def test_round_trip_limit(self):
+        parent, _ = self.post("sch.netlist", [])  # 담당 sch-pcb
+        for i in range(3):
+            f = self.p / f"후보 {i}.yaml"
+            f.write_text(str(i), encoding="utf-8")
+            req, err = self.post("parts.verify", [self.SPEC, {"kind": "file", "path": f.name}],
+                                 parent=parent, frm="sch-pcb")
+            self.assertIsNone(err)
+            self.assertEqual((req["depth"], req["root"], req["parent"]), (1, parent["req_id"], parent["req_id"]))
+        f = self.p / "후보 3.yaml"
+        f.write_text("3", encoding="utf-8")
+        self.assertEqual(self.post("parts.verify", [self.SPEC, {"kind": "file", "path": f.name}],
+                                   parent=parent, frm="sch-pcb"), (None, "왕복 3회 초과"))
+
+    def test_gate_card(self):
+        ins = []
+        for kind in self.reg["topics"]["gate.gate_1"]["needs"]:
+            (self.p / f"{kind}.yaml").write_text(kind, encoding="utf-8")
+            ins.append({"kind": kind, "path": f"{kind}.yaml"})
+        req, _ = self.post("gate.gate_1", ins)
+        self.assertEqual(req["status"], "needs_approval")
+        self.assertEqual(req["card"], {"question": "gate_1 통과?", "options": ["통과", "보류"]})
+
+    def test_owner_available(self):
+        oa = self.flow.owner_available
+        self.assertTrue(oa(self.reg, "user", set(), self.agents_dir))
+        self.assertTrue(oa(self.reg, "parts", None, self.agents_dir))
+        self.assertFalse(oa(self.reg, "mech", None, self.agents_dir))
+        self.assertFalse(oa(self.reg, "parts", {"sch-pcb"}, self.agents_dir))
+
+
 if __name__ == "__main__":
     unittest.main()

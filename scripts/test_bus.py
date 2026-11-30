@@ -1707,6 +1707,34 @@ class MeasureTest(unittest.TestCase):
             run.assert_not_called()
             self.assertIn("| 현행 | 1 |", buf.getvalue())
 
+    def test_from_raw_separates_runs(self):
+        import contextlib
+        import io
+        from unittest import mock
+        old, new = self._row(cfg={"tools": ["Read"]}), self._row(cfg={}, ok_cost=0.3)
+        for t in old["turns"].values():
+            t["run_id"] = "A"
+        for t in new["turns"].values():
+            t["run_id"] = "B"
+        old["turns"]["task"]["result"] = json.dumps(dict(self.GOOD, tj_max_c="1"))
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "raw.jsonl"
+            p.write_text(chr(10).join(json.dumps(t, ensure_ascii=False) for r in (old, new) for t in r["turns"].values()),
+                         encoding="utf-8")
+            def run(*extra):
+                with mock.patch.object(self.m.subprocess, "run") as sp, contextlib.redirect_stdout(io.StringIO()) as buf:
+                    self.m.main(["--from-raw", str(p), *extra])
+                sp.assert_not_called()
+                return buf.getvalue()
+            latest, older = run(), run("--run-id", "A")
+            self.assertIn("실행 ID: B", latest)
+            self.assertEqual(sum(l.startswith("| 현행 | 1 |") for l in latest.splitlines()), 1)
+            self.assertIn("0.3/", latest)
+            self.assertNotIn("0.6/", latest)
+            self.assertIn("실행 ID: A", older)
+            self.assertIn("0.6/", older)
+            self.assertEqual(sum(l.startswith("| 현행 | 1 |") for l in older.splitlines()), 1)
+            self.assertIn("아니오", older.splitlines()[4])  # 옛 실행의 오답이 새 실행에 섞이지 않는다
 
 if __name__ == "__main__":
     unittest.main()

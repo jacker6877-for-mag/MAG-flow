@@ -100,7 +100,7 @@ def group_rows(records):
     """jsonl 기록 → [{combo, n, combo_cfg, turns{턴: 기록}}] (등장 순서 유지)."""
     rows = {}
     for r in records:
-        row = rows.setdefault((r["combo"], r["n"]), {"combo": r["combo"], "n": r["n"],
+        row = rows.setdefault((r.get("run_id", ""), r["combo"], r["n"]), {"combo": r["combo"], "n": r["n"],
                                                      "combo_cfg": r.get("combo_cfg") or {}, "turns": {}})
         row["turns"][r["turn"]] = r
     return list(rows.values())
@@ -164,11 +164,11 @@ def _fmt(vals):
     return "/".join("" if v is None else str(v) for v in vals)
 
 
-def table(rows, key: dict) -> str:
-    """회차별 표 + 조합별 합계 표."""
+def table(rows, key: dict, run_id=None) -> str:
+    """회차별 표 + 조합별 합계 표. run_id가 있으면 머리에 적는다."""
     cols = ["수치 일치", "L2 규칙 인용", "L1 항목", "도구·MCP 일치", "재개 후 설정 유지"]
     head = ["조합", "회차", "비용 USD (ok/task/resume)", "입력", "캐시 생성", "캐시 읽기", "출력"] + cols
-    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    lines = ([f"실행 ID: {run_id}", ""] if run_id else []) + ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     tot = {}
     for r in rows:
         t = [r["turns"].get(x) or {} for x in ("ok", "task", "resume")]
@@ -186,8 +186,12 @@ def table(rows, key: dict) -> str:
     return "\n".join(lines)
 
 
-def _emit(recs, key, out):
-    md = table(group_rows(recs), key)
+def _emit(recs, key, out, run_id=None):
+    """기록 중 한 실행(기본: 마지막 기록의 run_id)만 표로 만든다. 서로 다른 실행은 섞지 않는다."""
+    if run_id is None and recs:
+        run_id = recs[-1].get("run_id", "")
+    recs = [r for r in recs if r.get("run_id", "") == run_id]
+    md = table(group_rows(recs), key, run_id)
     print(md)
     if out:
         Path(out).write_text(md + "\n", encoding="utf-8")
@@ -207,12 +211,13 @@ def main(argv=None):
     ap.add_argument("--raw", default=str(REPO / f"docs/evaluations/{datetime.date.today().isoformat()}_baseline-raw.jsonl"),
                     help="실행 기록 jsonl (--run 때 한 건 끝날 때마다 추가)")
     ap.add_argument("--from-raw", help="실행 없이 이 jsonl로 표만 다시 만든다")
+    ap.add_argument("--run-id", help="--from-raw 때 표로 만들 실행 ID (기본: 가장 최근 실행)")
     ap.add_argument("--dry-run", action="store_true", help="명령만 출력 (기본 동작과 같음)")
     ap.add_argument("--run", action="store_true", help="실제 claude -p 실행 (비용 발생)")
     a = ap.parse_args(argv)
     key = json.loads((FIXTURE / "answer_key.json").read_text(encoding="utf-8"))
     if a.from_raw:
-        _emit(_read_raw(a.from_raw), key, a.out)
+        _emit(_read_raw(a.from_raw), key, a.out, a.run_id)
         return 0
     combos = json.loads(a.combos) if a.combos else DEFAULT_COMBOS
     cmds = build_commands(combos, a.repeat)
@@ -221,6 +226,7 @@ def main(argv=None):
             print(f"{name}\t{n}\t{turn}\t{' '.join(cmd)}")
         return 0
     failed = set()
+    run_id = datetime.datetime.now().strftime("%y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     with open(a.raw, "a", encoding="utf-8") as f:
         for c, n, t, cmd in cmds:
             if t == "resume" and (c, n) in failed:
@@ -229,10 +235,10 @@ def main(argv=None):
                 rec = _run(cmd)
             if rec["error"] and t == "task":
                 failed.add((c, n))
-            rec.update({"combo": c, "n": n, "turn": t, "combo_cfg": combos[c]})
+            rec.update({"combo": c, "n": n, "turn": t, "combo_cfg": combos[c], "run_id": run_id})
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             f.flush()  # 비용이 든 결과는 바로 남긴다
-    _emit(_read_raw(a.raw), key, a.out)
+    _emit(_read_raw(a.raw), key, a.out, run_id)
     return 0
 
 

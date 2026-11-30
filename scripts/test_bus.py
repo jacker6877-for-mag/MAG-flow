@@ -983,6 +983,25 @@ class TickTest(unittest.TestCase):
         self.assertTrue(got["detail"].startswith("agents.yaml 오류:"), got["detail"])
         self.assertEqual(self.get(ok)["status"], "done")
 
+    def test_launch_flags_bad_types(self):
+        for bad in ({"tools": "Read"}, {"tools": 5}, {"tools": ["Read", 3]}, {"mcp_config": ["a"]},
+                    {"model": ""}, {"exclude_dynamic_sections": "yes"}, "Read"):
+            with self.assertRaises(ValueError, msg=bad):
+                self.flow.launch_flags({"agents": {"parts": bad}}, "parts")
+
+    def test_bad_agents_yaml_type_fails_request(self):
+        import copy
+        self.reg = copy.deepcopy(self.reg)
+        self.reg["agents"] = {"parts": {"tools": "Read"}}
+        self.script({"sch.netlist": [{"status": "done"}]})
+        bad = self.post("parts.verify", [self.SPEC])
+        ok = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        got = self.get(bad)
+        self.assertEqual(got["status"], "failed")
+        self.assertTrue(got["detail"].startswith("agents.yaml 오류:"), got["detail"])
+        self.assertEqual(self.get(ok)["status"], "done")
+
     def test_claude_launcher_command(self):
         from unittest import mock
         req = {"req_id": "R-1", "topic": "parts.verify", "session_id": "S", "runs": 2}

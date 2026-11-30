@@ -122,10 +122,21 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
 def launch_flags(reg, agent: str) -> list[str]:
     """agents.yaml 항목 → claude 플래그 (설계 13.3). 등록 안 된 에이전트는 []. --bare는 모르는 키라 거부."""
     out = []
-    cfg = dict((reg.get("agents") or {}).get(agent) or {})
-    for k in cfg:
-        if k not in ("model", "tools", "mcp_config", "setting_sources", "exclude_dynamic_sections"):
+    cfg = (reg.get("agents") or {}).get(agent)
+    if cfg is None:
+        return out
+    if not isinstance(cfg, dict):
+        raise ValueError(f"agents.yaml {agent}: 형식 오류")
+    ok = {"model": lambda v: isinstance(v, str) and v,
+          "tools": lambda v: isinstance(v, list) and all(isinstance(t, str) and t for t in v),
+          "mcp_config": lambda v: isinstance(v, str),
+          "setting_sources": lambda v: isinstance(v, str) and v,
+          "exclude_dynamic_sections": lambda v: isinstance(v, bool)}
+    for k, v in cfg.items():
+        if k not in ok:
             raise ValueError(f"agents.yaml {agent}: 모르는 키 {k}")
+        if not ok[k](v):
+            raise ValueError(f"agents.yaml {agent}: {k} 형식 오류")
     if "model" in cfg:
         out += ["--model", str(cfg["model"])]
     if "tools" in cfg:

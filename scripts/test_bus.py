@@ -1266,5 +1266,77 @@ class CliTest(unittest.TestCase):
                 shutil.move(str(root), str(trash / name))
 
 
+class IndexTest(unittest.TestCase):
+    def setUp(self):
+        import bus_index
+        self.bi = bus_index
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.d = Path(self._tmp.name) / "프로젝트 A"
+        self.d.mkdir()
+
+    def _f(self, name, data):
+        p = self.d / name
+        p.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+        return p
+
+    def test_md_toc(self):
+        r = self.bi.index_file(self._f("a.md", "# A\nx\n## B\ny\nz\n"))
+        self.assertEqual(r["toc"], [{"title": "# A", "lines": "L1-2"}, {"title": "## B", "lines": "L3-5"}])
+        self.assertEqual(r["lines"], 5)
+
+    def test_yaml_toc(self):
+        r = self.bi.index_file(self._f("a.yaml", "a: 1\nb:\n  c: 2\n# 주석\nd: 3\n"))
+        self.assertEqual([t["title"] for t in r["toc"]], ["a", "b", "d"])
+        self.assertEqual(r["toc"][1]["lines"], "L2-4")
+
+    def test_json_toc(self):
+        r = self.bi.index_file(self._f("a.json", json.dumps({"x": 1, "y": {"z": 2}}, indent=2)))
+        self.assertEqual([t["title"] for t in r["toc"]], ["x", "y"])
+        self.assertEqual(r["toc"][0]["lines"], "L2-2")
+        self.assertEqual(r["toc"][1]["lines"], "L3-6")
+
+    def test_kicad_toc(self):
+        r = self.bi.index_file(self._f("a.kicad_sch", "(kicad_sch\n\t(symbol a)\n\t(symbol b)\n\t(wire c)\n)\n"))
+        self.assertEqual(r["toc"], [{"title": "symbol ×2"}, {"title": "wire ×1"}])
+
+    def test_binary_no_toc(self):
+        data = b"%PDF-1.7\n\xff\xfe\x00"
+        r = self.bi.index_file(self._f("a.pdf", data))
+        self.assertIsNone(r["lines"])
+        self.assertEqual(r["toc"], [])
+        self.assertEqual(r["kind"], "pdf")
+        self.assertEqual(r["size"], len(data))
+
+    def test_md_without_headings(self):
+        r = self.bi.index_file(self._f("a.md", "\n".join("본문 %d" % i for i in range(1000))))
+        self.assertEqual(r["toc"], [])
+        self.assertEqual(r["lines"], 1000)
+
+    def test_no_path_in_index(self):
+        self.assertNotIn("path", self.bi.index_file(self._f("a.md", "# A\n")))
+
+    def test_ensure_index_reuses(self):
+        a, b = self._f("a.md", "# A\n"), self._f("b.md", "# A\n")
+        rel, _ = self.bi.ensure_index(self.d, a)
+        files = list((self.d / "98-Bus" / "index").iterdir())
+        self.assertEqual(len(files), 1)
+        m = files[0].stat().st_mtime_ns
+        rel2, d2 = self.bi.ensure_index(self.d, b)
+        self.assertEqual(rel, rel2)
+        self.assertTrue(rel.startswith("98-Bus/index/") and rel.endswith(".json"))
+        self.assertEqual(len(list((self.d / "98-Bus" / "index").iterdir())), 1)
+        self.assertEqual(files[0].stat().st_mtime_ns, m)
+        self.assertEqual(d2["lines"], 1)
+
+    def test_write_failure_returns_none(self):
+        from unittest import mock
+        with mock.patch.object(bus_core, "_write_json", side_effect=OSError):
+            self.assertIsNone(self.bi.ensure_index(self.d, self._f("a.md", "# A\n")))
+
+    def test_missing_file_returns_none(self):
+        self.assertIsNone(self.bi.ensure_index(self.d, self.d / "없음.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

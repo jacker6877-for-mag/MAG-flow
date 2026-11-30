@@ -6,3 +6,5 @@ _trash/
 .venv-cad/
 __pycache__/
 .claude/settings.local.json
+.obsidian/
+_archive/

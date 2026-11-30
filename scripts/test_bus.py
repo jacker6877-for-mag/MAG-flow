@@ -19,6 +19,9 @@ class RegistryTest(unittest.TestCase):
     def setUpClass(cls):
         cls.reg = bus_core.load_registry()
 
+    def test_registry_agents_default(self):
+        self.assertEqual(self.reg["agents"], {})
+
     def test_limits(self):
         self.assertEqual(self.reg["limits"], {"attempt": 3, "depth": 3, "round_trips": 3})
 
@@ -910,6 +913,75 @@ class TickTest(unittest.TestCase):
         got = self.get(req)
         self.assertEqual(got["status"], "needs_approval")
         self.assertIn("순환", got["card"]["question"])
+
+    def test_launch_flags_map(self):
+        reg = {"agents": {"parts": {"model": "sonnet", "tools": ["Read", "Write"],
+                                    "mcp_config": "shared/bus/mcp/parts.json", "setting_sources": "project,local",
+                                    "exclude_dynamic_sections": True}}}
+        self.assertEqual(self.flow.launch_flags(reg, "parts"), [
+            "--model", "sonnet", "--tools", "Read,Write", "--strict-mcp-config", "--mcp-config",
+            str(self.flow.REPO / "shared/bus/mcp/parts.json"), "--setting-sources", "project,local",
+            "--exclude-dynamic-system-prompt-sections"])
+
+    def test_launch_flags_no_mcp(self):
+        self.assertEqual(self.flow.launch_flags({"agents": {"parts": {"mcp_config": ""}}}, "parts"),
+                         ["--strict-mcp-config"])
+
+    def test_launch_flags_unregistered(self):
+        self.assertEqual(self.flow.launch_flags({"agents": {}}, "parts"), [])
+
+    def test_launch_flags_unknown_key(self):
+        with self.assertRaises(ValueError):
+            self.flow.launch_flags({"agents": {"parts": {"bare": True}}}, "parts")
+
+    def test_launch_recorded_and_reused(self):
+        import copy
+        self.reg = copy.deepcopy(self.reg)
+        self.reg["agents"] = {"sch-pcb": {"model": "a"}}
+        self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"status": "done"}],
+                     "parts.verify": [{"status": "done"}]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.tick_until(lambda: self.get(parent).get("runs"))
+        self.reg["agents"]["sch-pcb"]["model"] = "b"  # 첫 실행 뒤 등록부가 바뀌어도
+        self.tick_until(lambda: self.get(parent)["status"] == "done")
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["runs"], got["launch"]), ("done", 2, ["--model", "a"]))
+
+    def test_old_session_gets_no_flags(self):
+        import copy
+        self.reg = copy.deepcopy(self.reg)
+        self.reg["agents"] = {"parts": {"model": "x"}}
+        self.script({"parts.verify": [{"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        req["session_started"] = True
+        bus_core.save(self.p, req)
+        self.run_idle()
+        self.assertEqual(self.get(req)["launch"], [])
+
+    def test_claude_launcher_appends_launch(self):
+        from unittest import mock
+        req = {"req_id": "R-1", "topic": "parts.verify", "session_id": "S", "launch": ["--model", "x"]}
+        with mock.patch.object(self.flow.subprocess, "Popen") as popen, \
+                mock.patch.object(self.flow.shutil, "which", return_value=r"C:\x\claude.exe"):
+            self.flow.claude_launcher(self.p, req, "지시")
+            self.flow.claude_launcher(self.p, dict(req, session_started=True), "재개")
+        tail = ["--output-format", "json", "--permission-mode", "acceptEdits"]
+        cmds = [c.args[0][1:] for c in popen.call_args_list]
+        self.assertEqual(cmds[0], ["-p", "--agent", "parts", "--session-id", "S", "--model", "x", *tail, "지시"])
+        self.assertEqual(cmds[1], ["-p", "--resume", "S", "--model", "x", *tail, "재개"])
+
+    def test_bad_agents_yaml_fails_request(self):
+        import copy
+        self.reg = copy.deepcopy(self.reg)
+        self.reg["agents"] = {"parts": {"oops": 1}}
+        self.script({"sch.netlist": [{"status": "done"}]})
+        bad = self.post("parts.verify", [self.SPEC])
+        ok = self.post("sch.netlist", [self.SPEC, self.IFACE])  # mech는 시험 폴더에 에이전트 파일이 없어 sch-pcb로 대신
+        self.run_idle()
+        got = self.get(bad)
+        self.assertEqual(got["status"], "failed")
+        self.assertTrue(got["detail"].startswith("agents.yaml 오류:"), got["detail"])
+        self.assertEqual(self.get(ok)["status"], "done")
 
     def test_claude_launcher_command(self):
         from unittest import mock

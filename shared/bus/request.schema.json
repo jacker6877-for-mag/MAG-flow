@@ -24,6 +24,7 @@
     "status": {"type": "string", "enum": ["open", "claimed", "running", "waiting", "needs_approval", "done", "failed", "unhandled", "blocked", "cancelled"]},
     "attempt": {"type": "integer", "minimum": 0},
     "session_id": {"type": ["string", "null"]},
+    "launch": {"type": "array", "items": {"type": "string"}, "description": "첫 실행 때 정한 claude 플래그. 재시도·재개에 그대로"},
     "task_id": {"type": ["string", "null"]},
     "waiting_on": {"type": "array", "items": {"type": "string"}},
     "created": {"type": "string"},

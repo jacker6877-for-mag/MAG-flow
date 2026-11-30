@@ -119,6 +119,26 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
 
 # ---- 실행기 (Launcher = Callable[[Path, dict, str], Popen]) ----
 
+def launch_flags(reg, agent: str) -> list[str]:
+    """agents.yaml 항목 → claude 플래그 (설계 13.3). 등록 안 된 에이전트는 []. --bare는 모르는 키라 거부."""
+    out = []
+    cfg = dict((reg.get("agents") or {}).get(agent) or {})
+    for k in cfg:
+        if k not in ("model", "tools", "mcp_config", "setting_sources", "exclude_dynamic_sections"):
+            raise ValueError(f"agents.yaml {agent}: 모르는 키 {k}")
+    if "model" in cfg:
+        out += ["--model", str(cfg["model"])]
+    if "tools" in cfg:
+        out += ["--tools", ",".join(cfg["tools"])]
+    if "mcp_config" in cfg:
+        out += ["--strict-mcp-config"] + (["--mcp-config", str(REPO / cfg["mcp_config"])] if cfg["mcp_config"] else [])
+    if "setting_sources" in cfg:
+        out += ["--setting-sources", str(cfg["setting_sources"])]
+    if cfg.get("exclude_dynamic_sections"):
+        out += ["--exclude-dynamic-system-prompt-sections"]
+    return out
+
+
 def claude_launcher(project, req, message) -> subprocess.Popen:
     exe = shutil.which("claude")
     if not exe:
@@ -129,7 +149,7 @@ def claude_launcher(project, req, message) -> subprocess.Popen:
         head = ["--agent", _owner(bus_core.load_registry(), req["topic"]), "--session-id", req["session_id"]]
     else:
         head = ["--resume", req["session_id"]]
-    cmd = [exe, "-p", *head, "--output-format", "json", "--permission-mode", "acceptEdits", message]
+    cmd = [exe, "-p", *head, *req.get("launch", []), "--output-format", "json", "--permission-mode", "acceptEdits", message]
     return subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE)
 
 
@@ -474,6 +494,12 @@ def _launch_one(project, reg, launcher, req, procs):
         for i in req.get("inputs", []):
             i["sha256"] = changed.get(i["path"], i["sha256"])
         req["changed_inputs"] = sorted(set(req.get("changed_inputs") or []) | set(changed))
+    if "launch" not in req:  # 첫 실행 때 정해 기록: 재시도·재개는 같은 값. 이 변경 전 세션은 도중에 설정을 바꾸지 않는다
+        try:
+            req["launch"] = [] if req.get("session_started") else launch_flags(reg, _owner(reg, req["topic"]))
+        except ValueError as e:
+            _fail(project, reg, req, f"agents.yaml 오류: {e}")
+            return False
     req["session_id"] = req.get("session_id") or str(uuid.uuid4())
     req["runs"] = req.get("runs", 0) + 1
     req["task_id"] = f"{rid}.{req['runs']}"

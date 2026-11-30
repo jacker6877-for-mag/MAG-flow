@@ -36,6 +36,7 @@ def load_registry(dir: Path = SHARED_BUS) -> dict:
         "groups": t["groups"],
         "artifacts": _load(dir / "artifacts.yaml"),
         "stages": stages,
+        "agents": ((_load(dir / "agents.yaml") or {}).get("agents") or {}) if (dir / "agents.yaml").exists() else {},
     }
 
 

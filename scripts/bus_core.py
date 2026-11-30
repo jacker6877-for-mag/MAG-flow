@@ -267,6 +267,11 @@ def transition(project, req, to_status, by, detail="", cost_usd=None) -> None:
     """호출자가 state_lock을 잡고 있어야 한다. events의 runs = 같은 root 아래 모든 요청의 runs 합."""
     from_status = req.get("status")
     at = _now()
+    if (to_status in ("blocked", "failed") and from_status != to_status
+            and req.get("from") == "user" and not req.get("parent")):
+        # 설계 7.1 "요청자가 user면 승인 카드": 닫힌 요청이라 답은 "확인"(카드 내림)뿐이다
+        req["card"] = {"question": f"`{req.get('topic')}` {to_status}: {detail or req.get('detail') or '-'}",
+                       "options": ["확인"], "kind": "closed"}
     req["status"] = to_status
     entry = {"at": at, "status": to_status, "by": by}
     if detail:

@@ -628,6 +628,76 @@ class TickTest(unittest.TestCase):
         self.assertEqual((got["status"], got["attempt"]), ("open", 1))
         self.assertFalse((bus_core.bus_dir(self.p) / "02-Claimed" / f"{req['req_id']}.lock").exists())
 
+    def test_recover_orphan_lock(self):
+        self.script({"parts.verify": [{"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        claimed = bus_core.bus_dir(self.p) / "02-Claimed"
+        (claimed / f"{req['req_id']}.lock").write_text(str(_dead_pid()), encoding="utf-8")  # claim 도중 강제 종료 흔적
+        (claimed / "R-00000000-9999.lock").write_text("", encoding="utf-8")  # 요청 파일 없는 잠금
+        self.assertEqual(self.flow.recover(self.p), 2)
+        self.assertEqual(list(claimed.glob("*.lock")), [])
+        self.assertEqual(self.get(req)["history"][-1]["detail"], "재시작 복구: 고아 claim 잠금 정리")
+        self.run_idle()
+        self.assertEqual(self.get(req)["status"], "done")
+
+    def test_agents_filter_at_launch(self):
+        req = self.post("parts.verify", [self.SPEC])  # 필터 없이 올린 요청 (bus.py post)
+        again = self.post("parts.verify", [self.SPEC, self.IFACE])
+        with bus_core.state_lock(self.p):  # 이전 run에서 돈 적 있는 요청: 세션을 지키려고 open으로 둔다
+            r = self.get(again)
+            r["runs"] = 1
+            bus_core.save(self.p, r)
+        self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents={"sch-pcb"},
+                                 agents_dir=self.agents_dir, timeout=10)
+        got = self.get(req)
+        self.assertEqual((got["status"], got["runs"]), ("unhandled", 0))
+        self.assertIn("받을 에이전트가 없습니다", got["card"]["question"])
+        self.assertEqual(self.get(again)["status"], "open")
+        self.assertFalse((bus_core.bus_dir(self.p) / "fake_messages.jsonl").exists())  # 실행 안 됨
+
+    def test_user_root_closed_card(self):
+        import contextlib
+        import io
+        import bus
+        req = self.post("parts.verify", [self.SPEC])
+        (self.p / "00-Spec" / "spec.yaml").unlink()
+        self.tick()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["card"]["options"], got["card"]["kind"]), ("blocked", ["확인"], "closed"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            bus.cmd_status(None, self.p, self.reg)
+        self.assertIn(f"{req['req_id']}  `parts.verify` blocked: 00-Spec/spec.yaml: 파일 없음", out.getvalue())
+        self.flow.answer(self.p, req["req_id"], ["확인"])
+        got = self.get(req)
+        self.assertEqual((got["status"], got["card"]), ("blocked", None))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            bus.cmd_status(None, self.p, self.reg)
+        self.assertNotIn(req["req_id"], out.getvalue().split("[실행 중]")[0])
+        with self.assertRaises(ValueError):
+            self.flow.answer(self.p, req["req_id"], ["확인"])
+        # 실패 3회도 카드, 하위 요청(부모 있음)의 blocked는 카드 없음 (부모가 결과를 받는다)
+        (self.p / "00-Spec" / "spec.yaml").write_text("name: 시험\n", encoding="utf-8")
+        self.script({"parts.verify": [{"$exit": 1}] * 3})
+        failed = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        self.assertEqual(self.get(failed)["card"]["question"], "`parts.verify` failed: 결과 JSON 없음")
+        child, _ = self.flow.post(self.p, self.reg, "parts.verify", "sch-pcb", [], "x", parent=self.get(failed),
+                                  agents_dir=self.agents_dir)
+        self.assertEqual((child["status"], child["card"]), ("blocked", None))
+
+    def test_resume_after_input_change(self):
+        """설계 7.5: 하위 요청이 부모 입력(interface)을 고치고 done → 부모는 막히지 않고 새 입력으로 재개."""
+        parent, child = self._parent_waiting_child_running({"$sleep": 1, "status": "done"})
+        (self.p / "01-Case" / "interface.yaml").write_text("외곽: 2\n", encoding="utf-8")  # 담당이 변경 반영
+        self.tick_until(lambda: self.get(parent)["status"] in bus_core.TERMINAL)
+        got = self.get(parent)
+        self.assertEqual((got["status"], got["resumes"], got["changed_inputs"]), ("done", 1, None))
+        new = bus_core.sha256_file(self.p / "01-Case" / "interface.yaml")
+        self.assertEqual([i["sha256"] for i in got["inputs"] if i["kind"] == "interface"], [new])
+        self.assertIn(f"입력이 바뀜 (다시 읽을 것): {self.flow._prefix(self.p)}/01-Case/interface.yaml", self.messages()[-1])
+
     def _parent_with_unhandled(self):
         self.script({"sch.netlist": [self.waiting_on("mech.outline"), {"status": "done"}]})
         parent = self.post("sch.netlist", [self.SPEC, self.IFACE])

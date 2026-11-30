@@ -14,7 +14,7 @@ def _state_path(project) -> Path:
 
 def load_state(project) -> dict:
     p = _state_path(project)
-    state = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    state = json.loads(bus_core._retry(lambda: p.read_text(encoding="utf-8"))) if p.exists() else {}
     for k in ("artifacts", "gates", "review"):
         state.setdefault(k, {})
     return state

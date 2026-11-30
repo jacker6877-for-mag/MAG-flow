@@ -30,6 +30,12 @@ def _owner(reg, topic):
     return reg["topics"].get(topic, {}).get("owner")
 
 
+def _unhandled_card(req) -> None:
+    req["detail"] = "받을 에이전트 없음"
+    req["card"] = {"question": f"`{req['topic']}` 요청을 받을 에이전트가 없습니다",
+                   "options": ["파일을 직접 지정", "이 값 없이 진행(해당 항목 보류)", "취소"]}
+
+
 def post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agents_dir: Path = AGENTS_DIR):
     with bus_core.state_lock(project):
         return _post(project, reg, topic, frm, inputs, goal, parent, agents, agents_dir)
@@ -100,9 +106,7 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
         req["detail"] = ", ".join(f"{m.get('path') or m['kind']}: {m['why']}" for m in missing)
     elif t is None or not owner_available(reg, t["owner"], agents, agents_dir):
         status = "unhandled"
-        req["detail"] = "받을 에이전트 없음"
-        req["card"] = {"question": f"`{topic}` 요청을 받을 에이전트가 없습니다",
-                       "options": ["파일을 직접 지정", "이 값 없이 진행(해당 항목 보류)", "취소"]}
+        _unhandled_card(req)
     elif topic.startswith("gate."):
         status = "needs_approval"
         req["card"] = {"question": f"{topic[len('gate.'):]} 통과?", "options": ["통과", "보류"]}
@@ -182,7 +186,7 @@ def _check_result(project, reg, req, owner):
     if not path.exists():
         return None, "결과 JSON 없음"
     try:
-        res = json.loads(path.read_text(encoding="utf-8"))
+        res = json.loads(bus_core._retry(lambda: path.read_text(encoding="utf-8")))  # 백신·인덱서가 잠깐 잡고 있을 수 있다
     except ValueError as e:  # JSON 깨짐, UTF-8 아님
         return None, f"결과 JSON 오류: {e}"
     except OSError as e:
@@ -239,7 +243,7 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
     if err or res["status"] == "failed":
         return _fail(project, reg, req, err or res.get("summary") or "실패", cost)
     st = res["status"]
-    req["answers"] = req["resume_kind"] = None  # 이번 지시가 처리됐다. 실패 재시도 때는 남겨 같은 지시를 다시 보낸다
+    req["answers"] = req["resume_kind"] = req["changed_inputs"] = None  # 이번 지시가 처리됐다. 실패 재시도 때는 남겨 같은 지시를 다시 보낸다
     req["result"] = f"99-Agent/{req['task_id']}.json"
     req["detail"] = res.get("summary") or ""
     if st == "blocked":
@@ -357,37 +361,48 @@ def _message(project, req):
             ch = bus_core.load(project, c)
             lines.append(f"{c} {ch['topic']} {ch['status']} " + (f"{pre}/{ch['result']}" if ch.get("result") else "-"))
         parts.append("하위 요청 결과:\n" + "\n".join(lines))
+    if req.get("changed_inputs"):
+        parts.append("입력이 바뀜 (다시 읽을 것): " + ", ".join(f"{pre}/{p}" for p in req["changed_inputs"]))
     return "\n".join(parts) + f"\ntask_id: {tid}\n결과를 {pre}/99-Agent/{tid}.json 에 쓴다."  # 재개마다 task_id가 바뀐다
 
 
-def _input_problem(project, req):
-    """반환: (missing 목록, detail) 또는 None."""
-    missing, changed = [], False
+def _input_check(project, req):
+    """반환: (missing 목록, 해시가 바뀐 입력 {path: 새 sha256})."""
+    missing, changed = [], {}
     for i in req.get("inputs", []):
         if i.get("sha256") is None:
             continue
         try:
-            changed |= bus_core.sha256_file(Path(project) / i["path"]) != i["sha256"]
+            sha = bus_core.sha256_file(Path(project) / i["path"])
         except FileNotFoundError:
             missing.append({"kind": i["kind"], "path": i["path"], "why": "파일 없음"})
+            continue
         except OSError:
             missing.append({"kind": i["kind"], "path": i["path"], "why": "읽기 실패"})
-    if missing:
-        return missing, ", ".join(f"{m['path']}: {m['why']}" for m in missing)
-    return ([], "입력이 바뀜, 다시 요청 필요") if changed else None
+            continue
+        if sha != i["sha256"]:
+            changed[i["path"]] = sha
+    return missing, changed
 
 
 def _launch_one(project, reg, launcher, req, procs):
     """호출자가 state_lock을 잡고 있어야 한다. 실행했으면 True."""
     rid = req["req_id"]
-    bad = _input_problem(project, req)
-    if bad:
-        req["missing"], req["detail"] = bad
+    missing, changed = _input_check(project, req)
+    # 재개·답 실행은 입력이 바뀌어도 막지 않는다: 하위 요청(<산출물>.change 등)이 입력을 고친 정상 흐름이다 (설계 7.5)
+    if missing or (changed and not req.get("resume_kind")):
+        req["missing"] = missing
+        req["detail"] = (", ".join(f"{m['path']}: {m['why']}" for m in missing) if missing
+                         else "입력이 바뀜, 다시 요청 필요")
         bus_core.transition(project, req, "blocked", "bus", req["detail"])
         return False
     if not bus_core.claim(project, rid):
         return False
     req = bus_core.load(project, rid)
+    if changed:  # 새 해시를 기록하고 지시문에 알린다 (재시도 때도 알리도록 changed_inputs에 모은다)
+        for i in req.get("inputs", []):
+            i["sha256"] = changed.get(i["path"], i["sha256"])
+        req["changed_inputs"] = sorted(set(req.get("changed_inputs") or []) | set(changed))
     req["session_id"] = req.get("session_id") or str(uuid.uuid4())
     req["runs"] = req.get("runs", 0) + 1
     req["task_id"] = f"{rid}.{req['runs']}"
@@ -406,7 +421,7 @@ def _launch_one(project, reg, launcher, req, procs):
     return True
 
 
-def _launch_ready(project, reg, launcher, procs):
+def _launch_ready(project, reg, launcher, procs, agents=None, agents_dir: Path = AGENTS_DIR):
     """호출자가 state_lock을 잡고 있어야 한다. 에이전트별·도구 묶음별 동시 실행 1개."""
     reqs = bus_core.list_requests(project)
     busy = {_owner(reg, r["topic"]) for r in reqs if r["status"] in ("claimed", "running")}
@@ -414,6 +429,11 @@ def _launch_ready(project, reg, launcher, procs):
         owner = _owner(reg, req["topic"])
         blocked = busy | {a for g in reg["groups"].values() if busy & set(g) for a in g}
         try:
+            if not owner_available(reg, owner, agents, agents_dir):  # 이번 실행에서 꺼짐 (설계 7.3)
+                if not req.get("runs"):  # 한 번도 안 돈 요청만 카드로. 돈 적 있으면 세션을 잃지 않게 open으로 둔다
+                    _unhandled_card(req)
+                    bus_core.transition(project, req, "unhandled", "bus", req["detail"])
+                continue
             if owner in blocked:
                 continue
             if _launch_one(project, reg, launcher, req, procs):
@@ -431,7 +451,7 @@ def tick(project, reg, launcher, agents=None, procs=None, agents_dir: Path = AGE
     try:
         with bus_core.state_lock(project):
             _resume_parents(project)
-            _launch_ready(project, reg, launcher, procs)
+            _launch_ready(project, reg, launcher, procs, agents, agents_dir)
     except Exception as e:  # 잠금을 못 잡으면 다음 tick에 다시
         _log(project, f"tick 오류: {e!r}")
     return procs
@@ -442,7 +462,8 @@ def run_until_idle(project, reg, launcher, agents=None, agents_dir: Path = AGENT
     procs = {}
     while True:
         procs = tick(project, reg, launcher, agents, procs, agents_dir)
-        if not procs and not any(r["status"] == "open" for r in bus_core.list_requests(project)):
+        if not procs and not any(r["status"] == "open" and owner_available(reg, _owner(reg, r["topic"]), agents, agents_dir)
+                                 for r in bus_core.list_requests(project)):  # 꺼진 담당의 open(재개 대기)은 세지 않는다
             return
         if time.monotonic() > deadline:
             raise TimeoutError(f"{timeout}초 안에 끝나지 않음: 실행 중 {sorted(procs)}")
@@ -452,9 +473,23 @@ def run_until_idle(project, reg, launcher, agents=None, agents_dir: Path = AGENT
 # ---- 복구·취소·답 ----
 
 def recover(project) -> int:
-    """02-Claimed에 남은 claimed/running 요청(실행 프로세스 없음)을 open으로 되돌린다 (설계 7.4). 반환: 처리한 수."""
+    """02-Claimed에 남은 claimed/running 요청(실행 프로세스 없음)을 open으로 되돌린다 (설계 7.4). 반환: 처리한 수.
+    claim은 state_lock 안에서 .lock 생성과 claimed 전환을 함께 하므로, 잠금을 잡은 지금 짝 요청이
+    claimed/running이 아닌 .lock은 그 사이 강제 종료된 고아다. 지워야 그 요청을 다시 claim할 수 있다."""
     with bus_core.state_lock(project):
-        stuck = [r for r in bus_core.list_requests(project) if r["status"] in ("claimed", "running")]
+        reqs = {r["req_id"]: r for r in bus_core.list_requests(project)}
+        stuck = [r for r in reqs.values() if r["status"] in ("claimed", "running")]
+        orphans = 0
+        for lock in (bus_core.bus_dir(project) / "02-Claimed").glob("*.lock"):
+            req = reqs.get(lock.stem)
+            if req in stuck:  # 아래 _reopen/failed 저장이 잠금을 지운다
+                continue
+            bus_core._unlink(lock)  # claim .lock 생성과 claimed 전환 사이에 강제 종료된 흔적
+            orphans += 1
+            if req:
+                bus_core.transition(project, req, req["status"], "bus", "재시작 복구: 고아 claim 잠금 정리")
+            else:
+                _log(project, f"{lock.stem} 고아 claim 잠금 정리 (요청 파일 없음)")
         limit = bus_core.load_registry()["limits"]["attempt"]
         for req in stuck:
             if req.get("attempt", 0) < limit - 1:
@@ -462,7 +497,7 @@ def recover(project) -> int:
             else:  # 마지막 허용 시도 중에 죽었다
                 req["detail"] = "재시작 복구: 시도 상한 초과"
                 bus_core.transition(project, req, "failed", "bus", req["detail"])
-    return len(stuck)
+    return len(stuck) + orphans
 
 
 def cancel_root(project, root) -> int:
@@ -478,11 +513,15 @@ def answer(project, req_id, choices: list[str], file: str | None = None) -> dict
     with bus_core.state_lock(project):
         req = bus_core.load(project, req_id)
         card = req.get("card") or {}
-        if req["status"] not in ("needs_approval", "unhandled") or bus_core.is_closed(req):
+        closed_card = card.get("kind") == "closed" and req["status"] in ("blocked", "failed")
+        if not closed_card and (req["status"] not in ("needs_approval", "unhandled") or bus_core.is_closed(req)):
             raise ValueError(f"답할 카드 없음: {req_id} ({req['status']})")
         if not choices or any(c not in card.get("options", []) for c in choices):
             raise ValueError(f"선택지에 없음: {choices} (선택지: {card.get('options')})")
-        if req["topic"].startswith("gate."):
+        if closed_card:  # 사용자가 결과를 봤다: 카드만 내리고 상태는 그대로
+            req["card"] = None
+            bus_core.transition(project, req, req["status"], "user", "확인")
+        elif req["topic"].startswith("gate."):
             gate = req["topic"][len("gate."):]
             if "통과" in choices and req.get("stale"):  # 카드를 연 뒤 입력이 바뀌었다: 다시 확인받는다
                 req["stale"] = False

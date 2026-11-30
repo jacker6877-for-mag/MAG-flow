@@ -69,7 +69,8 @@ def cmd_status(a, project, reg):
     reqs = bus_core.list_requests(project)
     live = [r for r in reqs if not bus_core.is_closed(r)]
     print("[멈춤: 사용자 답 필요]")
-    cards = [r for r in live if r["status"] in ("needs_approval", "unhandled")]
+    cards = [r for r in reqs if (r["status"] in ("needs_approval", "unhandled") and not bus_core.is_closed(r))
+             or (r.get("card") or {}).get("kind") == "closed"]  # 사용자가 올린 요청의 blocked/failed (설계 7.1)
     for r in cards:
         card = r.get("card") or {}
         print(f"  {r['req_id']}  {card.get('question', r['topic'])}")

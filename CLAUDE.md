@@ -5,7 +5,7 @@
 
 ## 문서
 - `docs/HANDOFF.md` — 지금까지의 논의 요약, 현재 단계, 다음 할 일 (먼저 읽기)
-- `docs/architecture.md` — 아키텍처 v0.4 (결정 사항, 파이프라인, 규칙 체계, 출력 형식)
+- `docs/architecture.md` — 아키텍처 v0.5 (결정 사항, 파이프라인, 규칙 체계, 출력 형식)
 - `shared/contracts/spec.md` — 요구사항 → 메인 전달 계약 (필드별 누락 시 동작). 검사: `python scripts/check_spec_contract.py <spec.yaml>`
 - `docs/harness-questions-answered.md` — 사용자의 원본 요구사항 답변과 아키텍처 초안
 

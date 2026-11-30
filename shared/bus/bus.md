@@ -20,11 +20,14 @@
 
 흐름: `open -> claimed -> running -> done` 또는 `failed`(attempt < 3이면 open으로 복귀).
 하위 요청을 올리면 `waiting`, 모두 끝나면 부모를 재개한다. 입력 파일이 없거나 해시가 바뀌면 `blocked`.
+단, 재개·답으로 다시 실행할 때는 입력 해시가 바뀌어도 막지 않는다(하위 요청이 입력을 고친 정상 흐름, 설계 7.5). 새 해시를 기록하고 지시문에 "입력이 바뀜"으로 알린다. 파일이 없으면 그때도 `blocked`.
+사용자가 올린 root 요청(`--from user`, 부모 없음)이 `blocked`·`failed`로 닫히면 `status`의 "멈춤"에 확인 카드(선택지 `확인`)로 나온다. `answer <req_id> 1`로 카드를 내린다(상태는 그대로).
+`run`을 시작할 때 `recover`가 claim 도중 강제 종료로 남은 `02-Claimed/*.lock`(짝 요청이 claimed/running이 아닌 것)을 지운다.
 상태의 원천은 요청 파일이다. `events.jsonl`은 감사 로그이고 상태 복원에 쓰지 않는다.
 
 ## 명령 8개
 ```
-python scripts/bus.py post   --project <p> --topic sch.netlist --from user --input spec=00-Spec/spec.yaml
+python scripts/bus.py post   --project <p> --topic sch.netlist --from user --goal "회로 작성" --input spec=00-Spec/spec.yaml
 python scripts/bus.py run    --project <p> --agents sch-pcb,parts
 python scripts/bus.py status --project <p>
 python scripts/bus.py answer <req_id> <선택> --project <p>
@@ -40,11 +43,11 @@ python scripts/bus.py cancel <root> --project <p>
 기구를 사용자가 직접 끝낸 경우:
 ```
 python scripts/bus.py provide interface 01-Case/03-PCB/outline.dxf --project <p>
-python scripts/bus.py post --project <p> --topic sch.netlist --from user \
+python scripts/bus.py post --project <p> --topic sch.netlist --from user --goal "회로 작성" \
     --input spec=00-Spec/spec.yaml --input interface=01-Case/03-PCB/outline.dxf
 python scripts/bus.py run  --project <p> --agents sch-pcb,parts
 ```
-`--agents`에 없는 에이전트(mech 등)로 가는 요청은 `unhandled` 카드가 된다. 답: ① 파일 지정(done) ② 보류(04-Closed, resolution `skip`) ③ 취소. 메인은 필요 없다.
+`--agents`에 없는 에이전트(mech 등)로 가는 요청은 `unhandled` 카드가 된다. 미리 올려 둔 open 요청도 실행 시점에 같은 카드가 된다. 단 이미 한 번 이상 실행된 요청(재개 대기)은 세션을 지키려고 open으로 두고 건너뛴다. 답: ① 파일 지정(done) ② 보류(04-Closed, resolution `skip`) ③ 취소. 메인은 필요 없다.
 
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)
 - `attempt` 3, `depth` 3, 물린 쌍 왕복 3. 넘으면 `failed` 또는 `needs_approval`.

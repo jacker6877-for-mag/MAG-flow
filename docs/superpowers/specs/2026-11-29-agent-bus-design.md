@@ -147,7 +147,7 @@ topics:
 }
 ```
 
-- `inputs[].sha256`: 요청 시점 입력 파일 해시. 실행 직전 다시 계산해 **다르면** 실행하지 않고 `blocked`("입력이 바뀜, 다시 요청 필요") — 공유 산출물 버전 충돌 방지 (Codex 조건 4).
+- `inputs[].sha256`: 요청 시점 입력 파일 해시. 실행 직전 다시 계산해 **다르면** 실행하지 않고 `blocked`("입력이 바뀜, 다시 요청 필요") — 공유 산출물 버전 충돌 방지 (Codex 조건 4). **[수정 2026-11-30, 최종 검토 I3]** 첫 실행(과 그 재시도)에만 적용한다. 재개·답 실행은 7.5 변경 요청 흐름에서 입력이 바뀌는 것이 정상이므로 막지 않고, 새 해시를 기록한 뒤 지시문에 "입력이 바뀜: <경로>"를 붙인다.
 - 경로는 프로젝트 폴더 기준 상대 경로 (**[제안]** 사용자 프로필 경로 하드코딩 문제 재발 방지).
 
 ### 6.3 결과 JSON 확장 (`schemas/agent-result.schema.json`)
@@ -210,7 +210,7 @@ running 종료 후 결과 JSON의 status 로:
   ①을 고르면 그 파일을 요청 결과로 등록하고 기다리던 부모를 재개.
 - 단독 실행 예 (기구는 사용자가 직접 끝냄):
   ```
-  python scripts/bus.py post --project <p> --topic sch.netlist --from user \
+  python scripts/bus.py post --project <p> --topic sch.netlist --from user --goal "회로 작성" \
       --input spec=00-Spec/spec.yaml --input interface=01-Case/03-PCB/outline.dxf
   python scripts/bus.py run  --project <p> --agents sch-pcb,parts
   ```

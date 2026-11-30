@@ -1,12 +1,12 @@
 # HANDOFF — claude.ai 대화에서 Claude Code로 이관
 
-> 작성: 2026-11-18, 갱신: 2026-11-28 (요구사항 에이전트 완료). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
+> 작성: 2026-11-18, 갱신: 2026-11-30 (에이전트 버스 완료). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
 > Claude Code 세션은 이 문서와 `docs/architecture.md`를 기준으로 이어서 작업한다.
 
 ## 1. 지금까지의 흐름
 1. 멀티 에이전트 구조 결정: 메인 감독 에이전트가 Task를 서브에이전트에 분배하고, 검증된 결과를 받아 통합.
 2. 하네스 설계 질문 리스트(A~J) 작성 → 사용자 답변 및 아키텍처 초안 수령 (`harness-questions-answered.md`).
-3. 검토 v0.2 → 사용자 결정 반영 v0.3 → 실행 환경 결정 v0.4 (`architecture.md`).
+3. 검토 v0.2 → 사용자 결정 반영 v0.3 → 실행 환경 결정 v0.4 → 에이전트 간 통신 게시판 v0.5 (`architecture.md`).
 
 ## 2. 확정된 결정
 - 규칙 우선순위: **DFM(Hard) > 사용자 개발 관점(Soft)**. Soft 규칙은 사용하며 피드백으로 수정.
@@ -25,7 +25,7 @@
 - 충돌 우선순위 (제안: 안전 > DFM > 기구 기능 > 디자인 > 단가)
 - PART-S01에 "재고 충분 + JLCPCB Basic 우선" 추가 여부
 
-## 4. 현재 단계: 1단계 요구사항 에이전트 — 완료 (2026-11-28)
+## 4. 현재 단계: 1단계 요구사항 에이전트 완료 (2026-11-28) · 에이전트 버스 완료 (2026-11-30)
 - 구현: `.claude/skills/requirements-interview/` (`/requirements-interview`). 스킬로 만든 이유: 서브에이전트는 실행 중 사용자에게 질문할 수 없음
 - 체크리스트 87항목 (`checklist.yaml`): 일반 하드웨어 설계 착수 정보 조사(`docs/research/2026-11-27_hw-design-inputs.md`) + 1·2·3순위 보완 반영
 - 전달 계약 v5 (`shared/contracts/spec.contract.yaml`, 설명 `spec.md`, 검사 `scripts/check_spec_contract.py`, 자체 시험 15건)
@@ -39,11 +39,13 @@
 - 에이전트 버스 구현 완료 (2026-11-29): 서브에이전트가 메인을 거치지 않고 게시판으로 요청을 주고받음
   - `scripts/bus.py`(post·run·status·answer·provide·next·start·cancel), 등록부 `shared/bus/`, 프로젝트 폴더 `98-Bus/`
   - 설명 `shared/bus/bus.md`, 설계 `docs/superpowers/specs/2026-11-29-agent-bus-design.md`
+  - 2026-11-30: 실제 `claude -p` 2회 실측(설계 7.1·7.2에 기록), 최종 검토 지적 수정(`run --agents` 실행 시점 적용, 사용자 요청 blocked/failed 확인 카드, 재개 시 입력 변경 허용, 고아 claim 잠금 정리)
 
 ## 5. 다음 할 일
 1. **부품 검증 에이전트(parts) — 게시판 계약(설계 9장)대로** (`.claude/agents/parts-verifier.md`) — interview-test 시험에서 서브에이전트 프롬프트로 쓴 내용이 출발점
-2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합 (브리프 `docs/briefs/2026-11-28_main-supervisor.md`)
-3. `git init` (현재 백업은 `_backup/YYMMDD*/` 폴더 복사)
+2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
+   — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
+3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다
 4. 체크리스트에서 보류한 항목(IP 시험 조건, EVT/DVT/PVT, 안전 요구, 수명·신뢰성, 보안, 유해물질)은 사용하다 필요하면 추가 (사용자 결정 2026-11-28)
 
 ## 6. 참고: 사용자 환경

@@ -698,6 +698,88 @@ class TickTest(unittest.TestCase):
         self.assertEqual([i["sha256"] for i in got["inputs"] if i["kind"] == "interface"], [new])
         self.assertIn(f"입력이 바뀜 (다시 읽을 것): {self.flow._prefix(self.p)}/01-Case/interface.yaml", self.messages()[-1])
 
+    def _post_with_pdf(self):
+        pdf = self.p / "01-Case" / "board.pdf"
+        pdf.write_bytes(b"%PDF\xff")
+        return self.post("parts.verify", [self.SPEC, {"kind": "board", "path": "01-Case/board.pdf"}])
+
+    def test_message_index_lines(self):
+        self.script({"parts.verify": [{"status": "done"}]})
+        self._post_with_pdf()
+        self.run_idle()
+        first, pre = self.messages()[0], self.flow._prefix(self.p)
+        sha = bus_core.sha256_file(self.p / "00-Spec" / "spec.yaml")
+        self.assertIn(f"{pre}/98-Bus/index/{sha}.json)", first)
+        self.assertIn(f"{pre}/01-Case/board.pdf (", first)
+        self.assertIn("목차 없음 — 원본을 읽을 것)", first)
+        self.assertIn("수치·핀·정격·규칙 판단은 해당 원본 부분을 직접 읽어 확인한다.", first)
+        self.assertTrue((bus_core.bus_dir(self.p) / "index" / f"{sha}.json").exists())
+
+    def test_message_index_failure_line(self):
+        from unittest import mock
+        self.script({"parts.verify": [{"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        with mock.patch.object(self.flow.bus_index, "ensure_index", return_value=None):
+            self.run_idle()
+        self.assertIn(f"{self.flow._prefix(self.p)}/00-Spec/spec.yaml (색인 없음 — 원본을 읽을 것)", self.messages()[0])
+        self.assertEqual(self.get(req)["status"], "done")
+        self.assertIn("색인 실패", (bus_core.bus_dir(self.p) / "bus.log").read_text(encoding="utf-8"))
+
+    def test_resume_changed_input_indexed(self):
+        parent, child = self._parent_waiting_child_running({"$sleep": 1, "status": "done"})
+        (self.p / "01-Case" / "interface.yaml").write_text("외곽: 2\n", encoding="utf-8")
+        self.tick_until(lambda: self.get(parent)["status"] in bus_core.TERMINAL)
+        new = bus_core.sha256_file(self.p / "01-Case" / "interface.yaml")
+        self.assertIn(f"98-Bus/index/{new}.json", self.messages()[-1])
+
+    def test_resume_child_summary(self):
+        arts = [{"type": "x", "path": "02-PCB/a.yaml", "summary": "요약A"}, {"type": "x", "path": "02-PCB/b.yaml"}]
+        self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"status": "done"}],
+                     "parts.verify": [{"status": "done", "artifacts": arts}]})
+        self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        resume, pre = self.messages()[-1], self.flow._prefix(self.p)
+        self.assertIn(f"\n  - {pre}/02-PCB/a.yaml: 요약A", resume)
+        self.assertNotIn("b.yaml", resume)
+
+    def test_resume_summary_missing_child_result(self):
+        arts = [{"type": "x", "path": "02-PCB/a.yaml", "summary": "요약A"}]
+        self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"status": "done"}],
+                     "parts.verify": [{"status": "done", "artifacts": arts}]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        [child] = self.children(parent)
+        (self.p / "99-Agent" / f"{child['task_id']}.json").write_text("{깨짐", encoding="utf-8")
+        req = self.get(parent)
+        req["resume_kind"] = "children"
+        msg = self.flow._message(self.p, req)
+        self.assertTrue(msg.startswith("하위 요청 결과:\n"), msg)
+        self.assertNotIn("  - ", msg)
+        self.assertEqual(self.get(parent)["status"], "done")
+
+    def test_artifact_summary_index_format(self):
+        def run(extra):
+            self.script({"parts.verify": [{"artifacts": [dict({"type": "x", "path": "a.yaml"}, **extra)]}] * 3})
+            req = self.post("parts.verify", [self.SPEC])
+            self.run_idle()
+            return self.get(req)
+        for bad in ({"summary": 3}, {"index": [{"topic": "a"}]}, {"index": "x"}, {"index": [3]}):
+            got = run(bad)
+            self.assertEqual((got["status"], got["detail"]), ("failed", "결과 JSON 오류: artifacts 형식"), bad)
+        self.assertEqual(run({"summary": "s", "index": [{"topic": "a", "loc": "L1-2"}]})["status"], "done")
+        self.assertEqual(run({})["status"], "done")
+
+    def test_result_artifacts_indexed(self):
+        (self.p / "02-PCB").mkdir()
+        (self.p / "02-PCB" / "a.md").write_text("# 제목\n",encoding="utf-8")
+        self.script({"parts.verify": [{"artifacts": [{"type": "x", "path": "02-PCB/a.md"},
+                                                     {"type": "x", "path": "02-PCB/없음.md"}]}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        self.assertEqual(self.get(req)["status"], "done")
+        sha = bus_core.sha256_file(self.p / "02-PCB" / "a.md")
+        self.assertTrue((bus_core.bus_dir(self.p) / "index" / f"{sha}.json").exists())
+
     def _parent_with_unhandled(self):
         self.script({"sch.netlist": [self.waiting_on("mech.outline"), {"status": "done"}]})
         parent = self.post("sch.netlist", [self.SPEC, self.IFACE])

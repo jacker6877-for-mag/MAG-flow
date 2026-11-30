@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 import bus_core
+import bus_index
 
 REPO = Path(__file__).resolve().parent.parent
 AGENTS_DIR = REPO / ".claude" / "agents"
@@ -180,6 +181,17 @@ def _request_ok(x):
             and all(isinstance(i, dict) and _is_str(i.get("kind")) and _is_str(i.get("path")) for i in x["inputs"]))
 
 
+def _artifact_ok(a):
+    """summary·index는 선택 필드, 있으면 형식만 본다 (설계 13.2)."""
+    if not (isinstance(a, dict) and _is_str(a.get("path"))):
+        return False
+    if "summary" in a and not isinstance(a["summary"], str):
+        return False
+    ix = a.get("index", [])
+    return isinstance(ix, list) and all(
+        isinstance(e, dict) and isinstance(e.get("topic"), str) and isinstance(e.get("loc"), str) for e in ix)
+
+
 def _check_result(project, reg, req, owner):
     """반환: (결과 dict, None) 또는 (None, 실패 사유)."""
     path = Path(project) / "99-Agent" / f"{req['task_id']}.json"
@@ -200,7 +212,7 @@ def _check_result(project, reg, req, owner):
     if not _is_str(st) or st not in RESULT_STATUS or st == "running":  # 끝난 실행이 running이면 미완성이다
         return None, f"결과 JSON 오류: status {st!r}"
     arts = res.get("artifacts", [])
-    if not isinstance(arts, list) or not all(isinstance(a, dict) and _is_str(a.get("path")) for a in arts):
+    if not isinstance(arts, list) or not all(_artifact_ok(a) for a in arts):
         return None, "결과 JSON 오류: artifacts 형식"
     for a in arts:
         writer = reg["artifacts"].get(Path(a["path"]).name, {}).get("writer")
@@ -243,6 +255,9 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
     if err or res["status"] == "failed":
         return _fail(project, reg, req, err or res.get("summary") or "실패", cost)
     st = res["status"]
+    for a in res.get("artifacts", []):  # 산출물 색인은 있으면 좋은 것: 실패해도 요청 상태는 그대로
+        if (Path(project) / a["path"]).is_file() and not bus_index.ensure_index(project, Path(project) / a["path"]):
+            _log(project, f"{rid} 색인 실패: {a['path']}")
     req["answers"] = req["resume_kind"] = req["changed_inputs"] = None  # 이번 지시가 처리됐다. 실패 재시도 때는 남겨 같은 지시를 다시 보낸다
     req["result"] = f"99-Agent/{req['task_id']}.json"
     req["detail"] = res.get("summary") or ""
@@ -343,6 +358,41 @@ def _prefix(project):
     return p.relative_to(REPO).as_posix() if p.is_relative_to(REPO) else p.as_posix()
 
 
+_INDEX_NOTE = ("목차로 필요한 부분만 읽어도 된다. 수치·핀·정격·규칙 판단은 해당 원본 부분을 직접 읽어 확인한다. "
+               "큰 텍스트는 offset/limit, PDF는 쪽 범위로 나눠 읽는다.")
+
+
+def _input_lines(project, rid, paths):
+    """지시문 입력 블록. 색인은 지금 파일 내용으로 찾는다 (설계 13.1). 없는 파일은 건너뛴다."""
+    pre, out = _prefix(project), ["입력:"]
+    for path in paths:
+        f = Path(project) / path
+        if not f.is_file():
+            continue
+        got = bus_index.ensure_index(project, f)
+        if got is None:
+            _log(project, f"{rid} 색인 실패: {path}")
+            out.append(f"{pre}/{path} (색인 없음 — 원본을 읽을 것)")
+            continue
+        rel, ix = got
+        n = f"{ix['lines']}줄, " if ix.get("lines") is not None else ""
+        tail = f"목차: {pre}/{rel}" if ix.get("toc") else "목차 없음 — 원본을 읽을 것"
+        out.append(f"{pre}/{path} ({ix['size']} B, {n}{tail})")
+    out.append(_INDEX_NOTE)
+    return "\n".join(out)
+
+
+def _child_summaries(project, ch, pre):
+    """자식 결과 JSON의 artifacts[].summary 줄. 결과가 없거나 깨지면 빈 목록."""
+    try:
+        res = json.loads((Path(project) / ch["result"]).read_text(encoding="utf-8"))
+        arts = [a for a in res["artifacts"] if isinstance(a, dict) and isinstance(a.get("summary"), str)
+                and isinstance(a.get("path"), str)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [f"  - {pre}/{a['path']}: {a['summary']}" for a in arts]
+
+
 def _message(project, req):
     rid, tid, pre = req["req_id"], req["task_id"], _prefix(project)
     kind = req.get("resume_kind")
@@ -350,7 +400,8 @@ def _message(project, req):
         return (f"요청 파일: {pre}/98-Bus/02-Claimed/{rid}.json\ntask_id: {tid}\n"
                 f"결과를 {pre}/99-Agent/{tid}.json 에 schemas/agent-result.schema.json 형식으로 쓴다. "
                 "다른 담당의 값이 필요하면 requests[]에 적고 status: waiting 으로 끝낸다.\n"
-                f"artifacts[]·requests[].inputs 경로는 프로젝트 폴더({pre}) 기준 상대 경로로 쓴다.")
+                f"artifacts[]·requests[].inputs 경로는 프로젝트 폴더({pre}) 기준 상대 경로로 쓴다.\n"
+                + _input_lines(project, rid, [i["path"] for i in req.get("inputs", [])]))
     parts = []
     if kind in ("answer", "limit"):
         parts.append(f"사용자 답: {', '.join(req.get('answers') or [])}")
@@ -360,9 +411,12 @@ def _message(project, req):
         for c in kids:
             ch = bus_core.load(project, c)
             lines.append(f"{c} {ch['topic']} {ch['status']} " + (f"{pre}/{ch['result']}" if ch.get("result") else "-"))
+            if ch.get("result"):
+                lines += _child_summaries(project, ch, pre)
         parts.append("하위 요청 결과:\n" + "\n".join(lines))
     if req.get("changed_inputs"):
         parts.append("입력이 바뀜 (다시 읽을 것): " + ", ".join(f"{pre}/{p}" for p in req["changed_inputs"]))
+        parts.append(_input_lines(project, rid, req["changed_inputs"]))
     return "\n".join(parts) + f"\ntask_id: {tid}\n결과를 {pre}/99-Agent/{tid}.json 에 쓴다."  # 재개마다 task_id가 바뀐다
 
 

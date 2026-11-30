@@ -1577,10 +1577,14 @@ class MeasureTest(unittest.TestCase):
     COMBOS = {"현행": {}, "mcp없음": {"mcp_config": ""}, "도구축소": {"tools": ["Read", "Write", "Grep", "Glob"]},
               "설정축소": {"setting_sources": "project,local"},
               "모두": {"mcp_config": "", "tools": ["Read", "Write", "Grep", "Glob"], "setting_sources": "project,local"}}
+    GOOD = {"vin_max_v": "7.3", "iout_max_a": "1.7", "tj_max_c": "143", "rule_id": "MECH-S04",
+            "rule_phrase": "벽 두께 1mm 이상", "l1_item": "DFM"}
 
     def setUp(self):
         import measure_baseline
         self.m = measure_baseline
+        self.key = json.loads((Path(__file__).resolve().parent.parent / "docs/evaluations/baseline-fixture/answer_key.json")
+                              .read_text(encoding="utf-8"))
 
     def test_commands(self):
         cmds = self.m.build_commands(self.COMBOS, 2)
@@ -1588,7 +1592,8 @@ class MeasureTest(unittest.TestCase):
         for name, n, turn, argv in cmds:
             self.assertNotIn("--bare", argv)
             self.assertNotIn("--agent", argv)
-            self.assertEqual(argv[:4], ["claude", "-p", "--output-format", "json"])
+            self.assertEqual(argv[:2], ["claude", "-p"])
+            self.assertEqual(argv[-3:-1], ["--output-format", "json"])  # 가변 인자 옵션이 프롬프트를 삼키지 않게
         for name in self.COMBOS:
             for n in (1, 2):
                 by = {t: a for nm, i, t, a in cmds if nm == name and i == n}
@@ -1600,21 +1605,107 @@ class MeasureTest(unittest.TestCase):
                 for t in by.values():
                     self.assertTrue(all(f in t for f in flags))
 
-    def test_table(self):
-        key = json.loads((Path(__file__).resolve().parent.parent / "docs/evaluations/baseline-fixture/answer_key.json")
-                         .read_text(encoding="utf-8"))
-        good = {"vin_max_v": "7.3", "iout_max_a": "1.7", "tj_max_c": "143", "rule_id": "MECH-S04", "rule_phrase": "벽 두께 1mm 이상"}
-        bad = dict(good, tj_max_c="150")
-        rows = [
-            {"combo": "현행", "n": 1, "total_cost_usd": 0.6, "usage": {"input_tokens": 3, "cache_creation_input_tokens": 100,
-             "cache_read_input_tokens": 5, "output_tokens": 9}, "answer": json.dumps(good, ensure_ascii=False)},
-            {"combo": "모두", "n": 1, "total_cost_usd": 0.2, "usage": {}, "answer": json.dumps(bad, ensure_ascii=False)}]
-        out = self.m.table(rows, key)
-        data = [l for l in out.splitlines() if l.startswith("|")][2:]
-        self.assertEqual(len(data), 2)
-        self.assertIn("정답", data[0])
-        self.assertIn("오답", data[1])
-        self.assertIn("0.6", data[0])
+    def _row(self, combo="현행", cfg=None, task=None, resume=None, ok_cost=0.6):
+        def r(turn, result, **kw):
+            d = {"combo": combo, "n": 1, "turn": turn, "combo_cfg": cfg or {}, "error": None, "result": result,
+                 "total_cost_usd": 0.1, "usage": {"input_tokens": 3, "output_tokens": 9}, "model_usage": ["m"]}
+            d.update(kw)
+            return d
+        recs = [r("ok", "OK", total_cost_usd=ok_cost),
+                r("task", json.dumps(self.GOOD) if task is None else task) if not isinstance(task, dict) else dict(r("task", ""), **task),
+                r("resume", json.dumps({"model": "claude-sonnet", "tools": ["Read"], "mcp_servers": []}) if resume is None else resume)
+                if not isinstance(resume, dict) else dict(r("resume", ""), **resume)]
+        return self.m.group_rows(recs)[0]
+
+    def _j(self, **kw):
+        return self.m.judge(self._row(**kw), self.key)
+
+    def test_all_correct(self):
+        j = self._j(cfg={"tools": ["Read"], "mcp_config": ""})
+        self.assertEqual([j[c] for c in ("수치 일치", "L2 규칙 인용", "L1 항목", "도구·MCP 일치", "재개 후 설정 유지")], ["예"] * 5)
+
+    def test_wrong_number(self):
+        j = self._j(task=json.dumps(dict(self.GOOD, tj_max_c="150")))
+        self.assertEqual((j["수치 일치"], j["L2 규칙 인용"]), ("아니오", "예"))
+
+    def test_wrong_rule(self):
+        j = self._j(task=json.dumps(dict(self.GOOD, rule_id="MECH-S05")))
+        self.assertEqual((j["수치 일치"], j["L2 규칙 인용"]), ("예", "아니오"))
+
+    def test_missing_l1(self):
+        g = dict(self.GOOD)
+        del g["l1_item"]
+        self.assertEqual(self._j(task=json.dumps(g))["L1 항목"], "아니오")
+
+    def test_resume_settings_mismatch(self):
+        j = self._j(cfg={"tools": ["Read"], "mcp_config": ""},
+                    resume=json.dumps({"model": "m", "tools": ["Read", "Bash"], "mcp_servers": ["kicad"]}))
+        self.assertTrue(j["도구·MCP 일치"].startswith("아니오"))
+        self.assertTrue(j["재개 후 설정 유지"].startswith("아니오"))
+
+    def test_resume_model_change(self):
+        row = self._row(cfg={"tools": ["Read"]})
+        row["turns"]["resume"]["model_usage"] = ["other"]
+        j = self.m.judge(row, self.key)
+        self.assertEqual(j["도구·MCP 일치"], "예")
+        self.assertTrue(j["재개 후 설정 유지"].startswith("아니오"))
+
+    def test_unlimited_combo_undecidable(self):
+        self.assertTrue(self._j()["도구·MCP 일치"].startswith("판정불가"))
+
+    def test_run_error_not_judged(self):
+        j = self._j(task={"error": "종료 코드 1"}, resume={"error": "시간 초과(600s)"})
+        for c in ("수치 일치", "L2 규칙 인용", "L1 항목", "도구·MCP 일치", "재개 후 설정 유지"):
+            self.assertTrue(j[c].startswith("실행 오류"), c)
+
+    def test_table_has_per_turn_cost_and_total(self):
+        out = self.m.table([self._row()], self.key)
+        self.assertIn("0.6/0.1/0.1", out)
+        self.assertIn("| 현행 | 0.8000 | 0.6000 |", out)
+
+    def test_parse_takes_last_object(self):
+        self.assertEqual(self.m._parse('앞 {"a": 1} 뒤 ```json\n{"b": {"c": 2}}\n```'), {"b": {"c": 2}})
+        self.assertEqual(self.m._parse("없음"), {})
+
+    def test_run_timeout_and_failures(self):
+        from unittest import mock
+        with mock.patch.object(self.m.subprocess, "run", side_effect=subprocess.TimeoutExpired("claude", 1)):
+            self.assertIn("시간 초과", self.m._run(["claude"], timeout=1)["error"])
+        with mock.patch.object(self.m.subprocess, "run", side_effect=OSError("없음")):
+            self.assertIn("OSError", self.m._run(["claude"])["error"])
+        P = lambda out, rc=0: mock.Mock(stdout=out, stderr="e", returncode=rc)  # noqa: E731
+        with mock.patch.object(self.m.subprocess, "run", return_value=P("x", 1)):
+            self.assertIn("종료 코드 1", self.m._run(["claude"])["error"])
+        with mock.patch.object(self.m.subprocess, "run", return_value=P("not json")):
+            self.assertIn("JSON", self.m._run(["claude"])["error"])
+        with mock.patch.object(self.m.subprocess, "run", return_value=P('{"is_error": true, "result": "x"}')):
+            self.assertIn("is_error", self.m._run(["claude"])["error"])
+        with mock.patch.object(self.m.subprocess, "run", return_value=P('{"result": "ok", "total_cost_usd": 0.5, "usage": {"output_tokens": 2}}')):
+            r = self.m._run(["claude"])
+            self.assertEqual((r["error"], r["total_cost_usd"], r["usage"]["output_tokens"]), (None, 0.5, 2))
+
+    def test_no_run_flag_never_calls_subprocess(self):
+        import contextlib
+        import io
+        from unittest import mock
+        for args in (["--dry-run"], []):
+            with mock.patch.object(self.m.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()) as buf:
+                self.assertEqual(self.m.main(args), 0)
+            run.assert_not_called()
+            self.assertEqual(len(buf.getvalue().splitlines()), 30)
+
+    def test_from_raw_rebuilds_without_running(self):
+        import contextlib
+        import io
+        from unittest import mock
+        row = self._row()
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "raw.jsonl"
+            p.write_text("\n".join(json.dumps(t, ensure_ascii=False) for t in row["turns"].values()), encoding="utf-8")
+            with mock.patch.object(self.m.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()) as buf:
+                self.m.main(["--from-raw", str(p)])
+            run.assert_not_called()
+            self.assertIn("| 현행 | 1 |", buf.getvalue())
 
 
 if __name__ == "__main__":

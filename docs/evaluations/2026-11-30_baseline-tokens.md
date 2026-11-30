@@ -1,6 +1,6 @@
 # 기본 맥락 측정 (claude -p 기동 플래그 조합) — 2026-11-30
 
-상태: 측정 전. 스크립트 `scripts/measure_baseline.py` 는 `--run` 없이는 명령만 출력한다.
+상태: 측정 완료 (2026-11-30, 30회). agents.yaml 값은 승인 대기. 스크립트 `scripts/measure_baseline.py` 는 `--run` 없이는 명령만 출력한다.
 
 ## 1. 전역 설정 점검
 

@@ -82,7 +82,10 @@ def index_file(path: Path) -> dict:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         return r
-    lines = text.splitlines()
+    lines = text.split("\n")  # splitlines()는 \x0c·\x85 등도 줄바꿈으로 세 Read 줄 번호와 어긋난다
+    if lines[-1] == "":
+        lines.pop()
+    lines = [x[:-1] if x.endswith("\r") else x for x in lines]
     r["lines"] = len(lines)
     if not lines:
         return r
@@ -97,6 +100,12 @@ def index_file(path: Path) -> dict:
     return r
 
 
+def _valid(c, sha) -> bool:
+    return (isinstance(c, dict) and c.get("sha256") == sha and isinstance(c.get("size"), int)
+            and (c.get("lines") is None or isinstance(c["lines"], int)) and isinstance(c.get("kind"), str)
+            and isinstance(c.get("toc"), list))
+
+
 def ensure_index(project: Path, path: Path):
     """색인 파일을 보장하고 (프로젝트 기준 상대경로, 색인 dict)를 돌려준다. 실패하면 None."""
     try:
@@ -104,7 +113,12 @@ def ensure_index(project: Path, path: Path):
         rel = f"98-Bus/index/{idx['sha256']}.json"
         dest = Path(project) / rel
         if dest.exists():
-            return rel, json.loads(dest.read_text(encoding="utf-8"))
+            try:
+                c = json.loads(dest.read_text(encoding="utf-8"))
+                if _valid(c, idx["sha256"]):
+                    return rel, c
+            except ValueError:
+                pass  # 깨진 캐시는 아래에서 다시 만든다
         dest.parent.mkdir(parents=True, exist_ok=True)
         bus_core._write_json(dest, idx)
         return rel, idx

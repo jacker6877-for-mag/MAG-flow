@@ -56,11 +56,12 @@ python scripts/bus.py run  --project <p> --agents sch-pcb,parts
 - **색인 위치:** `scripts/bus_index.py`의 `ensure_index`가 `98-Bus/index/<sha256>.json`을 만든다. 내용은 `{sha256, size, lines, kind, toc}`이고 경로는 넣지 않는다. 같은 해시면 다시 만들지 않고, 색인 파일은 지우지 않는다. `toc`는 md(코드 펜스 안은 제외)·yaml·json은 제목/최상위 키와 줄 범위, kicad_sch·kicad_pcb는 최상위 항목 수다. UTF-8 BOM은 허용한다. UTF-8이 아닌 바이너리(PDF, STEP 등)는 `lines: null`, `toc: []`다. 색인을 못 만들면 `None`이다.
 - **지시문 입력 블록:** 실행 직전 현재 파일 내용으로 색인을 찾아(요청 생성 때 색인은 쓰지 않는다) 입력마다 한 줄을 쓴다.
   - 색인 있음: `<프로젝트 경로>/<입력> (<크기> B, <N>줄, 목차: <프로젝트 경로>/98-Bus/index/<hash>.json)`. 줄 수가 없으면(`lines: null`) 줄 수 부분은 빠지고, 목차가 비면 `목차: …` 대신 `목차 없음 — 원본을 읽을 것`.
+  - 없는 입력 파일은 줄을 만들지 않는다. 같은 블록을 재개 때 `changed_inputs`에도 쓴다.
   - 색인 없음: `<프로젝트 경로>/<입력> (색인 없음 — 원본을 읽을 것)`. 프로젝트 폴더 밖 경로(절대 경로·`..`·링크)는 색인하지 않고 같은 줄을 쓴다.
   - 블록 끝에 "수치·핀·정격·규칙 판단은 해당 원본 부분을 직접 읽어 확인한다" 안내가 붙는다.
   - 색인 실패와 프로젝트 밖 건너뜀은 요청을 막지 않고 `98-Bus/bus.log`에 남긴다 (`events.jsonl`은 상태 전이 전용).
 - **결과의 `artifacts[].summary` / `index`:** 선택 필드다. `summary`는 문자열, `index`는 `[{topic, loc}]`(둘 다 문자열, `loc`은 `L40-88`, `p.12` 등 근거 위치). `_check_result`는 형식만 검사하고 내용은 보지 않으며, 없는 기존 결과도 그대로 받는다. 결과를 받을 때 `artifacts[]` 파일도 색인한다(실패해도 요청 상태는 그대로). 부모 재개 지시문의 "하위 요청 결과:" 아래에는 자식 `summary`가 `  - <경로>: <요약>`(공백·줄바꿈 정리) 줄로 붙는다. 자식 결과가 없거나 깨지면 이 줄만 빠진다.
-- **`agents.yaml`:** `agents: {에이전트: {키…}}`. 키는 `model`(문자열), `tools`(문자열 목록), `mcp_config`(문자열, `""`=MCP 없음, 아니면 저장소 기준 경로), `setting_sources`(문자열), `exclude_dynamic_sections`(true/false). 모르는 키(`--bare` 포함)와 잘못된 형식은 `agents.yaml {에이전트}: {키} 형식 오류` 등으로 거부하고, 그 요청만 `failed`가 된다. 플래그 순서: `--model`, `--tools`, `--strict-mcp-config`(+`--mcp-config`), `--setting-sources`, `--exclude-dynamic-system-prompt-sections`. 등록되지 않은 에이전트와 버스 밖 실행은 플래그를 붙이지 않는다.
+- **`agents.yaml`:** `agents: {에이전트: {키…}}`. 키는 `model`(문자열), `tools`(문자열 목록), `mcp_config`(문자열, `""`=MCP 없음, 아니면 저장소 기준 경로), `setting_sources`(문자열), `exclude_dynamic_sections`(true/false). 모르는 키와 잘못된 형식(`agents`가 맵이 아닌 경우 포함)은 `agents.yaml {에이전트}: {키} 형식 오류` 등으로 거부한다. `--bare`에 해당하는 키 `bare`도 모르는 키라 거부된다. 그 요청은 재시도 한도까지 다시 열렸다가 `failed`가 되고(다른 에이전트의 요청은 영향 없음), `claimed`로 남지 않는다. `tools: []`는 `--tools ""`, 곧 내장 도구 없음이다. 플래그 순서: `--model`, `--tools`, `--strict-mcp-config`(+`--mcp-config`), `--setting-sources`, `--exclude-dynamic-system-prompt-sections`. 등록되지 않은 에이전트와 버스 밖 실행은 플래그를 붙이지 않는다.
 - **세션 고정(`launch`):** 첫 실행 때 정한 플래그 목록을 요청 파일 `launch`에 기록하고 재시도·재개에 같은 값을 쓴다. 등록부가 바뀌어도 기존 세션은 그대로다. 이 기능 이전에 이미 세션이 시작된 요청은 `[]`(플래그 없음)로 둔다.
 - **`--bare` 금지:** CLAUDE.md 자동 탐색을 건너뛰어 L1/L2 규칙이 빠지고, 인증을 `ANTHROPIC_API_KEY`로만 받기 때문이다.
 

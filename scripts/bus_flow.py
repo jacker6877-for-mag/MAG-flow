@@ -122,7 +122,12 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
 def launch_flags(reg, agent: str) -> list[str]:
     """agents.yaml 항목 → claude 플래그 (설계 13.3). 등록 안 된 에이전트는 []. --bare는 모르는 키라 거부."""
     out = []
-    cfg = (reg.get("agents") or {}).get(agent)
+    agents = reg.get("agents") or {}
+    if not isinstance(agents, dict):  # 형식이 틀리면 이 에이전트가 거론될 때만 거부 (다른 에이전트는 영향 없음)
+        if agent in agents:
+            raise ValueError("agents.yaml: agents 형식 오류")
+        return out
+    cfg = agents.get(agent)
     if cfg is None:
         return out
     if not isinstance(cfg, dict):
@@ -508,7 +513,7 @@ def _launch_one(project, reg, launcher, req, procs):
     if "launch" not in req:  # 첫 실행 때 정해 기록: 재시도·재개는 같은 값. 이 변경 전 세션은 도중에 설정을 바꾸지 않는다
         try:
             req["launch"] = [] if req.get("session_started") else launch_flags(reg, _owner(reg, req["topic"]))
-        except ValueError as e:
+        except Exception as e:  # 어떤 경로도 요청을 claimed로 남기지 않는다
             _fail(project, reg, req, f"agents.yaml 오류: {e}")
             return False
     req["session_id"] = req.get("session_id") or str(uuid.uuid4())

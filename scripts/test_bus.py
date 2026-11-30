@@ -983,6 +983,20 @@ class TickTest(unittest.TestCase):
         self.assertTrue(got["detail"].startswith("agents.yaml 오류:"), got["detail"])
         self.assertEqual(self.get(ok)["status"], "done")
 
+    def test_agents_not_dict_fails_request(self):
+        import copy
+        self.reg = copy.deepcopy(self.reg)
+        self.reg["agents"] = ["parts"]
+        self.script({"sch.netlist": [{"status": "done"}]})
+        bad = self.post("parts.verify", [self.SPEC])
+        ok = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        got = self.get(bad)
+        self.assertEqual(got["status"], "failed")
+        self.assertTrue(got["detail"].startswith("agents.yaml 오류:"), got["detail"])
+        self.assertEqual(self.get(ok)["status"], "done")
+        self.assertFalse([r for r in self.flow.bus_core.list_requests(self.p) if r["status"] == "claimed"])
+
     def test_launch_flags_bad_types(self):
         for bad in ({"tools": "Read"}, {"tools": 5}, {"tools": ["Read", 3]}, {"mcp_config": ["a"]},
                     {"model": ""}, {"exclude_dynamic_sections": "yes"}, "Read"):
@@ -1537,6 +1551,21 @@ class IndexTest(unittest.TestCase):
         with mock.patch.object(bus_core, "_write_json", side_effect=OSError):
             self.assertIsNone(self.bi.ensure_index(self.d, self._f("a.md", "# A\n")))
 
+    def test_lines_only_newline(self):
+        self.assertEqual(self.bi.index_file(self._f("a.txt", "x\x0cy\n"))["lines"], 1)
+        r = self.bi.index_file(self._f("a.md", "# A\nx y\n## B\n"))
+        self.assertEqual(r["toc"][1], {"title": "## B", "lines": "L3-3"})
+        self.assertEqual(self.bi.index_file(self._f("c.md", "# A\r\nx\r\n## B\r\ny\r\n"))["lines"], 4)
+
+    def test_cached_index_invalid_rebuilt(self):
+        a = self._f("a.md", "# A\n")
+        rel, good = self.bi.ensure_index(self.d, a)
+        for bad in ("{}", "[]", '{"sha256": "x"}'):
+            (self.d / rel).write_text(bad, encoding="utf-8")
+            rel2, got = self.bi.ensure_index(self.d, a)
+            self.assertEqual((rel2, got), (rel, good))
+            self.assertEqual(json.loads((self.d / rel).read_text(encoding="utf-8")), good)
+
     def test_missing_file_returns_none(self):
         self.assertIsNone(self.bi.ensure_index(self.d, self.d / "없음.md"))
 
@@ -1565,11 +1594,11 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(r["toc"], [{"title": "# A", "lines": "L1-2"}])
         self.assertEqual(r["size"], len(data))
 
-    def test_corrupt_existing_index_returns_none(self):
+    def test_corrupt_existing_index_rebuilt(self):
         p = self._f("a.md", "# A\n")
-        rel, _ = self.bi.ensure_index(self.d, p)
+        rel, good = self.bi.ensure_index(self.d, p)
         (self.d / rel).write_text("{깨짐", encoding="utf-8")
-        self.assertIsNone(self.bi.ensure_index(self.d, p))
+        self.assertEqual(self.bi.ensure_index(self.d, p), (rel, good))
 
 
 class MeasureTest(unittest.TestCase):

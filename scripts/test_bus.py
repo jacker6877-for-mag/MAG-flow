@@ -1337,6 +1337,37 @@ class IndexTest(unittest.TestCase):
     def test_missing_file_returns_none(self):
         self.assertIsNone(self.bi.ensure_index(self.d, self.d / "없음.md"))
 
+    def test_md_fenced_code_ignored(self):
+        r = self.bi.index_file(self._f("a.md", "# A\n```\n# not\n```\n## B\n"))
+        self.assertEqual([t["title"] for t in r["toc"]], ["# A", "## B"])
+        self.assertEqual(r["toc"][0]["lines"], "L1-4")
+
+    def test_hash_matches_raw(self):
+        import hashlib
+        p = self._f("a.md", "# A\n")
+        r = self.bi.index_file(p)
+        self.assertEqual(r["sha256"], hashlib.sha256(p.read_bytes()).hexdigest())
+        self.assertEqual(r["sha256"], bus_core.sha256_file(p))
+
+    def test_json_minified_no_bad_ranges(self):
+        r = self.bi.index_file(self._f("a.json", json.dumps({"a": 1, "b": 2})))
+        for t in r["toc"]:
+            if "lines" in t:
+                a, b = map(int, t["lines"][1:].split("-"))
+                self.assertLessEqual(a, b)
+
+    def test_bom_utf8(self):
+        data = b"\xef\xbb\xbf# A\nx\n"
+        r = self.bi.index_file(self._f("a.md", data))
+        self.assertEqual(r["toc"], [{"title": "# A", "lines": "L1-2"}])
+        self.assertEqual(r["size"], len(data))
+
+    def test_corrupt_existing_index_returns_none(self):
+        p = self._f("a.md", "# A\n")
+        rel, _ = self.bi.ensure_index(self.d, p)
+        (self.d / rel).write_text("{깨짐", encoding="utf-8")
+        self.assertIsNone(self.bi.ensure_index(self.d, p))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@
 색인은 탐색용 지도다. 수치·핀·정격·규칙 판단은 반드시 원본 해당 부분을 직접 읽어 확인한다.
 색인 파일에는 경로를 넣지 않고 내용 해시로만 저장한다 (98-Bus/index/<sha256>.json).
 """
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -23,8 +24,14 @@ def _ranges(starts: list[tuple[str, int]], total: int) -> list[dict]:
 
 
 def _md(lines: list[str]) -> list[dict]:
-    # shortcut: 코드 블록 안의 '#' 줄도 제목으로 셈, 코드 블록을 구분해야 할 때 업그레이드
-    return _ranges([(ln, i) for i, ln in enumerate(lines, 1) if ln.startswith("#")], len(lines))
+    starts, fence = [], None
+    for i, ln in enumerate(lines, 1):
+        m = re.match(r"\s{0,3}(```|~~~)", ln)
+        if m:
+            fence = None if fence == m.group(1) else (fence or m.group(1))
+        elif fence is None and ln.startswith("#"):
+            starts.append((ln, i))
+    return _ranges(starts, len(lines))
 
 
 def _yaml(lines: list[str]) -> list[dict]:
@@ -50,7 +57,9 @@ def _json(text: str, lines: list[str]) -> list[dict]:
         pat = re.compile(r'^(\s*)' + re.escape(json.dumps(key, ensure_ascii=False)) + r'\s*:')
         hits = [(len(m.group(1)), i) for i, ln in enumerate(lines, 1) if (m := pat.match(ln))]
         if hits:
-            found.append((key, min(hits)[1]))  # 최소 들여쓰기 중 가장 앞 줄
+            line = min(hits)[1]  # 최소 들여쓰기 중 가장 앞 줄
+            if not found or line > found[-1][1]:  # 한 줄 압축 JSON 등은 줄 범위 없이
+                found.append((key, line))
         toc[key] = {"title": key}
     for item in _ranges(found, len(lines)):
         toc[item["title"]] = item
@@ -68,9 +77,9 @@ def index_file(path: Path) -> dict:
     path = Path(path)
     raw = path.read_bytes()
     kind = path.suffix.lstrip(".").lower()
-    r = {"sha256": bus_core.sha256_file(path), "size": len(raw), "lines": None, "kind": kind, "toc": []}
+    r = {"sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw), "lines": None, "kind": kind, "toc": []}
     try:
-        text = raw.decode("utf-8")
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         return r
     lines = text.splitlines()

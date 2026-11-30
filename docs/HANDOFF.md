@@ -43,7 +43,7 @@
   - 2026-11-30: 토큰 절감 코드·문서 완료 (설계 13장, 계획 `docs/superpowers/plans/2026-11-30-bus-token.md`): 입력 색인(`98-Bus/index/`), 결과 `summary/index`, `agents.yaml` + 요청 `launch` 고정. 설명 `shared/bus/bus.md` "토큰 절감"
 
 ## 5. 다음 할 일
-0. **토큰 절감 측정(설계 13.3, 13.4 B)** — `scripts/measure_baseline.py`(아직 없음)를 만들어 실제 `claude -p` 약 20회 측정, 결과는 `docs/evaluations/<날짜>_baseline-tokens.md`. 비용이 들므로 **실행 전 사용자 확인 대기 중**. `shared/bus/agents.yaml`은 `agents: {}`이고 값은 측정 뒤 사용자 승인으로 채운다(미승인)
+0. **토큰 절감 측정 — 완료 (2026-11-30)** — `scripts/measure_baseline.py`로 실제 `claude -p` 30회(7.73 USD), 결과 `docs/evaluations/2026-11-30_baseline-tokens.md`. 정확도 탈락 없음, 기본 맥락 최대 −91%. `shared/bus/agents.yaml` 값 사용자 승인·반영(공통 `setting_sources: project,local`, `mcp_config: ""`, 역할별 도구, 모델 미지정). 다음: 각 에이전트를 만들 때 이 값으로 시험 1회(도구 부족 확인), sch-pcb는 KiCad MCP 1개짜리 `shared/bus/mcp/sch-pcb.json` 작성
 1. **부품 검증 에이전트(parts) — 게시판 계약(설계 9장)대로** (`.claude/agents/parts-verifier.md`) — interview-test 시험에서 서브에이전트 프롬프트로 쓴 내용이 출발점
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`

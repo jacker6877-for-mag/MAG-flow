@@ -8,7 +8,7 @@
 - `topics.yaml` — 주제와 담당(주제당 담당 1개), 물린 쌍, 상한, 도구 그룹
 - `artifacts.yaml` — 공유 산출물의 쓰기 담당 (`interface.yaml`=mech, `pinmap.yaml`=sch-pcb, `spec.yaml`=requirements)
 - `pipeline.yaml` — 단계 DAG와 게이트. 단계마다 `stage.<이름>` 주제, 게이트마다 `gate.<이름>` 주제(담당 `user`)가 자동으로 생긴다
-- `agents.yaml` — 에이전트별 `claude` 실행 플래그 (현재 `agents: {}`, 값은 측정 뒤 사용자 승인으로 정함)
+- `agents.yaml` — 에이전트별 `claude` 실행 플래그 (측정 `docs/evaluations/2026-11-30_baseline-tokens.md` 뒤 사용자 승인으로 정함, 2026-11-30)
 - `request.schema.json` — 요청 파일 형식
 
 ## 상태 흐름과 폴더 (`projects/<p>/98-Bus/`)

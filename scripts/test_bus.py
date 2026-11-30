@@ -20,7 +20,12 @@ class RegistryTest(unittest.TestCase):
         cls.reg = bus_core.load_registry()
 
     def test_registry_agents_default(self):
-        self.assertEqual(self.reg["agents"], {})
+        import bus_flow  # 승인된 agents.yaml(2026-11-30): 모든 항목이 형식 검사를 통과하고 --bare가 없다
+        for name in self.reg["agents"]:
+            self.assertIn(name, AGENTS, name)
+            flags = bus_flow.launch_flags(self.reg, name)
+            self.assertNotIn("--bare", flags)
+            self.assertIn("--setting-sources", flags)
 
     def test_limits(self):
         self.assertEqual(self.reg["limits"], {"attempt": 3, "depth": 3, "round_trips": 3})

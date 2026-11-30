@@ -1,6 +1,6 @@
 # HANDOFF — claude.ai 대화에서 Claude Code로 이관
 
-> 작성: 2026-11-18, 갱신: 2026-11-30 (에이전트 버스 완료). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
+> 작성: 2026-11-18, 갱신: 2026-11-30 (토큰 절감 코드 완료). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
 > Claude Code 세션은 이 문서와 `docs/architecture.md`를 기준으로 이어서 작업한다.
 
 ## 1. 지금까지의 흐름
@@ -40,8 +40,10 @@
   - `scripts/bus.py`(post·run·status·answer·provide·next·start·cancel), 등록부 `shared/bus/`, 프로젝트 폴더 `98-Bus/`
   - 설명 `shared/bus/bus.md`, 설계 `docs/superpowers/specs/2026-11-29-agent-bus-design.md`
   - 2026-11-30: 실제 `claude -p` 2회 실측(설계 7.1·7.2에 기록), 최종 검토 지적 수정(`run --agents` 실행 시점 적용, 사용자 요청 blocked/failed 확인 카드, 재개 시 입력 변경 허용, 고아 claim 잠금 정리)
+  - 2026-11-30: 토큰 절감 코드·문서 완료 (설계 13장, 계획 `docs/superpowers/plans/2026-11-30-bus-token.md`): 입력 색인(`98-Bus/index/`), 결과 `summary/index`, `agents.yaml` + 요청 `launch` 고정. 설명 `shared/bus/bus.md` "토큰 절감"
 
 ## 5. 다음 할 일
+0. **토큰 절감 측정(설계 13.3, 13.4 B)** — `scripts/measure_baseline.py`(아직 없음)를 만들어 실제 `claude -p` 약 20회 측정, 결과는 `docs/evaluations/<날짜>_baseline-tokens.md`. 비용이 들므로 **실행 전 사용자 확인 대기 중**. `shared/bus/agents.yaml`은 `agents: {}`이고 값은 측정 뒤 사용자 승인으로 채운다(미승인)
 1. **부품 검증 에이전트(parts) — 게시판 계약(설계 9장)대로** (`.claude/agents/parts-verifier.md`) — interview-test 시험에서 서브에이전트 프롬프트로 쓴 내용이 출발점
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`

@@ -1,0 +1,185 @@
+# 부품 검증 에이전트 (parts) 설계
+
+> 상태: 승인 (2026-12-01) + 사용자 추가 요구 반영(14·15장). 근거: HANDOFF 5장 1번, 에이전트 버스 설계 `2026-11-29-agent-bus-design.md` 6·9·13장, interview-test 부품 피드백(`projects/interview-test/00-Spec/01-Concept/parts_feedback.md`).
+
+## 1. 의도와 이유
+
+회로·PCB, BOM 에이전트와 사용자가 게시판에 "이 부품을 써도 되는지", "이 기능에 맞는 부품 후보"를 물으면 답하는 에이전트다.
+회로 규칙 SCH-S08("부품 검증 에이전트가 승인한 부품만 사용")의 근거가 되는 **판정이 붙은 부품 목록**을 만든다.
+이 목록을 다른 에이전트가 그대로 믿으므로, 가치는 **출처가 있는 값만 들어간다**는 신뢰에 있다.
+
+## 2. 목표 / 비목표 / 실패 조건
+
+**목표**
+- 주제 `parts.verify`(받은 후보 판정)와 `parts.select`(후보 찾기 + 판정)를 모두 처리한다 [사용자 결정 2026-12-01, B안].
+- 결과는 한 형식 `parts_verified.yaml` — 부품마다 판정·정책 단계·출처 붙은 값·재고(조회일)·대체 부품·승인 상태.
+- 형식 계약과 검사 스크립트를 두고, 게시판이 결과를 받을 때 검사한다 [사용자 결정, 2안].
+- 핵심 부품은 사용자 확인, 그 밖(수동 소자 등)은 에이전트 통과 = 승인 [사용자 결정].
+- **`parts.select`는 Codex와 동시에 탐색**하고, 두 쪽 추천을 비교해 최적 부품을 고른다 [사용자 결정 2026-12-01]. 14장.
+- **이전에 승인된 부품은 추천 보기에 포함**한다 (반복 사용) [사용자 결정 2026-12-01]. 15장.
+
+**비목표**
+- 부품 구매·주문, 장바구니 (절대 금지 원칙).
+- LCSC/JLCPCB 조회 스크립트(3안). 필요가 확인되면 따로 추가.
+- 누적 승인 대장(전 프로젝트 부품 DB). BOM 에이전트가 요청별 결과를 모아 쓴다.
+- 회로 시뮬레이션(PART-S03은 회로 에이전트 쪽 흐름에서 다룸).
+
+**실패 조건 (동작해도 실패로 본다)**
+- 출처 없는 수치·부품번호가 `parts_verified.yaml`에 들어가 검사를 통과한다.
+- 핵심 부품이 사용자 확인 없이 `approval.by: agent`로 나간다.
+- 검색 캐시 재고가 확정값처럼 표시된다.
+
+## 3. 제약
+
+- 도구: `shared/bus/agents.yaml` 승인 값 — `Read, Write, Grep, Glob, WebFetch, WebSearch`, MCP 없음, Bash 없음. 데이터시트 PDF를 파일로 내려받지 못하므로 URL·쪽만 기록한다.
+- interview-test 경험: LCSC 재고·가격은 검색 캐시라 페이지마다 다르다. JLCPCB 분류(Basic/Preferred/Extended)도 같은 이유로 "조회값"이다.
+- 버스 공통 계약(설계 9장): 입력은 파일로만, 필수 입력 없으면 `blocked` + `missing[]`, 다른 담당 값은 `requests[]` + `waiting`, 사용자 판단은 `approvals[]` + `needs_approval`, 요청 파일은 직접 쓰지 않음.
+- 규칙: L1(데이터시트 절대 최대 정격) 위반은 탈락. L2 PART-S01·S02와 spec `production.parts_policy`(단계 1~5, NRND 제외, 핵심 부품 대체 1개 이상) 위반은 규칙 ID·사유 기록.
+
+## 4. 방식 검토 (Approaches)
+
+| 안 | 내용 | 장단점 |
+|---|---|---|
+| 1 | 정의 파일만 | 가장 빠름. 형식·출처 누락을 막을 장치 없음 |
+| **2 (선택)** | 정의 파일 + 형식 계약 + 검사 스크립트, 게시판이 결과 받을 때 검사 | "출처 필수"를 코드가 지킴. 가짜 에이전트로 비용 0 시험. 작업량 약 2배 |
+| 3 | 2 + LCSC/JLCPCB 조회 스크립트 | 재고·분류 확정 가능. 비공식 주소 의존, parts에 Bash 없어 게시판 쪽 기능 추가 필요 → 보류 |
+
+사용자 선택: 2안 (2026-12-01).
+
+## 5. 구성 요소
+
+| 파일 | 내용 |
+|---|---|
+| `.claude/agents/parts.md` | 에이전트 정의. 이름은 등록부 owner `parts`와 같아야 함 (버스가 `.claude/agents/<owner>.md`로 찾음). HANDOFF의 `parts-verifier.md`는 이 이름으로 대체 [내 판단] |
+| `shared/contracts/parts.md` | `parts_verified.yaml` 형식 계약 (사람용 설명) |
+| `scripts/check_parts_verified.py` | 형식·출처·승인 규칙 검사. `check(data) -> list[str]`(오류 목록) + CLI |
+| `scripts/test_check_parts_verified.py` | 검사 자체 시험 |
+| `scripts/bus_flow.py` `_check_result` | ① 주제에 `returns`가 있으면 `done` 결과의 `artifacts[]`에 `type`이 그 값인 항목이 있어야 함 [내 판단, 검토 Q5] ② `type: parts_verified_yaml` 산출물은 검사 실행. 둘 다 오류면 형식 오류와 같이 처리(재시도) |
+| `shared/bus/topics.yaml` | `parts.select`에 `returns: parts_verified_yaml` 추가 |
+| `scripts/codex_agent.py` | Codex 실행 래퍼 (14장). `codex exec`를 돌려 후보 파일과 결과 JSON을 만든다 |
+| `scripts/bus_flow.py` 동반 실행 | 주제에 `cross_check: codex`가 있으면 요청 실행과 동시에 Codex 하위 요청을 만들어 함께 띄운다 (14장) |
+| `shared/bus/artifacts.yaml` | 추가 안 함 — 요청마다 새 파일이라 공유 산출물이 아님 [내 판단] |
+
+## 6. 동작
+
+### 6.1 입력
+- 공통: `spec` (`00-Spec/spec.yaml`) — `production.parts_policy`, `user_specified_parts`, 전원·센서 요구.
+- `parts.verify`: 후보 파일(`kind: file`, 형식 자유 — MPN 목록 + 사용 조건). 없으면 `blocked`, `missing: [{kind: candidates, why}]`.
+- `parts.select`: 요청 `goal`에 기능·조건(예: "3.3V 500mA LDO, 입력 5V"). 판정에 필요한 조건이 빠졌으면 `blocked` + `missing` (요청자 쪽 정보이므로 `requests[]`가 아님) [내 판단].
+- 사용 조건(동작 전압·전류·온도)이 주어지면 절대 최대 정격과 비교한다. 없으면 정격 값만 기록하고 비교는 `unchecked`.
+
+### 6.2 절차
+1. spec 정책 읽기 → 후보 확보. verify는 입력 파일. select는 ① 이전 승인 부품 조회(15장) ② 웹 검색으로 2~4개 ③ Codex 후보(14장)를 합친다.
+2. 후보마다 제조사 공식 데이터시트(PART-S02)에서 핵심 사양·절대 최대 정격을 읽고 URL·쪽·조회일 기록.
+3. 판매 상태(판매 중/NRND/단종), LCSC 번호, JLCPCB 분류, 재고를 조회 → 값마다 조회일, 재고·분류에는 `recheck: true`.
+4. 정책 단계(1~5) 결정, 판정 `pass | conditional | fail`.
+5. 핵심 부품이면 대체 부품 1개 이상(없으면 사유).
+6. 핵심 부품 중 `pass`/`conditional`이 있으면 `status: needs_approval`, `approvals[0]`에 질문 **하나** — "승인할 핵심 부품을 모두 고르세요", 선택지 = 대상 부품(MPN + 한 줄 판정). 게시판은 카드를 하나만 띄우므로 복수 선택으로 받는다 [내 판단, 검토 Q1].
+7. 답으로 재개되면 고른 부품은 `approval: {by: user, decision: approved, date}`, 안 고른 부품은 `{by: user, decision: rejected, date}`. 거절된 부품을 대체 부품으로 자동 재판정하지 않는다(자동 대체 범위 미정, 11장). 다른 후보가 필요하면 요청자가 새 `parts.select`를 올린다 [내 판단, 검토 Q2].
+8. 작업 중 파일은 `02-PCB/_temp/<task_id>/`, 끝날 때(`done`) 확정본을 `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml`에 쓰고 결과 JSON `artifacts[]`에 `type: parts_verified_yaml`로 기록.
+
+### 6.3 핵심 부품 판단
+- spec `production.parts_policy.rules`의 "핵심 부품(...)" 괄호 목록 + MCU/모듈 + 전원 IC + 외부 커넥터 + `user_specified_parts`에 있는 부품 [내 판단, 목록 확장].
+- 판단 근거를 `core_reason`에 적는다. 수동 소자(R·C·L·일반 다이오드)는 위 목록에 없으면 핵심 아님.
+
+### 6.4 출력 위치
+- 확정본: `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml` [사용자 결정 2026-12-01]. 임시 폴더를 나중에 zip·`_trash`로 옮겨도 경로가 깨지지 않게 트리 안 고정 폴더에 둔다. 핵심 부품 승인 응답(또는 핵심 부품 없음)을 이 파일의 최종 확인으로 본다.
+- 작업 중 자료(검색 메모 등): `02-PCB/_temp/<task_id>/` (CLAUDE.md 작업 파일 관리 규칙).
+- 소비자는 결과 JSON `artifacts[].path`로 찾는다. 요청마다 새 파일이라 기존 파일을 덮어쓰지 않는다.
+- 결과 JSON `artifacts[]`에 `summary`·`index`(부품별 줄 범위) 기록 (버스 설계 13.2).
+
+## 7. `parts_verified.yaml` 형식 (계약 요지)
+
+아래 부품번호·수치는 **형식 예시일 뿐 검증된 값이 아니다**.
+
+```yaml
+version: 1
+req_id: R-20261201-0003
+conditions: {vin_max_V: 5.5, iout_mA: 500, temp_C: [-10, 60]}   # 요청자가 준 사용 조건, 없으면 {}
+parts:
+  - mpn: EXAMPLE-LDO-33
+    manufacturer: Example Inc.
+    function: "3.3V LDO"
+    category: ic                  # ic | active | passive | electromech
+    core: true
+    core_reason: "전원 IC"
+    verdict: pass                 # pass | conditional | fail
+    conditions_note: null         # conditional이면 필수
+    fail_reason: null             # fail이면 필수
+    tier: 1                       # 1~5, 모르면 null + tier_reason
+    lifecycle: {value: active, source: {url: "…", loc: "…", date: 2026-12-01}}   # active | nrnd | discontinued
+    lcsc: {value: C00000, source: {url: "…", date: 2026-12-01}}
+    jlc_class: {value: Basic, source: {url: "…", date: 2026-12-01}, recheck: true}
+    stock: {value: 1000, source: {url: "…", date: 2026-12-01}, recheck: true}
+    datasheet: {url: "…", version: "Rev X"}
+    ratings:                      # ic·active는 abs_max 1개 이상 필수
+      - {name: Vin, kind: abs_max, value: 6.5, unit: V, source: {url: "…", loc: "p.3", date: 2026-12-01}, vs_condition: ok}  # ok | violation | unchecked
+    specs:
+      - {name: Iout_max, value: 600, unit: mA, source: {url: "…", loc: "p.4", date: 2026-12-01}}
+      - {name: PSRR, value: null, unresolved: true}           # 못 찾으면 이렇게. 추측 금지
+    alternatives: [EXAMPLE-LDO-33B]   # core면 1개 이상 또는 alternatives_reason
+    rule_notes: [{id: PART-S01, note: "…"}]   # L2 위반·예외 사유
+    approval: {by: pending}       # agent | user | pending | none(fail 부품). user면 decision: approved|rejected, date
+```
+
+## 8. 검사 규칙 (`check_parts_verified.py`)
+
+1. 필수 키·타입·enum (`verdict`, `category`, `tier` 1~5 또는 null+`tier_reason`, `approval.by`, `approval.decision`).
+2. 값이 있는 `ratings[]`·`specs[]`·`lifecycle`·`lcsc`·`jlc_class`·`stock`은 `source.url`·`source.date` 필수. `ratings`·`specs`는 `source.loc`도 필수. 값이 null이면 `unresolved: true` 필수.
+3. `jlc_class`·`stock`은 `recheck: true` 필수.
+4. `conditional` → `conditions_note`, `fail` → `fail_reason` 필수.
+5. `category`가 `ic`·`active` → `kind: abs_max` 1개 이상.
+6. `vs_condition: violation`이 하나라도 있으면 `verdict: fail` (L1).
+7. `verdict: fail` → `approval.by: none` (승인 질문 대상 아님) [내 판단, 검토 Q3].
+8. `core: true`이고 `pass`/`conditional` → `approval.by`는 `pending` 또는 `user`(+`decision`·`date`); `agent`면 오류. `alternatives` 1개 이상 또는 `alternatives_reason`.
+8-1. `core: false`이고 `pass`/`conditional` → `approval.by: agent` (pending이면 오류: 쓸데없는 질문 방지).
+9. `lifecycle.value`가 `nrnd`·`discontinued`인데 `verdict: pass` → 오류 (정책 rule).
+
+교차 검사(게시판 쪽): `approval.by: pending`인 부품이 있는데 결과 `status`가 `needs_approval`이면 정상, `done`이면 오류. 확정본 경로가 `02-PCB/05-Datasheet/`가 아니면 오류.
+
+## 9. 시험
+
+- `test_check_parts_verified.py`: 규칙 1~9 각각 통과·실패 1건씩.
+- `test_bus.py`: `cross_check: codex` 주제를 띄우면 Codex 하위 요청이 동시에 생기고 부모가 둘 다 끝난 뒤 재개되는지, Codex 하위 요청이 실패해도 부모가 재개되는지 (가짜 실행기).
+- `test_bus.py`: 가짜 에이전트가 잘못된 `parts_verified.yaml`을 내면 재시도로 돌아가는지, 올바르면 `done`인지, pending인데 `done`이면 거부되는지, `returns` 산출물이 빠진 `done`이 거부되는지.
+- 실제 `claude -p` 1회 (HANDOFF 5장 0번 "도구 부족 확인"): interview-test의 I2S 앰프 비교(MAX98357A vs NS4168)를 `parts.verify`로 올려 끝까지 돌린다. 비용은 실행 전 사용자 승인.
+
+## 10. 빌더에게 남긴 것
+- 정의 파일 프롬프트 문장, 지시문 길이.
+- 검사 스크립트 내부 구조, 오류 문구.
+- `_check_result`에 검사를 붙이는 방식 (파일명 분기 vs 등록부 `check:` 키) — 단순한 쪽.
+
+## 11. 미정
+- 부품 자동 대체 허용 범위 (HANDOFF 3장) — 그 전까지 대체 제안은 `alternatives`에만 적고 바꾸지 않는다.
+- PART-S01에 "재고 충분 + JLCPCB Basic 우선" 추가 여부 — 지금은 spec `parts_policy`가 같은 역할.
+
+## 14. Codex 동시 탐색 (`parts.select`) [사용자 요구 2026-12-01]
+
+**목적:** 한 모델이 놓친 후보·잘못 읽은 값을 다른 모델이 잡게 한다. Codex는 CLAUDE.md "도구"의 교차 검증 역할이다.
+
+**흐름 (기존 하위 요청·재개 구조 재사용)**
+1. `topics.yaml`의 `parts.select`에 `cross_check: codex`. 게시판은 이 요청을 띄울 때 **같은 순간에** 하위 요청 `codex.parts_select`(owner `codex`)를 만들어 함께 실행하고 부모의 `waiting_on`에 넣는다.
+2. 두 쪽은 서로의 결과를 보지 않고 독립 탐색한다 (같은 `goal`·spec만 받음).
+3. parts 1차 실행: 자기 후보를 `_temp/<task_id>/claude_candidates.yaml`에 쓰고 `status: waiting`으로 끝낸다 (`requests[]` 없음 — 게시판이 만든 하위 요청이 이미 있으므로 이 경우 "waiting인데 requests 없음" 오류에서 뺀다).
+4. Codex가 끝나면 parts 재개 → 비교·선정 → 최종 `parts_verified_<req_id>.yaml`.
+
+**Codex 쪽 (`scripts/codex_agent.py`)**
+- `codex exec`를 읽기 전용·웹 검색 켜고 실행, 출력은 `_temp/<task_id>/codex_candidates.yaml` (MPN, 제조사, 추천 이유, 핵심 사양 + 출처 URL·쪽). 결과 JSON은 래퍼가 쓴다. 정확한 플래그는 빌더가 `codex exec --help`로 정한다.
+- **Codex 값은 그대로 믿지 않는다.** parts가 Codex 후보도 데이터시트를 직접 읽어 같은 검사 기준으로 판정한다.
+
+**비교·선정 규칙**
+- 부품마다 `found_by: [claude, codex]` 기록. 둘 다 찾은 부품은 근거가 겹친 것으로 보고 우선 검토.
+- 같은 부품의 같은 항목 값이 두 쪽에서 다르면 원본을 다시 읽어 정하고, 못 정하면 `unresolved: true` (추측 금지).
+- 최종 파일에 `ranking: [{mpn, rank, reason}]` — 정책 단계·판정·조건 여유·재고·가격 순으로 parts가 정한다. 사용자 승인 질문의 선택지 순서도 이 순위.
+- 결과 JSON `checks[]`에 `{name: codex-cross-check, level: soft, result: pass|warn|skip}`. 의견이 갈린 항목 수를 `detail`에.
+
+**Codex를 못 쓸 때** [내 판단]: 하위 요청이 `failed`·`unhandled`(실행 파일 없음, 로그인 안 됨 등)여도 parts는 Claude 후보만으로 진행한다. 단 `codex-cross-check: skip`과 사유를 남기고, 승인 질문 문구에 "Codex 비교 없음"을 붙여 사용자가 알게 한다. 2026-12-01 확인 시 이 셸 PATH에 `codex`가 없었다 → 구현 전에 실행 경로 확인 필요.
+
+## 15. 이전 승인 부품 재사용 [사용자 요구 2026-12-01]
+
+- parts는 탐색 전에 `projects/*/02-PCB/05-Datasheet/parts_verified_*.yaml`을 Glob·Grep으로 훑어, `approval.decision: approved`(사용자) 또는 `approval.by: agent`인 부품 중 이번 `goal` 기능에 맞는 것을 후보에 넣는다. 다른 프로젝트 것도 포함.
+- 표시: `previously_approved: {file, project, date}`. 승인 질문 선택지에 "(이전 승인: <프로젝트> <날짜>)"를 붙인다.
+- 재사용해도 **판매 상태·재고·JLCPCB 분류는 오늘 날짜로 다시 조회**한다(바뀔 수 있음). 데이터시트 수치는 이전 파일의 출처를 다시 열어 확인하고 같은 출처를 쓴다. 사용 조건이 다르면 절대 최대 정격 비교는 새로 한다.
+- 이전 승인이어도 핵심 부품이면 이번 요청에서 다시 사용자 확인을 받는다 (조건이 프로젝트마다 다르므로) [내 판단].
+- 사용자가 거절한 부품(`decision: rejected`)은 후보에 넣지 않는다 [내 판단].
+- `parts.verify`에도 같은 MPN의 이전 판정이 있으면 `previously_approved`만 표시한다.

@@ -256,7 +256,10 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
         return _fail(project, reg, req, err or res.get("summary") or "실패", cost)
     st = res["status"]
     for a in res.get("artifacts", []):  # 산출물 색인은 있으면 좋은 것: 실패해도 요청 상태는 그대로
-        if (Path(project) / a["path"]).is_file() and not bus_index.ensure_index(project, Path(project) / a["path"]):
+        f = _inside(project, a["path"])
+        if f is None:
+            _log(project, f"{rid} 색인 건너뜀(프로젝트 밖): {a['path']}")
+        elif f.is_file() and not bus_index.ensure_index(project, f):
             _log(project, f"{rid} 색인 실패: {a['path']}")
     req["answers"] = req["resume_kind"] = req["changed_inputs"] = None  # 이번 지시가 처리됐다. 실패 재시도 때는 남겨 같은 지시를 다시 보낸다
     req["result"] = f"99-Agent/{req['task_id']}.json"
@@ -362,11 +365,25 @@ _INDEX_NOTE = ("목차로 필요한 부분만 읽어도 된다. 수치·핀·정
                "큰 텍스트는 offset/limit, PDF는 쪽 범위로 나눠 읽는다.")
 
 
+def _inside(project, rel):
+    """프로젝트 폴더 안의 실제 경로면 Path, 밖(절대 경로·..·링크)이면 None. 경로는 에이전트가 정한다."""
+    root = Path(project).resolve()
+    try:
+        f = (root / rel).resolve()
+    except (OSError, ValueError):
+        return None
+    return f if f.is_relative_to(root) else None
+
+
 def _input_lines(project, rid, paths):
     """지시문 입력 블록. 색인은 지금 파일 내용으로 찾는다 (설계 13.1). 없는 파일은 건너뛴다."""
     pre, out = _prefix(project), ["입력:"]
     for path in paths:
-        f = Path(project) / path
+        f = _inside(project, path)
+        if f is None:
+            _log(project, f"{rid} 색인 건너뜀(프로젝트 밖): {path}")
+            out.append(f"{pre}/{path} (색인 없음 — 원본을 읽을 것)")
+            continue
         if not f.is_file():
             continue
         got = bus_index.ensure_index(project, f)
@@ -390,7 +407,7 @@ def _child_summaries(project, ch, pre):
                 and isinstance(a.get("path"), str)]
     except (OSError, ValueError, KeyError, TypeError):
         return []
-    return [f"  - {pre}/{a['path']}: {a['summary']}" for a in arts]
+    return [f"  - {pre}/{a['path']}: {' '.join(a['summary'].split())}" for a in arts]
 
 
 def _message(project, req):

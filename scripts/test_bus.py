@@ -743,19 +743,49 @@ class TickTest(unittest.TestCase):
         self.assertNotIn("b.yaml", resume)
 
     def test_resume_summary_missing_child_result(self):
+        from unittest import mock
         arts = [{"type": "x", "path": "02-PCB/a.yaml", "summary": "요약A"}]
         self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"status": "done"}],
                      "parts.verify": [{"status": "done", "artifacts": arts}]})
         parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
-        self.run_idle()
-        [child] = self.children(parent)
-        (self.p / "99-Agent" / f"{child['task_id']}.json").write_text("{깨짐", encoding="utf-8")
-        req = self.get(parent)
-        req["resume_kind"] = "children"
-        msg = self.flow._message(self.p, req)
+        real = self.flow._resume_parents
+
+        def resume_then_corrupt(project):  # 자식이 done이 되고 부모가 open이 된 뒤, 실행 직전
+            real(project)
+            for c in self.children(parent):
+                if c["status"] == "done":
+                    (self.p / c["result"]).write_text("{깨짐", encoding="utf-8")
+        with mock.patch.object(self.flow, "_resume_parents", resume_then_corrupt):
+            self.run_idle()
+        self.assertEqual(self.get(parent)["status"], "done")
+        msg = self.messages()[-1]
         self.assertTrue(msg.startswith("하위 요청 결과:\n"), msg)
         self.assertNotIn("  - ", msg)
-        self.assertEqual(self.get(parent)["status"], "done")
+
+    def test_resume_child_summary_newlines(self):
+        arts = [{"type": "x", "path": "02-PCB/a.yaml", "summary": "a\nb  c"}]
+        self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"status": "done"}],
+                     "parts.verify": [{"status": "done", "artifacts": arts}]})
+        self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        self.assertIn(f"\n  - {self.flow._prefix(self.p)}/02-PCB/a.yaml: a b c\n", self.messages()[-1] + "\n")
+
+    def test_index_skips_outside_paths(self):
+        outside = self.p.parent / "outside.md"
+        outside.write_text("# 밖\n", encoding="utf-8")
+        abs_art = self.p.parent / "abs_art.md"
+        abs_art.write_text("# 절대\n", encoding="utf-8")
+        shas = [bus_core.sha256_file(f) for f in (outside, abs_art)]
+        line = self.flow._input_lines(self.p, "R-1", ["../outside.md"])
+        self.assertIn(f"{self.flow._prefix(self.p)}/../outside.md (색인 없음 — 원본을 읽을 것)", line)
+        self.script({"parts.verify": [{"artifacts": [{"type": "x", "path": str(abs_art)},
+                                                     {"type": "x", "path": "../outside.md"}]}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        self.assertEqual(self.get(req)["status"], "done")
+        for sha in shas:
+            self.assertFalse((bus_core.bus_dir(self.p) / "index" / f"{sha}.json").exists())
+        self.assertIn("프로젝트 밖", (bus_core.bus_dir(self.p) / "bus.log").read_text(encoding="utf-8"))
 
     def test_artifact_summary_index_format(self):
         def run(extra):

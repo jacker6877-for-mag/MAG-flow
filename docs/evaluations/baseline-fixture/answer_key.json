@@ -1,0 +1,8 @@
+{
+  "vin_max_v": "7.3",
+  "iout_max_a": "1.7",
+  "tj_max_c": "143",
+  "rule_id": "MECH-S04",
+  "rule_phrase": "벽 두께 1mm 이상",
+  "l1_item": "DFM"
+}

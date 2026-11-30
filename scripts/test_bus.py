@@ -1572,5 +1572,50 @@ class IndexTest(unittest.TestCase):
         self.assertIsNone(self.bi.ensure_index(self.d, p))
 
 
+class MeasureTest(unittest.TestCase):
+    """기본 맥락 측정 스크립트 (설계 13.3). claude는 절대 실행하지 않는다."""
+    COMBOS = {"현행": {}, "mcp없음": {"mcp_config": ""}, "도구축소": {"tools": ["Read", "Write", "Grep", "Glob"]},
+              "설정축소": {"setting_sources": "project,local"},
+              "모두": {"mcp_config": "", "tools": ["Read", "Write", "Grep", "Glob"], "setting_sources": "project,local"}}
+
+    def setUp(self):
+        import measure_baseline
+        self.m = measure_baseline
+
+    def test_commands(self):
+        cmds = self.m.build_commands(self.COMBOS, 2)
+        self.assertEqual(len(cmds), 30)
+        for name, n, turn, argv in cmds:
+            self.assertNotIn("--bare", argv)
+            self.assertNotIn("--agent", argv)
+            self.assertEqual(argv[:4], ["claude", "-p", "--output-format", "json"])
+        for name in self.COMBOS:
+            for n in (1, 2):
+                by = {t: a for nm, i, t, a in cmds if nm == name and i == n}
+                self.assertEqual(list(by), ["ok", "task", "resume"])
+                sid = by["task"][by["task"].index("--session-id") + 1]
+                self.assertEqual(by["resume"][by["resume"].index("--resume") + 1], sid)
+                self.assertNotIn("--session-id", by["resume"])
+                flags = self.m.combo_flags(self.COMBOS[name])
+                for t in by.values():
+                    self.assertTrue(all(f in t for f in flags))
+
+    def test_table(self):
+        key = json.loads((Path(__file__).resolve().parent.parent / "docs/evaluations/baseline-fixture/answer_key.json")
+                         .read_text(encoding="utf-8"))
+        good = {"vin_max_v": "7.3", "iout_max_a": "1.7", "tj_max_c": "143", "rule_id": "MECH-S04", "rule_phrase": "벽 두께 1mm 이상"}
+        bad = dict(good, tj_max_c="150")
+        rows = [
+            {"combo": "현행", "n": 1, "total_cost_usd": 0.6, "usage": {"input_tokens": 3, "cache_creation_input_tokens": 100,
+             "cache_read_input_tokens": 5, "output_tokens": 9}, "answer": json.dumps(good, ensure_ascii=False)},
+            {"combo": "모두", "n": 1, "total_cost_usd": 0.2, "usage": {}, "answer": json.dumps(bad, ensure_ascii=False)}]
+        out = self.m.table(rows, key)
+        data = [l for l in out.splitlines() if l.startswith("|")][2:]
+        self.assertEqual(len(data), 2)
+        self.assertIn("정답", data[0])
+        self.assertIn("오답", data[1])
+        self.assertIn("0.6", data[0])
+
+
 if __name__ == "__main__":
     unittest.main()

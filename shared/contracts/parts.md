@@ -25,7 +25,7 @@
 - `approval`: `{by: agent\|user\|pending\|none, decision: approved\|rejected, date}` — `by: user`이면 `decision`·`date` 필수.
 - 선택: `found_by: [claude\|codex, ...]`, `previously_approved: {file, project, date}`.
 - 16장 추가: `criteria[{id, result: pass\|warn\|fail\|unchecked, detail, source}]`, 값의 `read_from_graph: true`(그래프에서 읽은 값 표시).
-- 핵심 부품 전용 필수: `package {name, size_mm [L,W,H], source}`, `footprint {kicad: "<lib>:<name>"\|null, note}`, `hand_solder: easy\|hard\|smt_only`, `price {proto, prod: {qty, unit_usd, source}, jlc_extended_fee_usd}`, `distributors.eleparts {stock, price_krw, url, date, recheck: true}`.
+- 핵심 부품 전용 필수: `package {name, size_mm [L,W,H], source}`, `footprint {kicad: "<lib>:<name>"\|null, note}`, `hand_solder: easy\|hard\|smt_only`. (`price`·`distributors.eleparts`는 v2에서 `purchase`로 대체됨.)
 
 ## 검사 규칙 (설계 8·16장)
 
@@ -42,6 +42,14 @@
 10. `criteria[].id`는 `rules/parts-criteria.md`·`rules/soft-rules.md`의 ID. 결과 fail → verdict fail, warn → verdict가 pass면 오류.
 11. `conditions` 값에 `from` 필수. `from: assumed`가 있으면 pass 불가(최대 conditional).
 12. `read_from_graph: true` 값이 있는 부품은 pass 불가.
-13. 핵심 부품은 `package`·`footprint`·`hand_solder`·`price`·`distributors.eleparts` 필수.
+13. 핵심 부품은 `package`·`footprint`·`hand_solder` 필수. (v2 변경: `price`·`distributors.eleparts` 필수 규칙은 16으로 대체)
 14. 선택 필드(`found_by`, `previously_approved`, `ranking`, `cross_check`)는 있으면 형식 검사.
 15. pass·conditional 부품은 `datasheet.url`이 http(s) URL이어야 한다(게시판이 이 URL로 PDF를 내려받음). 못 찾았으면 `datasheet: {url: null, unresolved: true, note: <사유>}`이고 이때 `pass` 불가(conditional만).
+16. **결과 형식 v2 (설계 17장)** — pass·conditional 부품만 해당 (fail은 면제):
+    - `part_class`: 고정 분류표 중 하나 — `LDO, Buck, Boost, BuckBoost, Charger, LoadSwitch, PowerMux, MOSFET, Diode, TVS, Fuse, AudioAmp, Microphone, Speaker, MCU, Module, Sensor, Connector, Crystal, LED, Switch, Encoder, Battery, Inductor, Capacitor, Resistor, Other` (`scripts/check_parts_verified.py`의 `PART_CLASSES`와 같게 유지).
+    - `order_mpn`: 실제 주문 품번, 비지 않은 문자열. 선택 `datasheet.copy_url`(http(s)).
+    - `purchase {eleparts, lcsc, digikey, mouser}`: 4곳 키 모두 필수. 각 값은 `{url(http/https), price_breaks [{qty 정수>0, unit_price 수>0}], currency KRW|USD, moq(정수≥1, 선택), stock, date, recheck: true}` 또는 `{unresolved: true, note}`. lcsc 값은 `code: C<숫자>` 추가.
+    - 엘레파츠가 unresolved이거나 `price_breaks`가 비면 LCSC `url` 필수. LCSC도 unresolved면 digikey·mouser 중 하나 이상 `url` 필수.
+    - `purchase`에 unresolved가 있으면 verdict `pass` 불가 (conditional까지).
+    - 최상위 `fx {usd_krw>0, source, date}`: purchase에 USD 가격이 하나라도 있으면 필수.
+    - 부품별 `jlc_extended_fee_usd`: 0 이상의 수 또는 `{unresolved: true, note}` (선택, 있으면 형식 검사).

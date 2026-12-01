@@ -4,14 +4,39 @@ import copy
 SRC = {"url": "https://example.com/ds.pdf", "loc": "p.3", "date": "2026-12-01"}
 SRC_NOLOC = {"url": "https://example.com/page", "date": "2026-12-01"}
 
+def ele():
+    return {"url": "https://example.com/e", "price_breaks": [{"qty": 1, "unit_price": 100}], "currency": "KRW",
+            "stock": 10, "date": "2026-12-01", "recheck": True}
+
+
+def lcsc():
+    return {"url": "https://example.com/l", "code": "C00000", "price_breaks": [{"qty": 1, "unit_price": 0.1}],
+            "currency": "USD", "moq": 5, "stock": 100, "date": "2026-12-01", "recheck": True}
+
+
+def other(site):
+    return {"url": f"https://example.com/{site}", "price_breaks": [{"qty": 1, "unit_price": 0.2}], "currency": "USD",
+            "stock": 50, "date": "2026-12-01", "recheck": True}
+
+
+def unres():
+    return {"unresolved": True, "note": "예시: 조회 불가"}
+
+
+def purchase():
+    return {"eleparts": ele(), "lcsc": lcsc(), "digikey": other("dk"), "mouser": other("mo")}
+
+
 BASE = {
     "version": 1,
     "req_id": "R-20261201-0001",
+    "fx": {"usd_krw": 1400, "source": "https://example.com/fx", "date": "2026-12-01"},
     "conditions": {"vin_min_V": {"value": 3.0, "from": "spec", "path": "power.source"}},
     "parts": [
         {
             "mpn": "EXAMPLE-LDO-33", "manufacturer": "Example Inc.", "function": "3.3V LDO",
             "category": "ic", "core": True, "core_reason": "전원 IC",
+            "part_class": "LDO", "order_mpn": "EXAMPLE-LDO-33DBVR", "purchase": purchase(), "jlc_extended_fee_usd": 0,
             "verdict": "pass", "conditions_note": None, "fail_reason": None,
             "tier": 1,
             "lifecycle": {"value": "active", "source": dict(SRC)},
@@ -26,11 +51,6 @@ BASE = {
             "package": {"name": "SOT-23-5", "size_mm": [2.9, 1.6, 1.1], "source": dict(SRC)},
             "footprint": {"kicad": "Package_TO_SOT_SMD:SOT-23-5", "note": "예시"},
             "hand_solder": "easy",
-            "price": {"proto": {"qty": 5, "unit_usd": 0.1, "source": dict(SRC_NOLOC)},
-                      "prod": {"qty": 1000, "unit_usd": 0.05, "source": dict(SRC_NOLOC)},
-                      "jlc_extended_fee_usd": 0},
-            "distributors": {"eleparts": {"stock": 10, "price_krw": 100, "url": "https://example.com/e",
-                                          "date": "2026-12-01", "recheck": True}},
             "criteria": [{"id": "PART-C10", "result": "pass", "detail": "예시", "source": dict(SRC)}],
             "rule_notes": [],
             "approval": {"by": "pending"},
@@ -38,6 +58,7 @@ BASE = {
         {
             "mpn": "EXAMPLE-RES-10K", "manufacturer": "Example Inc.", "function": "10k 풀업",
             "category": "passive", "core": False, "verdict": "pass", "tier": 1,
+            "part_class": "Resistor", "order_mpn": "EXAMPLE-RES-10K-0603", "purchase": purchase(),
             "datasheet": {"url": "https://example.com/res.pdf"},
             "ratings": [], "specs": [], "approval": {"by": "agent"},
         },

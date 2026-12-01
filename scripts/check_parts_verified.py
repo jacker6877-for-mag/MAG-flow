@@ -14,6 +14,13 @@ PATH_PREFIX = "02-PCB/05-Datasheet/"
 CATEGORIES = ("ic", "active", "passive", "electromech")
 VERDICTS = ("pass", "conditional", "fail")
 APPROVAL_BY = ("agent", "user", "pending", "none")
+SITES = ("eleparts", "lcsc", "digikey", "mouser")
+# 설계 17장 고정 분류표 (shared/contracts/parts.md와 같게 유지)
+PART_CLASSES = (
+    "LDO", "Buck", "Boost", "BuckBoost", "Charger", "LoadSwitch", "PowerMux", "MOSFET", "Diode", "TVS",
+    "Fuse", "AudioAmp", "Microphone", "Speaker", "MCU", "Module", "Sensor", "Connector", "Crystal", "LED",
+    "Switch", "Encoder", "Battery", "Inductor", "Capacitor", "Resistor", "Other",
+)
 
 
 def rule_ids():
@@ -67,23 +74,85 @@ def _core_fields(p, e):
         e("footprint {kicad, note} 필요 (핵심 부품, 없으면 kicad: null)")
     if p.get("hand_solder") not in ("easy", "hard", "smt_only"):
         e("hand_solder는 easy|hard|smt_only 중 하나여야 함 (핵심 부품)")
-    pr = p.get("price")
-    if not _d(pr) or "jlc_extended_fee_usd" not in pr:
-        e("price {proto, prod, jlc_extended_fee_usd} 필요 (핵심 부품)")
+
+
+def _num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _http(u):
+    return isinstance(u, str) and u.startswith(("http://", "https://"))
+
+
+def _site(name, n, e):
+    """구매처 한 곳 검사 (설계 17장). 반환: 'data' | 'unresolved' | 'bad'."""
+    if not _d(n):
+        e(f"purchase.{name}: 객체가 아님")
+        return "bad"
+    if n.get("unresolved") is True:
+        if _blank(n.get("note")):
+            e(f"purchase.{name}: unresolved: true인데 note(사유) 없음")
+        return "unresolved"
+    if not _http(n.get("url")):
+        e(f"purchase.{name}: url은 http(s) URL이어야 함 (못 찾았으면 unresolved: true, note)")
+    pb = n.get("price_breaks")
+    if not isinstance(pb, list):
+        e(f"purchase.{name}: price_breaks는 목록이어야 함")
     else:
-        for k in ("proto", "prod"):
-            n = pr.get(k)
-            if not _d(n) or _blank(n.get("qty")) or n.get("unit_usd") is None:
-                e(f"price.{k} {{qty, unit_usd, source}} 필요")
-            else:
-                for m in _src(n.get("source"), False):
-                    e(f"price.{k}: {m}")
-    dist = p.get("distributors")
-    ep = dist.get("eleparts") if _d(dist) else None
-    if not _d(ep) or "stock" not in ep or "price_krw" not in ep or any(_blank(ep.get(k)) for k in ("url", "date")):
-        e("distributors.eleparts {stock, price_krw, url, date, recheck} 필요 (핵심 부품)")
-    elif ep.get("recheck") is not True:
-        e("distributors.eleparts: recheck: true 필요")
+        for i, b in enumerate(pb):
+            ok = (_d(b) and isinstance(b.get("qty"), int) and not isinstance(b.get("qty"), bool) and b["qty"] > 0
+                  and _num(b.get("unit_price")) and b["unit_price"] > 0)
+            if not ok:
+                e(f"purchase.{name}.price_breaks[{i}]: {{qty(정수>0), unit_price(수>0)}}여야 함")
+    if n.get("currency") not in ("KRW", "USD"):
+        e(f"purchase.{name}: currency는 KRW|USD여야 함")
+    m = n.get("moq")
+    if m is not None and (isinstance(m, bool) or not isinstance(m, int) or m < 1):
+        e(f"purchase.{name}: moq는 1 이상의 정수여야 함")
+    if "stock" not in n or _blank(n.get("date")):
+        e(f"purchase.{name}: stock·date 필요")
+    if n.get("recheck") is not True:
+        e(f"purchase.{name}: recheck: true 필요 (조회값)")
+    if name == "lcsc" and not (isinstance(n.get("code"), str) and re.fullmatch(r"C[0-9]+", n["code"])):
+        e("purchase.lcsc: code는 C<숫자> 형식이어야 함")
+    return "data"
+
+
+def _purchase(p, verdict, e):
+    """설계 17장: pass·conditional 부품의 분류·주문 품번·구매처 4곳."""
+    if p.get("part_class") not in PART_CLASSES:
+        e(f"part_class는 {list(PART_CLASSES)} 중 하나여야 함")
+    if not isinstance(p.get("order_mpn"), str) or not p["order_mpn"].strip():
+        e("order_mpn(실제 주문 품번)은 비어 있지 않은 문자열이어야 함")
+    pu = p.get("purchase")
+    if not _d(pu):
+        e("purchase {eleparts, lcsc, digikey, mouser} 필요")
+        return
+    st = {}
+    for k in SITES:
+        if k in pu:
+            st[k] = _site(k, pu[k], e)
+        else:
+            e(f"purchase.{k} 없음 (4곳 모두 조회)")
+            st[k] = "bad"
+    ep = pu.get("eleparts")
+    no_price = st["eleparts"] != "data" or not ep.get("price_breaks")
+    if no_price and st["lcsc"] != "data" and "data" not in (st["digikey"], st["mouser"]):
+        e("엘레파츠에 가격이 없으면 LCSC 상품 링크 필수, LCSC도 없으면 DigiKey·Mouser 중 하나 이상 url 필수")
+    if verdict == "pass" and "unresolved" in st.values():
+        e("purchase에 unresolved가 있는데 verdict: pass (최대 conditional)")
+    fee = p.get("jlc_extended_fee_usd")
+    if fee is not None and not (_num(fee) and fee >= 0) and not (_d(fee) and fee.get("unresolved") is True):
+        e("jlc_extended_fee_usd는 0 이상의 수 또는 {unresolved: true, note}여야 함")
+    ds = p.get("datasheet")
+    cp = ds.get("copy_url") if _d(ds) else None
+    if cp is not None and not _http(cp):
+        e("datasheet.copy_url은 http(s) URL이어야 함")
+
+
+def _uses_usd(p):
+    pu = p.get("purchase") if _d(p) else None
+    return _d(pu) and any(_d(n) and n.get("currency") == "USD" for n in pu.values())
 
 
 def _check_part(p, ids, assumed, e):
@@ -163,6 +232,8 @@ def _check_part(p, ids, assumed, e):
                 e("datasheet.unresolved: true인데 verdict: pass (최대 conditional)")
         else:
             e("datasheet.url은 http:// 또는 https:// 로 시작하는 문자열이어야 함 (못 찾았으면 url: null, unresolved: true, note)")
+    if verdict in ("pass", "conditional"):
+        _purchase(p, verdict, e)
     # 9
     lc = p.get("lifecycle")
     if verdict == "pass" and _d(lc) and lc.get("value") in ("nrnd", "discontinued"):
@@ -234,6 +305,10 @@ def check(data):
         else:
             mpns.add(mpn)
         _check_part(p, ids, assumed, e)
+    fx = data.get("fx")
+    if fx is not None or any(_uses_usd(p) for p in parts):
+        if not _d(fx) or not _num(fx.get("usd_krw")) or fx["usd_krw"] <= 0 or any(_blank(fx.get(k)) for k in ("source", "date")):
+            errs.append("fx {usd_krw(>0), source, date} 필요 (USD 가격이 있으면 필수)")
     rk = data.get("ranking")
     if rk is not None:
         if not isinstance(rk, list):

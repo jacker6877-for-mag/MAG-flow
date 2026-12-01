@@ -9,7 +9,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 from check_parts_verified import check, rule_ids, PATH_PREFIX  # noqa: E402
-from test_fixtures_parts import BASE, approved  # noqa: E402
+from test_fixtures_parts import BASE, approved, unres, lcsc, other  # noqa: E402
 
 CHECKER = Path(__file__).parent / "check_parts_verified.py"
 assert PATH_PREFIX == "02-PCB/05-Datasheet/"
@@ -66,8 +66,6 @@ bad(lambda d: d["conditions"]["vin_min_V"].pop("from"))
 bad(lambda d: d["parts"][0]["specs"][0].update(read_from_graph=True))
 bad(lambda d: d["parts"][0].pop("footprint"))
 bad(lambda d: d["parts"][0].update(hand_solder="so-so"))
-bad(lambda d: d["parts"][0]["price"]["prod"].pop("source"))
-bad(lambda d: d["parts"][0]["distributors"].pop("eleparts"))
 # datasheet.url 필수 (실행 2 문제 1)
 bad(lambda d: d["parts"][1].pop("datasheet", None))                                 # pass 부품에 datasheet 없음
 bad(lambda d: d["parts"][0].update(datasheet={"url": "ftp://x"}))
@@ -75,6 +73,43 @@ bad(lambda d: d["parts"][0].update(datasheet={"url": ""}))
 bad(lambda d: d["parts"][0].update(datasheet="x"))
 bad(lambda d: d["parts"][0].update(datasheet={"url": None, "unresolved": True}))    # note 없음
 bad(lambda d: d["parts"][0].update(datasheet={"url": None, "unresolved": True, "note": "못 찾음"}))  # pass + unresolved
+
+# 17장: 분류·주문 품번·구매처·환율
+def P(d, i=0):
+    return d["parts"][i]
+
+
+def pur(d, i=0):
+    return d["parts"][i]["purchase"]
+
+
+bad(lambda d: P(d).pop("part_class"))
+bad(lambda d: P(d).update(part_class="Foo"))
+bad(lambda d: P(d).pop("order_mpn"))
+bad(lambda d: P(d).update(order_mpn="  "))
+bad(lambda d: P(d, 1).pop("purchase"))
+bad(lambda d: pur(d).pop("mouser"))
+bad(lambda d: P(d).update(purchase="x"))
+bad(lambda d: pur(d)["eleparts"].update(url="ftp://x"))
+bad(lambda d: pur(d)["eleparts"].update(price_breaks=[{"qty": 0, "unit_price": 1}]))
+bad(lambda d: pur(d)["eleparts"].update(price_breaks=[{"qty": 1, "unit_price": 0}]))
+bad(lambda d: pur(d)["eleparts"].update(currency="EUR"))
+bad(lambda d: pur(d)["eleparts"].update(moq=0))
+bad(lambda d: pur(d)["eleparts"].pop("recheck"))
+bad(lambda d: pur(d)["lcsc"].update(code="X1"))
+bad(lambda d: pur(d)["digikey"].update(unresolved=True, note=""))
+bad(lambda d: d.pop("fx"))                                                          # USD 가격 있는데 fx 없음
+bad(lambda d: d["fx"].update(usd_krw=0))
+bad(lambda d: P(d).update(jlc_extended_fee_usd=-1))
+bad(lambda d: P(d)["datasheet"].update(copy_url="ftp://x"))
+bad(lambda d: pur(d).update(eleparts=unres(), lcsc=unres()))                        # 엘레파츠·LCSC 없음, DigiKey 링크는 있어도 pass 불가
+bad(lambda d: pur(d).update(eleparts=unres(), lcsc=unres(), digikey=unres(), mouser=unres())
+    or P(d).update(verdict="conditional", conditions_note="예시"))                  # 넷 다 없음
+bad(lambda d: pur(d).update(eleparts=unres(), lcsc=unres())
+    or P(d).update(verdict="conditional", conditions_note="예시", datasheet=P(d)["datasheet"])
+    or pur(d).update(digikey=unres(), mouser=unres()))                              # 링크 하나도 없음
+bad(lambda d: pur(d)["eleparts"].update(price_breaks=[]) or pur(d).update(lcsc=unres()))  # 가격 빔 + LCSC 없음
+bad(lambda d: pur(d, 1).update(mouser=unres()))                                     # pass인데 unresolved
 
 # 통과 사례
 good(lambda d: d["parts"][2].pop("datasheet", None))                                # fail 부품은 면제
@@ -86,6 +121,18 @@ good(lambda d: d["parts"][0].update(approval={"by": "user", "decision": "rejecte
 good(lambda d: d["parts"][0]["specs"].append({"name": "X", "value": None, "unresolved": True}))
 good(lambda d: d["parts"][0]["criteria"][0].update(result="warn") or d["parts"][0].update(verdict="conditional", conditions_note="예시"))
 good(lambda d: d.update(ranking=[{"mpn": "EXAMPLE-LDO-33", "rank": 1, "reason": "x"}], cross_check={"codex": "skip", "note": "x"}))
+
+good(lambda d: pur(d).update(mouser=unres()) or P(d).update(verdict="conditional", conditions_note="예시"))
+good(lambda d: pur(d).update(eleparts=unres(), digikey=unres(), mouser=unres())
+     or P(d).update(verdict="conditional", conditions_note="예시"))                 # 엘레파츠 없음 + LCSC 링크
+good(lambda d: pur(d).update(eleparts=unres(), lcsc=unres(), mouser=unres())
+     or P(d).update(verdict="conditional", conditions_note="예시"))                 # 둘 다 없음 + DigiKey 링크
+good(lambda d: pur(d)["eleparts"].update(price_breaks=[]) or P(d).update(verdict="conditional", conditions_note="예시"))
+good(lambda d: [pur(d).update({k: dict(other(k), currency="KRW")}) for k in ("eleparts", "digikey", "mouser")]
+     or pur(d).update(lcsc=dict(lcsc(), currency="KRW")) or d.pop("fx"))              # USD 없으면 fx 불필요
+good(lambda d: P(d).update(jlc_extended_fee_usd={"unresolved": True, "note": "예시"}))
+good(lambda d: P(d)["datasheet"].update(copy_url="https://example.com/copy.pdf"))
+good(lambda d: P(d, 2).update(part_class=None, purchase=None))                      # fail 부품은 면제
 
 # CLI
 with tempfile.TemporaryDirectory() as t:

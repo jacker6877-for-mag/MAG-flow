@@ -2092,5 +2092,18 @@ class DatasheetTest(BusTestBase):
         self.assertEqual(got["status"], "done")
 
 
+class KicadFootprintsTest(unittest.TestCase):
+    def test_list_footprints_lists_pretty_kicad_mod_sorted(self):
+        import kicad_footprints
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "B.pretty").mkdir()
+            (root / "A.pretty").mkdir()
+            (root / "B.pretty" / "y.kicad_mod").write_text("", encoding="utf-8")
+            (root / "A.pretty" / "x.kicad_mod").write_text("", encoding="utf-8")
+            (root / "C.txt").write_text("", encoding="utf-8")
+            self.assertEqual(kicad_footprints.list_footprints(root), ["A:x", "B:y"])
+
+
 if __name__ == "__main__":
     unittest.main()

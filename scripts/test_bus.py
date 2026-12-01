@@ -1847,5 +1847,88 @@ class PartsResultTest(BusTestBase):
         self.assertTrue(got["detail"].startswith("parts_verified 오류"), got["detail"])
 
 
+class CompanionTest(BusTestBase):
+    """parts.select의 Codex 동반 하위 요청 (설계 14). 원본 등록부 그대로."""
+    OK = "02-PCB/05-Datasheet/parts_verified_X.yaml"
+    CAND = "02-PCB/_temp/codex_candidates.yaml"
+    PARTS_DONE = {"status": "done", "artifacts": [{"type": "parts_verified_yaml", "path": OK}]}
+    CODEX_DONE = {"status": "done", "artifacts": [{"type": "codex_candidates_yaml", "path": CAND}]}
+
+    def setUp(self):
+        super().setUp()
+        self._exe = self.flow.codex_exe
+        self.flow.codex_exe = lambda: "codex"
+        for rel, data in ((self.OK, yaml.safe_dump(approved(), allow_unicode=True)), (self.CAND, "candidates: []\n")):
+            (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.p / rel).write_text(data, encoding="utf-8")
+
+    def tearDown(self):
+        self.flow.codex_exe = self._exe
+        super().tearDown()
+
+    def go(self, parts, codex=None, topic="parts.select"):
+        self.script({topic: parts, "codex.parts_select": codex or [self.CODEX_DONE]})
+        req = self.post(topic, [self.SPEC])
+        self.run_idle()
+        return req
+
+    def test_companion_created_with_parent(self):
+        self.script({"parts.select": [{"$sleep": 1, **self.PARTS_DONE}], "codex.parts_select": [self.CODEX_DONE]})
+        req = self.post("parts.select", [self.SPEC])
+        self.tick()
+        self.tick()
+        [kid] = self.children(req)
+        got = self.get(req)
+        self.assertEqual((kid["topic"], got["companion"], kid["parent"]), ("codex.parts_select", kid["req_id"], req["req_id"]))
+        self.assertEqual((got["status"], kid["status"]), ("running", "running"))  # 같은 시점에 둘 다 실행 중
+        self.tick_until(lambda: self.get(req)["status"] == "done")
+        self.assertEqual(self.get(req)["status"], "done")
+
+    def test_waiting_without_requests_resumes(self):
+        req = self.go([{"status": "waiting"}, self.PARTS_DONE])
+        got = self.get(req)
+        self.assertEqual((got["status"], got["resumes"]), ("done", 1))
+        self.assertIn("codex.parts_select done", self.messages()[-1])
+
+    def test_companion_done_first(self):
+        req = self.go([{"$sleep": 2, **self.PARTS_DONE}])
+        self.assertEqual(self.get(req)["status"], "done")
+
+    def test_companion_once_on_retry(self):
+        req = self.go([{"$exit": 1}, {"status": "waiting"}, self.PARTS_DONE])
+        self.assertEqual((self.get(req)["status"], len(self.children(req))), ("done", 1))
+
+    def test_companion_failed_resumes(self):
+        req = self.go([{"status": "waiting"}, self.PARTS_DONE], codex=[{"$exit": 1}] * 3)
+        [kid] = self.children(req)
+        self.assertEqual((kid["status"], self.get(req)["status"]), ("failed", "done"))
+        self.assertIn("codex.parts_select failed", self.messages()[-1])
+
+    def test_companion_parent_blocked(self):
+        blocked = {"status": "blocked", "missing": [{"kind": "goal", "why": "전압 조건 없음"}]}
+        self.assertEqual(self.get(self.go([blocked]))["status"], "blocked")
+
+    def test_no_codex_skip(self):
+        self.flow.codex_exe = lambda: None
+        req = self.go([self.PARTS_DONE])
+        got = self.get(req)
+        self.assertEqual((got["status"], got["companion"], got["companion_skip"]), ("done", None, "codex 실행 파일 없음"))
+        self.assertEqual(self.children(req), [])
+        self.assertIn("Codex 동시 탐색 없음", self.messages()[0])
+
+    def test_first_message_companion_line(self):
+        req = self.go([self.PARTS_DONE])
+        rid = req["req_id"]
+        first = self.messages()[0]
+        self.assertIn(f"Codex 동시 탐색: {self.get(rid)['companion']}", first)
+        self.assertIn(f"02-PCB/_temp/{rid}/claude_candidates.yaml", first)
+
+    def test_waiting_without_requests_rejected_elsewhere(self):
+        req = self.go([{"status": "waiting"}] * 3, topic="parts.verify")
+        got = self.get(req)
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("waiting인데 requests 없음", got["detail"])
+
+
 if __name__ == "__main__":
     unittest.main()

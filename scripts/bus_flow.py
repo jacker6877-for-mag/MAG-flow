@@ -1,6 +1,7 @@
 """Agent Bus 흐름: 요청 올리기와 상한 판정, 배정 루프 (설계 6.2, 6.3, 7.1~7.6)."""
 import datetime
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -24,9 +25,21 @@ RESULT_STATUS = set(_SCHEMA["properties"]["status"]["enum"])
 LIMIT_QUESTION = {"왕복 3회 초과": "왕복 3회 초과, 충돌 우선순위로 판단 필요", "깊이 초과": "깊이 초과, 사용자 판단"}
 
 
+def codex_exe():
+    """codex 실행 파일 경로. PATH에 없으면 앱 설치 폴더에서 수정 시각이 가장 새 것. 없으면 None."""
+    exe = shutil.which("codex")
+    if exe:
+        return exe
+    found = sorted(Path(os.environ.get("LOCALAPPDATA", "")).glob("OpenAI/Codex/bin/*/codex.exe"),
+                   key=lambda f: f.stat().st_mtime)
+    return str(found[-1]) if found else None
+
+
 def owner_available(reg, owner, agents=None, agents_dir: Path = AGENTS_DIR) -> bool:
     if owner == "user":
         return True
+    if owner == "codex":  # 에이전트 정의 없이 codex_agent.py가 codex exec를 돌린다
+        return codex_exe() is not None
     return (Path(agents_dir) / f"{owner}.md").exists() and (agents is None or owner in agents)
 
 
@@ -159,6 +172,10 @@ def launch_flags(reg, agent: str) -> list[str]:
 
 
 def claude_launcher(project, req, message) -> subprocess.Popen:
+    if _owner(bus_core.load_registry(), req["topic"]) == "codex":
+        cmd = [sys.executable, str(Path(__file__).resolve().parent / "codex_agent.py"),
+               str(project), req["req_id"], req["task_id"]]
+        return subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE)
     exe = shutil.which("claude")
     if not exe:
         raise FileNotFoundError("claude 실행 파일을 찾을 수 없음 (PATH)")
@@ -260,7 +277,7 @@ def _check_result(project, reg, req, owner):
     rq = res.get("requests", [])
     if not isinstance(rq, list) or not all(_request_ok(x) for x in rq):
         return None, "결과 JSON 오류: requests 형식"
-    if st == "waiting" and not rq:
+    if st == "waiting" and not rq and not req.get("companion"):  # Codex 동반 요청을 기다리는 waiting은 requests가 없다
         return None, "결과 JSON 오류: waiting인데 requests 없음"
     if st == "needs_approval":
         ap = res.get("approvals")
@@ -336,11 +353,11 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
         a = res["approvals"][0]
         req["card"] = {"question": a["question"], "options": a["options"]}
     elif st == "waiting":
-        req["waiting_on"], ancestors, r = [], set(), req
+        req["waiting_on"], ancestors, r = ([req["companion"]] if req.get("companion") else []), set(), req
         while r:
             ancestors.add(r["req_id"])
             r = bus_core.load(project, r["parent"]) if r.get("parent") else None
-        for item in res["requests"]:
+        for item in res.get("requests", []):
             child, why = _post(project, reg, item["topic"], owner, item["inputs"], item["goal"],
                                parent=req, agents=agents, agents_dir=agents_dir)
             if child is not None and child["req_id"] in ancestors:  # 자신·상위 요청을 기다리면 영영 안 끝난다
@@ -476,6 +493,15 @@ def _child_summaries(project, ch, pre):
     return [f"  - {pre}/{a['path']}: {' '.join(a['summary'].split())}" for a in arts]
 
 
+def _companion_line(req, pre) -> str:
+    if req.get("companion"):
+        return (f"Codex 동시 탐색: {req['companion']} 진행 중. 자기 후보를 {pre}/02-PCB/_temp/{req['req_id']}/"
+                "claude_candidates.yaml 에 쓰고 requests 없이 status: waiting 으로 끝낸다.\n")
+    if req.get("companion_skip"):
+        return f"Codex 동시 탐색 없음: {req['companion_skip']}. Claude 후보만으로 진행하고 checks에 codex-cross-check skip을 남긴다.\n"
+    return ""
+
+
 def _message(project, req):
     rid, tid, pre = req["req_id"], req["task_id"], _prefix(project)
     kind = req.get("resume_kind")
@@ -484,6 +510,7 @@ def _message(project, req):
                 f"결과를 {pre}/99-Agent/{tid}.json 에 schemas/agent-result.schema.json 형식으로 쓴다. "
                 "다른 담당의 값이 필요하면 requests[]에 적고 status: waiting 으로 끝낸다.\n"
                 f"artifacts[]·requests[].inputs 경로는 프로젝트 폴더({pre}) 기준 상대 경로로 쓴다.\n"
+                + _companion_line(req, pre)
                 + _input_lines(project, rid, [i["path"] for i in req.get("inputs", [])]))
     parts = []
     if kind in ("answer", "limit"):
@@ -522,7 +549,7 @@ def _input_check(project, req):
     return missing, changed
 
 
-def _launch_one(project, reg, launcher, req, procs):
+def _launch_one(project, reg, launcher, req, procs, agents=None, agents_dir: Path = AGENTS_DIR):
     """호출자가 state_lock을 잡고 있어야 한다. 실행했으면 True."""
     rid = req["req_id"]
     missing, changed = _input_check(project, req)
@@ -546,6 +573,18 @@ def _launch_one(project, reg, launcher, req, procs):
         except Exception as e:  # 어떤 경로도 요청을 claimed로 남기지 않는다
             _fail(project, reg, req, f"agents.yaml 오류: {e}")
             return False
+    if "companion" not in req:  # 첫 실행에서만: 재시도·재개가 하위 요청을 또 만들지 않는다
+        req["companion"] = None
+        if reg["topics"].get(req["topic"], {}).get("cross_check") == "codex":
+            if codex_exe() is None:
+                req["companion_skip"] = "codex 실행 파일 없음"
+            else:
+                kid, why = _post(project, reg, "codex.parts_select", _owner(reg, req["topic"]), req["inputs"],
+                                 req["goal"], parent=req, agents=agents, agents_dir=agents_dir)
+                if kid is None:
+                    req["companion_skip"] = why
+                else:
+                    req["companion"] = kid["req_id"]
     req["session_id"] = req.get("session_id") or str(uuid.uuid4())
     req["runs"] = req.get("runs", 0) + 1
     req["task_id"] = f"{rid}.{req['runs']}"
@@ -579,7 +618,7 @@ def _launch_ready(project, reg, launcher, procs, agents=None, agents_dir: Path =
                 continue
             if owner in blocked:
                 continue
-            if _launch_one(project, reg, launcher, req, procs):
+            if _launch_one(project, reg, launcher, req, procs, agents, agents_dir):
                 busy.add(owner)
         except Exception as e:
             _log(project, f"{req['req_id']} 실행 준비 오류: {e!r}")

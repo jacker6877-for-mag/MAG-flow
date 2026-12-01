@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, __import__("os").path.dirname(__file__))
 import bus_core  # noqa: E402
 
-AGENTS = {"requirements", "main", "mech", "sch-pcb", "parts", "bom", "fw", "user"}
+AGENTS = {"requirements", "main", "mech", "sch-pcb", "parts", "bom", "fw", "codex", "user"}
 
 
 class RegistryTest(unittest.TestCase):
@@ -60,6 +60,13 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(t["stage.schematic"]["owner"], "sch-pcb")
         self.assertEqual(t["gate.gate_1"]["owner"], "user")
         self.assertNotIn("gate_1", t["stage.interface"]["needs"])  # 게이트 이름은 needs에서 뺀다
+
+    def test_parts_topics(self):
+        t = self.reg["topics"]
+        self.assertEqual(t["parts.select"], {"owner": "parts", "needs": ["spec"],
+                                             "returns": "parts_verified_yaml", "cross_check": "codex"})
+        self.assertEqual(t["codex.parts_select"], {"owner": "codex", "needs": ["spec"],
+                                                   "returns": "codex_candidates_yaml"})
 
     def test_artifact_writers(self):
         a = self.reg["artifacts"]

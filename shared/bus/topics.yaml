@@ -4,9 +4,15 @@ topics:
     owner: parts
     needs: [spec]
     returns: parts_verified_yaml
-  parts.select:
+  parts.select:            # 부품 선정 (codex 교차 검증)
     owner: parts
     needs: [spec]
+    returns: parts_verified_yaml
+    cross_check: codex
+  codex.parts_select:      # codex 부품 후보 제안
+    owner: codex
+    needs: [spec]
+    returns: codex_candidates_yaml
   mech.outline:            # PCB 외곽·고정 구멍·외부 노출 부품 위치
     owner: mech
     needs: [spec]

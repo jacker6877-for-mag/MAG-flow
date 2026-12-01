@@ -1,6 +1,6 @@
 # HANDOFF — claude.ai 대화에서 Claude Code로 이관
 
-> 작성: 2026-11-18, 갱신: 2026-11-30 (토큰 절감 코드 완료). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
+> 작성: 2026-11-18, 갱신: 2026-12-01 (부품 검증 에이전트 구현). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
 > Claude Code 세션은 이 문서와 `docs/architecture.md`를 기준으로 이어서 작업한다.
 
 ## 1. 지금까지의 흐름
@@ -25,7 +25,7 @@
 - 충돌 우선순위 (제안: 안전 > DFM > 기구 기능 > 디자인 > 단가)
 - PART-S01에 "재고 충분 + JLCPCB Basic 우선" 추가 여부
 
-## 4. 현재 단계: 1단계 요구사항 에이전트 완료 (2026-11-28) · 에이전트 버스 완료 (2026-11-30)
+## 4. 현재 단계: 1단계 요구사항 에이전트 완료 (2026-11-28) · 에이전트 버스 완료 (2026-11-30) · 부품 검증 에이전트 구현 (2026-12-01)
 - 구현: `.claude/skills/requirements-interview/` (`/requirements-interview`). 스킬로 만든 이유: 서브에이전트는 실행 중 사용자에게 질문할 수 없음
 - 체크리스트 87항목 (`checklist.yaml`): 일반 하드웨어 설계 착수 정보 조사(`docs/research/2026-11-27_hw-design-inputs.md`) + 1·2·3순위 보완 반영
 - 전달 계약 v5 (`shared/contracts/spec.contract.yaml`, 설명 `spec.md`, 검사 `scripts/check_spec_contract.py`, 자체 시험 15건)
@@ -41,10 +41,14 @@
   - 설명 `shared/bus/bus.md`, 설계 `docs/superpowers/specs/2026-11-29-agent-bus-design.md`
   - 2026-11-30: 실제 `claude -p` 2회 실측(설계 7.1·7.2에 기록), 최종 검토 지적 수정(`run --agents` 실행 시점 적용, 사용자 요청 blocked/failed 확인 카드, 재개 시 입력 변경 허용, 고아 claim 잠금 정리)
   - 2026-11-30: 토큰 절감 코드·문서 완료 (설계 13장, 계획 `docs/superpowers/plans/2026-11-30-bus-token.md`): 입력 색인(`98-Bus/index/`), 결과 `summary/index`, `agents.yaml` + 요청 `launch` 고정. 설명 `shared/bus/bus.md` "토큰 절감"
+- 부품 검증 에이전트(parts) 구현 (2026-12-01, 브랜치, 설계 `docs/superpowers/specs/2026-12-01-parts-verifier-design.md`) — 실제 `claude -p` 실행은 아직 (5장 1번)
+  - 정의 `.claude/agents/parts.md` (주제 `parts.verify`·`parts.select`), 결과 계약 `shared/contracts/parts.md`, 검사 `scripts/check_parts_verified.py`, 판정 기준 `rules/parts-criteria.md`(PART-C), `rules/soft-rules.md` PART-S04~S08
+  - 게시판: `returns` 산출물 강제, `parts_verified_yaml` 검사, `parts.select` Codex 동반 하위 요청(`scripts/codex_agent.py`), 승인 부품 데이터시트 내려받기(`02-PCB/05-Datasheet/`), KiCad 풋프린트 이름 목록 `shared/kicad/footprints.txt`. 설명 `shared/bus/bus.md` "부품 검증 연동"
+  - codex 실행 파일: PATH에 없으면 `%LOCALAPPDATA%/OpenAI/Codex/bin/<hash>/codex.exe`(가장 새 것)
 
 ## 5. 다음 할 일
 0. **토큰 절감 측정 — 완료 (2026-11-30)** — `scripts/measure_baseline.py`로 실제 `claude -p` 30회(7.73 USD), 결과 `docs/evaluations/2026-11-30_baseline-tokens.md`. 정확도 탈락 없음, 기본 맥락 최대 −91%. `shared/bus/agents.yaml` 값 사용자 승인·반영(공통 `setting_sources: project,local`, `mcp_config: ""`, 역할별 도구, 모델 미지정). 다음: 각 에이전트를 만들 때 이 값으로 시험 1회(도구 부족 확인), sch-pcb는 KiCad MCP 1개짜리 `shared/bus/mcp/sch-pcb.json` 작성
-1. **부품 검증 에이전트(parts) — 게시판 계약(설계 9장)대로** (`.claude/agents/parts-verifier.md`) — interview-test 시험에서 서브에이전트 프롬프트로 쓴 내용이 출발점
+1. **부품 검증 에이전트(parts) — 구현 완료(브랜치), 실제 실행 시험 남음** (`.claude/agents/parts.md`, 이름은 등록부 owner `parts`와 같아야 해서 `parts-verifier.md` 대신) — 남은 일(계획 Task 9): interview-test의 I2S 앰프 비교(MAX98357A vs NS4168)를 `parts.verify`로 올려 실제 `claude -p` 1회 끝까지 실행(도구 부족 확인), 비용은 실행 전 사용자 승인
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

@@ -65,6 +65,11 @@ python scripts/bus.py run  --project <p> --agents sch-pcb,parts
 - **세션 고정(`launch`):** 첫 실행 때 정한 플래그 목록을 요청 파일 `launch`에 기록하고 재시도·재개에 같은 값을 쓴다. 등록부가 바뀌어도 기존 세션은 그대로다. 이 기능 이전에 이미 세션이 시작된 요청은 `[]`(플래그 없음)로 둔다.
 - **`--bare` 금지:** CLAUDE.md 자동 탐색을 건너뛰어 L1/L2 규칙이 빠지고, 인증을 `ANTHROPIC_API_KEY`로만 받기 때문이다.
 
+## 부품 검증 연동 (설계 `docs/superpowers/specs/2026-12-01-parts-verifier-design.md` 14·16장)
+- **Codex 동반 요청:** 주제에 `cross_check: codex`가 있으면(`parts.select`) 첫 실행 때 하위 요청 `codex.parts_select`(담당 `codex`, 에이전트 정의 없이 `scripts/codex_agent.py`가 `codex exec`를 돌림)를 같이 만들어 부모 `companion`·`waiting_on`에 넣는다. 재시도·재개는 다시 만들지 않는다. 첫 지시문은 parts에게 자기 후보를 `02-PCB/_temp/<req_id>/claude_candidates.yaml`에 쓰고 `requests` 없이 `waiting`으로 끝내라고 한다(이 첫 실행만 "waiting인데 requests 없음" 오류에서 뺀다). Codex 결과는 `02-PCB/_temp/<req_id>/codex_candidates.yaml`이고, 하위 요청이 실패해도 부모는 재개된다. codex 실행 파일은 PATH, 없으면 `%LOCALAPPDATA%/OpenAI/Codex/bin/<hash>/codex.exe` 중 가장 새 것. 못 찾거나 하위 요청을 못 만들면 지시문에 "Codex 동시 탐색 없음: <사유>"가 붙는다.
+- **`returns` 강제:** 주제에 `returns`가 있으면 `done` 결과의 `artifacts[]`에 `type`이 그 값인 항목이 있어야 한다. 없으면 결과 형식 오류와 같이 재시도(`attempt` 한도 뒤 `failed`).
+- **`parts_verified_yaml` 검사·데이터시트:** `type: parts_verified_yaml` 산출물은 경로가 `02-PCB/05-Datasheet/`로 시작해야 하고 `scripts/check_parts_verified.py`(계약 `shared/contracts/parts.md`)를 통과해야 한다. `done`인데 `approval.by: pending` 부품이 있으면 거부(재시도). `done`으로 받은 뒤 게시판이 승인 부품(`by: agent` 또는 `decision: approved`)의 `datasheet.url`을 `02-PCB/05-Datasheet/<제조사>_<MPN>.pdf`로 내려받고 색인 `datasheets.json`(`{mpn: {file, sha256, url, date, error}}`)에 기록한다. 내려받기는 `state.lock` 밖에서 하고, 실패는 `error`·`bus.log`에만 남기며 요청 상태를 바꾸지 않는다.
+
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)
 - `attempt` 3, `depth` 3, 물린 쌍 왕복 3. 넘으면 `failed` 또는 `needs_approval`.
 - 같은 root 아래 같은 topic + 같은 입력 해시 요청은 새로 만들지 않는다(순환 차단).

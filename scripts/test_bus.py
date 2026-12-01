@@ -452,7 +452,8 @@ class PostTest(unittest.TestCase):
         self.assertFalse(oa(self.reg, "parts", {"sch-pcb"}, self.agents_dir))
 
 
-class TickTest(unittest.TestCase):
+class BusTestBase(unittest.TestCase):
+    """시험 없는 공통 바탕: 임시 프로젝트, 가짜 실행기 헬퍼."""
     SPEC = {"kind": "spec", "path": "00-Spec/spec.yaml"}
     IFACE = {"kind": "interface", "path": "01-Case/interface.yaml"}
 
@@ -460,9 +461,6 @@ class TickTest(unittest.TestCase):
         import bus_flow
         self.flow = bus_flow
         self.reg = copy.deepcopy(bus_core.load_registry())
-        for t in self.reg["topics"].values():  # 기존 시험은 산출물 없이 done을 낸다: returns·교차 검증 강제를 끈다
-            t.pop("returns", None)
-            t.pop("cross_check", None)
         self.p = _tmp_project()
         self.agents_dir = self.p.parent / "agents"
         self.agents_dir.mkdir()
@@ -513,6 +511,13 @@ class TickTest(unittest.TestCase):
 
     def waiting_on(self, topic, inputs=None):
         return {"status": "waiting", "requests": [{"topic": topic, "goal": "x", "inputs": inputs or [self.SPEC]}]}
+
+class TickTest(BusTestBase):
+    def setUp(self):
+        super().setUp()
+        for t in self.reg["topics"].values():  # 기존 시험은 산출물 없이 done을 낸다: returns·교차 검증 강제를 끈다
+            t.pop("returns", None)
+            t.pop("cross_check", None)
 
     def test_done(self):
         self.script({"parts.verify": [{"status": "done", "summary": "완료"}]})
@@ -1784,14 +1789,13 @@ class MeasureTest(unittest.TestCase):
             self.assertEqual(sum(l.startswith("| 현행 | 1 |") for l in older.splitlines()), 1)
             self.assertIn("아니오", older.splitlines()[4])  # 옛 실행의 오답이 새 실행에 섞이지 않는다
 
-class PartsResultTest(TickTest):
+class PartsResultTest(BusTestBase):
     """parts.verify 결과 검사: returns 산출물 강제, parts_verified YAML 검사."""
     OK = "02-PCB/05-Datasheet/parts_verified_X.yaml"
 
     def setUp(self):
         super().setUp()
-        self.reg = copy.deepcopy(bus_core.load_registry())  # 이 시험은 returns 강제가 켜진 원본 등록부를 쓴다
-        for t in self.reg["topics"].values():
+        for t in self.reg["topics"].values():  # returns 강제는 켜 둔 원본 등록부, 교차 검증만 끈다
             t.pop("cross_check", None)
 
     def put(self, rel, data):
@@ -1841,11 +1845,6 @@ class PartsResultTest(TickTest):
         got = self.run_one([{"status": "done", "artifacts": [self.art("02-PCB/_temp/x.yaml")]}] * 3)
         self.assertEqual(got["status"], "failed")
         self.assertTrue(got["detail"].startswith("parts_verified 오류"), got["detail"])
-
-
-for _n in dir(TickTest):  # 헬퍼만 물려받는다: TickTest의 시험은 returns 강제가 꺼진 등록부 전제라 여기서 돌리지 않는다
-    if _n.startswith("test_"):
-        setattr(PartsResultTest, _n, None)
 
 
 if __name__ == "__main__":

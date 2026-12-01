@@ -369,16 +369,11 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
             if child["req_id"] not in req["waiting_on"]:
                 req["waiting_on"].append(child["req_id"])
     bus_core.transition(project, req, st, owner, req["detail"], cost)
-    if st == "done":  # 데이터시트 내려받기는 덤: 실패해도 요청 상태는 그대로
-        for a in res.get("artifacts", []):
-            if a.get("type") == "parts_verified_yaml":
-                try:
-                    bus_datasheet.fetch_approved(project, a["path"])
-                except Exception as e:
-                    _log(project, f"{rid} 데이터시트 내려받기 실패: {e}")
     if st == "done" and req["topic"].startswith("stage."):
         import bus_pipeline  # 지연 import: bus_pipeline이 bus_flow를 import한다
         bus_pipeline.on_stage_done(project, reg, req, res)
+    if st == "done":  # 내려받기는 잠금 밖에서 하도록 호출자에게 경로만 돌려준다
+        return [a["path"] for a in res.get("artifacts", []) if a.get("type") == "parts_verified_yaml"]
 
 
 # ---- 배정 루프 ----
@@ -390,8 +385,13 @@ def _handle_finished(project, reg, procs, agents, agents_dir):
         cost = _cost(proc)
         try:
             with bus_core.state_lock(project):
-                _finish(project, reg, rid, cost, agents, agents_dir)
+                fetch = _finish(project, reg, rid, cost, agents, agents_dir)
             del procs[rid]
+            for path in fetch or []:  # 데이터시트는 덤: 실패해도 요청 상태는 그대로
+                try:
+                    bus_datasheet.fetch_approved(project, path)
+                except Exception as e:
+                    _log(project, f"{rid} 데이터시트 내려받기 실패: {e}")
             continue
         except Exception as e:  # 요청 하나의 오류로 루프가 죽으면 안 된다
             _log(project, f"{rid} 결과 처리 오류: {e!r}")

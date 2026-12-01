@@ -2050,6 +2050,15 @@ class DatasheetTest(BusTestBase):
         self.assertTrue((self.p / self.DS / "datasheets.json").is_file())
         self.assertIsNone(got["EXAMPLE-LDO-33"]["error"])
 
+    def test_backslash_name_stays_inside(self):
+        d = approved()
+        d["parts"][0].update(mpn="x\..\..\y", manufacturer="..\..")
+        self.put(self.OK, d)
+        self.ds.fetch_approved(self.p, self.OK, get=self.fake())
+        root = (self.p / self.DS).resolve()
+        for f in self.p.resolve().rglob("*.pdf"):
+            self.assertEqual(f.parent, root, f)
+
     def test_not_pdf(self):
         got = self.ds.fetch_approved(self.p, self.OK, get=self.fake(b"<html>"))
         self.assertEqual(self.pdfs(), [])

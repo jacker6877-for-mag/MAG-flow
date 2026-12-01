@@ -22,7 +22,7 @@ DEFAULT_GET = _urllib_get  # 시험은 이것을 가짜로 바꿔 네트워크�
 
 
 def _safe(s) -> str:
-    return re.sub(r'[\/:*?"<>|\s]', "_", str(s))
+    return re.sub(r'[\/:*?"<>|\s\x00-\x1f]', "_", str(s))
 
 
 def fetch_approved(project, rel, get=None) -> dict:
@@ -41,6 +41,10 @@ def fetch_approved(project, rel, get=None) -> dict:
             continue
         mpn = str(p.get("mpn"))
         name = f"{_safe(p.get('manufacturer'))}_{_safe(mpn)}.pdf"
+        if (d / name).resolve().parent != d.resolve():
+            got[mpn] = {"file": None, "sha256": None, "url": url, "date": datetime.date.today().isoformat(),
+                        "error": "파일 이름이 05-Datasheet 밖을 가리킴"}
+            continue
         old = index.get(mpn) or {}
         if old.get("url") == url and not old.get("error") and (d / name).is_file():
             got[mpn] = old

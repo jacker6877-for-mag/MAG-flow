@@ -10,12 +10,18 @@ from pathlib import Path
 import yaml
 
 DS_DIR = "02-PCB/05-Datasheet"
+MAX_BYTES = 50_000_000
 
 
 def _urllib_get(url: str) -> bytes:
+    if not str(url).lower().startswith(("http://", "https://")):  # file:// 등으로 로컬 파일을 읽지 않는다
+        raise ValueError(f"허용 안 된 URL: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": "hw-agent-datasheet/1.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read()
+        body = r.read(MAX_BYTES + 1)
+    if len(body) > MAX_BYTES:
+        raise ValueError(f"파일이 너무 큼 ({MAX_BYTES} B 초과)")
+    return body
 
 
 DEFAULT_GET = _urllib_get  # 시험은 이것을 가짜로 바꿔 네트워크를 막는다

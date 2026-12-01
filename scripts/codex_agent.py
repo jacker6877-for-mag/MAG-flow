@@ -79,7 +79,7 @@ def _run(project: Path, req: dict, work: Path):
     if proc.returncode != 0:
         return None, f"codex 종료 코드 {proc.returncode} (로그: {work / 'codex.log'})"
     try:
-        text = last_msg.read_text(encoding="utf-8")
+        text = last_msg.read_text(encoding="utf-8", errors="replace")  # 깨진 바이트 하나로 결과 전체를 잃지 않는다
     except OSError:
         return None, "codex 마지막 메시지 파일 없음"
     data = parse_output(text)
@@ -87,10 +87,13 @@ def _run(project: Path, req: dict, work: Path):
 
 
 def main(project: Path, req_id: str, task_id: str) -> int:
-    req = bus_core.load(project, req_id)
-    work = project / "02-PCB" / "_temp" / (req.get("parent") or req_id)
-    work.mkdir(parents=True, exist_ok=True)
-    data, why = _run(project, req, work)
+    try:  # 요청 파일이 깨져도 결과 JSON은 남긴다
+        req = bus_core.load(project, req_id)
+        work = project / "02-PCB" / "_temp" / (req.get("parent") or req_id)
+        work.mkdir(parents=True, exist_ok=True)
+        data, why = _run(project, req, work)
+    except Exception as e:
+        data, why = None, f"요청 처리 오류: {e!r}"
     if why:
         _write(project, task_id, "failed", why)
     else:

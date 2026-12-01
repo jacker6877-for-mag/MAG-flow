@@ -53,15 +53,15 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch
   - 부품마다 `found_by: [claude, codex]`. 둘 다 찾은 부품을 먼저 검토.
   - 같은 항목 값이 다르면 원본을 다시 읽어 정하고, 못 정하면 `value: null, unresolved: true` + 메모.
   - YAML `cross_check: {codex: done, note}`, 결과 JSON `checks[]`에 `{name: codex-cross-check, level: soft, result: pass|warn, detail: "의견이 갈린 항목 N건"}`.
-- 하위 요청이 `failed`·`unhandled`이거나 결과 파일이 없으면, 또는 지시문에 "Codex 동시 탐색 없음: <사유>"가 있으면: Claude 후보만으로 진행, `cross_check: {codex: skip|failed, note: <사유>}`, `checks[]`에 `codex-cross-check` `result: skip` + 사유, 승인 질문에 "Codex 비교 없음" 표시.
+- 하위 요청이 `failed`·`unhandled`·`cancelled`이거나 결과 파일이 없으면, 또는 지시문에 "Codex 동시 탐색 없음: <사유>"가 있으면: Claude 후보만으로 진행, `cross_check: {codex: skip|failed, note: <사유>}`, `checks[]`에 `{name: codex-cross-check, level: soft, result: skip, detail: <사유>}`, 승인 질문에 "Codex 비교 없음" 표시.
 
 ## 승인 질문 (핵심 부품 중 pass/conditional이 있을 때)
 - 확정본 YAML을 `approval.by: pending`으로 먼저 쓰고 `artifacts[]`에 올린 뒤 `status: needs_approval`.
 - `approvals`에 질문 **하나만**:
   - `id: parts-approval`, `multi: true`
   - `question`: "승인할 핵심 부품을 모두 고르세요" (Codex 비교가 없으면 끝에 " (Codex 비교 없음)")
-  - `options`: 대상 부품을 `ranking` 순서로, 각 `"<MPN> — <판정> <한 줄 요약>"`. 이전 승인 부품은 끝에 `"(이전 승인: <프로젝트> <날짜>)"`. 마지막에 `"모두 거절"`.
-- **재개**("사용자 답: …"): 고른 부품은 `approval: {by: user, decision: approved, date: 오늘}`, 안 고른 핵심 부품은 `{by: user, decision: rejected, date: 오늘}`. "모두 거절"이 있으면 전부 rejected. 같은 확정본을 고쳐 쓰고 `status: done`.
+  - `options`: 대상 부품을 `ranking` 순서로, 각 `"<MPN> — <판정> <한 줄 요약>"`. 이전 승인 부품은 끝에 `"(이전 승인: <프로젝트> <날짜>)"`. 마지막에 `"모두 거절"`. 한 줄 요약에는 쉼표(`,`)를 쓰지 않는다(사용자 답이 쉼표로 이어져 온다).
+- **재개**("사용자 답: …"): 답은 쉼표로 나눠 짐작하지 말고, `options`의 선택지 전체 문구(`"<MPN> — "`로 시작)와 그대로 맞춰 고른 부품을 정한다. "사용자 답: 계속"은 상한·하위 취소 카드(`계속`/`취소`)의 답이지 승인 질문의 답이 아니다: 승인 결과로 처리하지 말고 하위 요청 결과를 보고 절차를 이어 간다(필요하면 승인 질문을 다시 낸다). 고른 부품은 `approval: {by: user, decision: approved, date: 오늘}`, 안 고른 핵심 부품은 `{by: user, decision: rejected, date: 오늘}`. "모두 거절"이 있으면 전부 rejected. 같은 확정본을 고쳐 쓰고 `status: done`.
 - 거절된 부품을 대체 부품으로 자동 재판정하지 않는다. 다른 후보가 필요하면 summary에 적는다(요청자가 새 `parts.select`를 올린다).
 - 핵심 부품이 없거나 모두 fail이면 질문 없이 `done`.
 

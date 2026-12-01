@@ -53,7 +53,8 @@ def cmd_run(a, project, reg):
         if n:
             print(f"복구한 요청 {n}개")
         if a.once:
-            bus_flow.run_until_idle(project, reg, launcher, agents, a.agents_dir)
+            # 실제 claude 실행은 수십 분 걸릴 수 있다. 가짜 실행기는 기본 60초
+            bus_flow.run_until_idle(project, reg, launcher, agents, a.agents_dir, **({} if a.fake else {"timeout": 3600}))
         else:
             print(f"실행 중 ({TICK_SECS}초마다 확인, 종료는 Ctrl+C)")
             try:

@@ -614,6 +614,20 @@ class TickTest(BusTestBase):
         self.assertEqual(got["status"], "failed")
         self.assertIn("쓰기 담당 아님", got["detail"])
 
+    def test_timeout_kills_running(self):
+        self.script({"parts.verify": [{"$sleep": 30, "status": "done"}]})
+        self.post("parts.verify", [self.SPEC])
+        launched = []
+
+        def launcher(*a):
+            launched.append(self.flow.fake_launcher(*a))
+            return launched[-1]
+        with self.assertRaises(TimeoutError):
+            self.flow.run_until_idle(self.p, self.reg, launcher, agents_dir=self.agents_dir, timeout=0.5)
+        [proc] = launched
+        proc.wait(5)  # 이미 죽었으면 바로 끝난다. 살아 있으면 TimeoutExpired
+        self.assertIsNotNone(proc.returncode)
+
     def test_one_per_agent(self):
         self.script({"parts.verify": [{"$sleep": 2, "status": "done"}]})
         a = self.post("parts.verify", [self.SPEC])
@@ -1845,6 +1859,13 @@ class PartsResultTest(BusTestBase):
         self.assertEqual(got["status"], "failed")
         self.assertIn("승인 대기 부품이 있는데 done", got["detail"])
 
+    def test_dotdot_out_of_datasheet_dir(self):
+        rel = "02-PCB/05-Datasheet/../_temp/x.yaml"
+        self.put("02-PCB/_temp/x.yaml", approved())
+        got = self.run_one([{"status": "done", "artifacts": [self.art(rel)]}] * 3)
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("02-PCB/05-Datasheet/로 시작해야 함", got["detail"])
+
     def test_wrong_dir(self):
         self.put("02-PCB/_temp/x.yaml", approved())
         got = self.run_one([{"status": "done", "artifacts": [self.art("02-PCB/_temp/x.yaml")]}] * 3)
@@ -1912,6 +1933,15 @@ class CompanionTest(BusTestBase):
     def test_companion_parent_blocked(self):
         blocked = {"status": "blocked", "missing": [{"kind": "goal", "why": "전압 조건 없음"}]}
         self.assertEqual(self.get(self.go([blocked]))["status"], "blocked")
+
+    def test_companion_cancelled_when_parent_ends(self):
+        blocked = {"status": "blocked", "missing": [{"kind": "goal", "why": "전압 조건 없음"}]}
+        for parent_run in (blocked, self.PARTS_DONE):
+            t0 = time.time()
+            req = self.go([parent_run], codex=[{"$sleep": 30, **self.CODEX_DONE}])
+            [kid] = self.children(req)
+            self.assertEqual((kid["status"], kid["detail"]), ("cancelled", "상위 요청 종료"))
+            self.assertLess(time.time() - t0, 20)  # Codex 실행을 기다리지 않고 끝냈다
 
     def test_no_codex_skip(self):
         self.flow.codex_exe = lambda: None
@@ -2006,6 +2036,17 @@ class CodexAgentTest(BusTestBase):
         self.fake("Path(sys.argv[1]).write_text('후보 없음', encoding='utf-8')")
         self.assertEqual(self.run_main()[2]["status"], "failed")
 
+    def test_main_last_message_bad_bytes(self):
+        body = self.YAML.encode("utf-8").replace("설명".encode("utf-8"), b"\xff\xfe")
+        self.fake("Path(sys.argv[1]).write_bytes(%r)" % body)
+        rc, out, res = self.run_main()
+        self.assertEqual((rc, res["status"]), (0, "done"))
+
+    def test_main_bad_request(self):
+        bus_core.save(self.p, {**self.req, "goal": None, "inputs": None})
+        rc, out, res = self.run_main()
+        self.assertEqual((rc, res["status"]), (0, "failed"))
+
     def test_main_no_exe(self):
         self.ca.CODEX_CMD = self.orig
         import bus_flow
@@ -2068,6 +2109,16 @@ class DatasheetTest(BusTestBase):
         got = self.ds.fetch_approved(self.p, self.OK, get=self.fake(OSError("끊김")))
         self.assertEqual(self.pdfs(), [])
         self.assertIn("끊김", got["EXAMPLE-LDO-33"]["error"])
+
+    def test_default_get_rejects_non_http(self):
+        d = approved()
+        pdf = self.p / "local.pdf"
+        pdf.write_bytes(b"%PDF-local")
+        d["parts"][0]["datasheet"]["url"] = pdf.resolve().as_uri()
+        self.put(self.OK, d)
+        got = self.ds.fetch_approved(self.p, self.OK, get=self.ds._urllib_get)
+        self.assertIn("허용 안 된 URL", got["EXAMPLE-LDO-33"]["error"])
+        self.assertEqual(self.pdfs(), [])
 
     def test_skip_existing(self):
         self.ds.fetch_approved(self.p, self.OK, get=self.fake())

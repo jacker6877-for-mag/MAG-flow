@@ -299,11 +299,11 @@ def _check_result(project, reg, req, owner):
 
 def _check_parts_artifact(project, rel, st):
     """parts_verified YAML 산출물 검사. 오류 문구 또는 None."""
-    if not rel.replace("\\", "/").startswith(check_parts_verified.PATH_PREFIX):
-        return f"경로가 {check_parts_verified.PATH_PREFIX}로 시작해야 함: {rel}"
     f = _inside(project, rel)
     if f is None:
         return f"프로젝트 밖 경로: {rel}"
+    if not f.is_relative_to((Path(project) / check_parts_verified.PATH_PREFIX).resolve()):  # ..로 빠져나가는 경로도 막는다
+        return f"경로가 {check_parts_verified.PATH_PREFIX}로 시작해야 함: {rel}"
     try:
         data = yaml.safe_load(bus_core._retry(lambda: f.read_text(encoding="utf-8")))
     except (OSError, ValueError, yaml.YAMLError) as e:  # 없음, UTF-8 아님, YAML 깨짐
@@ -406,14 +406,19 @@ def _handle_finished(project, reg, procs, agents, agents_dir):
             _log(project, f"{rid} 실패 기록도 못 함, 다음 tick에 다시: {e!r}")
 
 
+def _kill(proc) -> None:
+    """자식 프로세스 트리까지 끝낸다 (claude가 띄운 하위 프로세스 포함)."""
+    if proc.poll() is None:  # 그 사이 끝나 "찾을 수 없음"이 나와도 무시한다 (check 안 함)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+
+
 def _handle_cancelled(project, procs):
     """잠금 없이 한다: taskkill을 기다리는 동안 state_lock을 잡지 않는다."""
     for rid, proc in list(procs.items()):
         try:
             if bus_core.load(project, rid)["status"] != "cancelled":
                 continue
-            if proc.poll() is None:  # 그 사이 끝나 "찾을 수 없음"이 나와도 무시한다 (check 안 함)
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            _kill(proc)
             del procs[rid]
         except Exception as e:
             _log(project, f"{rid} 취소 처리 오류: {e!r}")
@@ -422,6 +427,14 @@ def _handle_cancelled(project, procs):
 def _resume_parents(project):
     """호출자가 state_lock을 잡고 있어야 한다. 하위가 취소됐으면 조용히 재개하지 않고 사용자에게 묻는다 (설계 7.1)."""
     by_id = {r["req_id"]: r for r in bus_core.list_requests(project)}
+    for req in by_id.values():  # 부모가 끝났으면 Codex 동반 요청은 쓸모없다: 취소해 다음 tick에 프로세스를 끝낸다
+        kid = by_id.get(req.get("companion"))
+        if kid and bus_core.is_closed(req) and not bus_core.is_closed(kid):
+            try:
+                kid["detail"] = "상위 요청 종료"
+                bus_core.transition(project, kid, "cancelled", "bus", kid["detail"])
+            except Exception as e:
+                _log(project, f"{kid['req_id']} 동반 요청 취소 오류: {e!r}")
     for req in by_id.values():
         if req["status"] != "waiting":  # cancelled 부모는 여기서 걸러진다
             continue
@@ -655,7 +668,9 @@ def run_until_idle(project, reg, launcher, agents=None, agents_dir: Path = AGENT
         if not procs and not any(r["status"] == "open" and owner_available(reg, _owner(reg, r["topic"]), agents, agents_dir)
                                  for r in bus_core.list_requests(project)):  # 꺼진 담당의 open(재개 대기)은 세지 않는다
             return
-        if time.monotonic() > deadline:
+        if time.monotonic() > deadline:  # 지켜보는 이 없이 계속 돌지 않게 끝낸다. 요청은 다음 실행의 recover가 다시 연다
+            for proc in procs.values():
+                _kill(proc)
             raise TimeoutError(f"{timeout}초 안에 끝나지 않음: 실행 중 {sorted(procs)}")
         time.sleep(0.05)
 

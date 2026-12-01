@@ -148,6 +148,21 @@ def _check_part(p, ids, assumed, e):
             e("핵심 부품인데 alternatives도 alternatives_reason도 없음")
     if verdict in ("pass", "conditional") and p.get("core") is False and by != "agent":
         e("핵심 아닌 pass/conditional 부품은 approval.by: agent여야 함 (불필요한 질문 방지)")
+    # 데이터시트 URL (내려받기 대상)
+    if verdict in ("pass", "conditional"):
+        ds = p.get("datasheet")
+        url = ds.get("url") if _d(ds) else None
+        if not _d(ds):
+            e("datasheet {url} 필요 (없으면 {url: null, unresolved: true, note})")
+        elif isinstance(url, str) and url.startswith(("http://", "https://")):
+            pass
+        elif url is None and ds.get("unresolved") is True:
+            if _blank(ds.get("note")):
+                e("datasheet.unresolved: true인데 note(사유) 없음")
+            if verdict == "pass":
+                e("datasheet.unresolved: true인데 verdict: pass (최대 conditional)")
+        else:
+            e("datasheet.url은 http:// 또는 https:// 로 시작하는 문자열이어야 함 (못 찾았으면 url: null, unresolved: true, note)")
     # 9
     lc = p.get("lifecycle")
     if verdict == "pass" and _d(lc) and lc.get("value") in ("nrnd", "discontinued"):

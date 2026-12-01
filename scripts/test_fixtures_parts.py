@@ -38,6 +38,7 @@ BASE = {
         {
             "mpn": "EXAMPLE-RES-10K", "manufacturer": "Example Inc.", "function": "10k 풀업",
             "category": "passive", "core": False, "verdict": "pass", "tier": 1,
+            "datasheet": {"url": "https://example.com/res.pdf"},
             "ratings": [], "specs": [], "approval": {"by": "agent"},
         },
         {

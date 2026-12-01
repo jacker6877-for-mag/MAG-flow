@@ -2090,6 +2090,9 @@ class DatasheetTest(BusTestBase):
         return sorted((self.p / self.DS).glob("*.pdf"))
 
     def test_saves_approved_only(self):
+        d = approved()
+        d["parts"][1]["datasheet"] = {"url": None}  # 내려받기 대상 아님 (검사기 밖 시험)
+        self.put(self.OK, d)
         got = self.ds.fetch_approved(self.p, self.OK, get=self.fake())
         self.assertEqual([f.name for f in self.pdfs()], ["Example_Inc._EXAMPLE-LDO-33.pdf"])
         self.assertEqual(sorted(got), ["EXAMPLE-LDO-33"])  # RES는 url 없음, BAD는 fail

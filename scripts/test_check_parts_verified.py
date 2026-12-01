@@ -68,8 +68,18 @@ bad(lambda d: d["parts"][0].pop("footprint"))
 bad(lambda d: d["parts"][0].update(hand_solder="so-so"))
 bad(lambda d: d["parts"][0]["price"]["prod"].pop("source"))
 bad(lambda d: d["parts"][0]["distributors"].pop("eleparts"))
+# datasheet.url 필수 (실행 2 문제 1)
+bad(lambda d: d["parts"][1].pop("datasheet", None))                                 # pass 부품에 datasheet 없음
+bad(lambda d: d["parts"][0].update(datasheet={"url": "ftp://x"}))
+bad(lambda d: d["parts"][0].update(datasheet={"url": ""}))
+bad(lambda d: d["parts"][0].update(datasheet="x"))
+bad(lambda d: d["parts"][0].update(datasheet={"url": None, "unresolved": True}))    # note 없음
+bad(lambda d: d["parts"][0].update(datasheet={"url": None, "unresolved": True, "note": "못 찾음"}))  # pass + unresolved
 
 # 통과 사례
+good(lambda d: d["parts"][2].pop("datasheet", None))                                # fail 부품은 면제
+good(lambda d: d["parts"][0].update(verdict="conditional", conditions_note="예시",
+                                    datasheet={"url": None, "unresolved": True, "note": "제조사 페이지 없음 (예시)"}))
 good(lambda d: d["parts"][0].update(alternatives=[], alternatives_reason="대체 없음 (예시)"))
 good(lambda d: d["parts"][0].update(tier=None, tier_reason="미확인 (예시)"))
 good(lambda d: d["parts"][0].update(approval={"by": "user", "decision": "rejected", "date": "2026-12-01"}))

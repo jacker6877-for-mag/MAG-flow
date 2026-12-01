@@ -44,3 +44,4 @@
 12. `read_from_graph: true` 값이 있는 부품은 pass 불가.
 13. 핵심 부품은 `package`·`footprint`·`hand_solder`·`price`·`distributors.eleparts` 필수.
 14. 선택 필드(`found_by`, `previously_approved`, `ranking`, `cross_check`)는 있으면 형식 검사.
+15. pass·conditional 부품은 `datasheet.url`이 http(s) URL이어야 한다(게시판이 이 URL로 PDF를 내려받음). 못 찾았으면 `datasheet: {url: null, unresolved: true, note: <사유>}`이고 이때 `pass` 불가(conditional만).

@@ -966,6 +966,11 @@ class TickTest(BusTestBase):
             str(self.flow.REPO / "shared/bus/mcp/parts.json"), "--setting-sources", "project,local",
             "--exclude-dynamic-system-prompt-sections"])
 
+    def test_launch_flags_allowed_tools(self):
+        parts = self.flow.launch_flags(self.reg, "parts")
+        self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch")
+        self.assertNotIn("--allowedTools", self.flow.launch_flags(self.reg, "bom"))
+
     def test_launch_flags_no_mcp(self):
         self.assertEqual(self.flow.launch_flags({"agents": {"parts": {"mcp_config": ""}}}, "parts"),
                          ["--strict-mcp-config"])
@@ -1041,7 +1046,7 @@ class TickTest(BusTestBase):
         self.assertFalse([r for r in self.flow.bus_core.list_requests(self.p) if r["status"] == "claimed"])
 
     def test_launch_flags_bad_types(self):
-        for bad in ({"tools": "Read"}, {"tools": 5}, {"tools": ["Read", 3]}, {"mcp_config": ["a"]},
+        for bad in ({"tools": "Read"}, {"tools": 5}, {"tools": ["Read", 3]}, {"allowed_tools": "WebSearch"}, {"allowed_tools": [""]}, {"mcp_config": ["a"]},
                     {"model": ""}, {"exclude_dynamic_sections": "yes"}, "Read"):
             with self.assertRaises(ValueError, msg=bad):
                 self.flow.launch_flags({"agents": {"parts": bad}}, "parts")

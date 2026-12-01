@@ -151,6 +151,7 @@ def launch_flags(reg, agent: str) -> list[str]:
         raise ValueError(f"agents.yaml {agent}: 형식 오류")
     ok = {"model": lambda v: isinstance(v, str) and v,
           "tools": lambda v: isinstance(v, list) and all(isinstance(t, str) and t for t in v),
+          "allowed_tools": lambda v: isinstance(v, list) and all(isinstance(t, str) and t for t in v),
           "mcp_config": lambda v: isinstance(v, str),
           "setting_sources": lambda v: isinstance(v, str) and v,
           "exclude_dynamic_sections": lambda v: isinstance(v, bool)}
@@ -163,6 +164,8 @@ def launch_flags(reg, agent: str) -> list[str]:
         out += ["--model", str(cfg["model"])]
     if "tools" in cfg:
         out += ["--tools", ",".join(cfg["tools"])]
+    if "allowed_tools" in cfg:
+        out += ["--allowedTools", ",".join(cfg["allowed_tools"])]
     if "mcp_config" in cfg:
         out += ["--strict-mcp-config"] + (["--mcp-config", str(REPO / cfg["mcp_config"])] if cfg["mcp_config"] else [])
     if "setting_sources" in cfg:

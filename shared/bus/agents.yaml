@@ -1,10 +1,12 @@
 # 에이전트별 claude 실행 플래그 (설계 13.3). 값은 측정(docs/evaluations/2026-11-30_baseline-tokens.md) 뒤 사용자 승인(2026-11-30)으로 정함.
-# 키: model, tools[], mcp_config(""=MCP 없음 | 저장소 기준 경로), setting_sources, exclude_dynamic_sections. --bare 금지.
+# 키: model, tools[], mcp_config(""=MCP 없음 | 저장소 기준 경로), setting_sources, exclude_dynamic_sections, allowed_tools[]. --bare 금지.
+# allowed_tools: 무인 실행의 권한 허용 목록. setting_sources가 사용자 설정을 빼서 허용 규칙이 없으면 WebSearch 등이 거부된다 (2026-12-01).
 # 모델은 지정하지 않음(상위 모델 유지, 정확도 우선). 각 에이전트를 만들 때 시험 1회로 도구 부족 여부를 확인한다.
 # sch-pcb: 에이전트를 만들 때 KiCad MCP 1개만 담은 shared/bus/mcp/sch-pcb.json을 작성해 mcp_config에 넣는다.
 agents:
   parts:
     tools: [Read, Write, Grep, Glob, WebFetch, WebSearch]
+    allowed_tools: [WebSearch, WebFetch]
     mcp_config: ""
     setting_sources: "project,local"
   bom:

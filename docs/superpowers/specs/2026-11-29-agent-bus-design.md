@@ -345,7 +345,8 @@ stages:
 
 - **등록부 `shared/bus/agents.yaml`** (새 파일): 에이전트별 `{model, tools, mcp}`. 값은 측정 뒤 정해 사용자 승인. 등록부에 없는 에이전트·버스 밖 직접 실행(`claude --agent X`)은 지금과 같다 (아무 플래그도 안 붙임).
 - **세션 설정 고정:** 첫 실행 때 붙인 설정을 요청 파일 `launch` 필드에 기록하고, 재시도·재개에는 **같은 값**을 붙인다 (세션 도중 등록부가 바뀌어도 그 세션은 처음 설정 유지). `--resume`과 함께 붙인 플래그가 실제로 적용·유지되는지는 측정 단계에서 실험으로 확인하고 결과를 기록한다 **[확인 필요]**. 적용되지 않으면 이 절의 해당 플래그는 쓰지 않는다.
-- 후보 플래그: `--model`, `--tools`, `--strict-mcp-config --mcp-config <에이전트별 JSON>`, `--setting-sources project,local`, `--exclude-dynamic-system-prompt-sections`.
+- **`allowed_tools`[]** (2026-12-01 추가): `--allowedTools` 권한 허용 목록. `--setting-sources project,local`이 사용자 전역 허용 규칙을 빼고 `claude -p`는 승인 창이 없어, 허용을 안 하면 WebSearch/WebFetch 호출이 전부 거부됐다 (실제 실행에서 확인). `parts`만 `[WebSearch, WebFetch]`.
+- 후보 플래그: `--model`, `--tools`, `--allowedTools`, `--strict-mcp-config --mcp-config <에이전트별 JSON>`, `--setting-sources project,local`, `--exclude-dynamic-system-prompt-sections`.
 - **제외:** `--bare` — CLAUDE.md 자동 탐색을 끄고 인증을 `ANTHROPIC_API_KEY`로만 받는다(`claude --help`, 2.1.331). L1/L2 규칙이 빠지므로 쓰지 않는다.
 - **`--setting-sources` 사전 확인:** 측정 전에 사용자 전역 설정(`~/.claude/settings.json`)의 훅·플러그인·권한 목록을 뽑아, 안전·규칙에 필요한 것이 있는지 표로 판정한다. 필요한 것이 있으면 프로젝트 설정으로 옮길지 사용자에게 묻고, 아니면 이 플래그는 쓰지 않는다.
 - **측정 `scripts/measure_baseline.py`** → `docs/evaluations/YYYY-MM-DD_baseline-tokens.md`

@@ -36,7 +36,8 @@
 | 기구 콘셉트 (Fusion 360 STEP) | 완료 | `scripts/fusion/` |
 | **Agent Bus** (요청 게시판) | 완료 | `scripts/bus*.py`, `shared/bus/` |
 | **토큰 절감** (색인·요약·실행 설정) | 완료, 측정·승인 반영 | 설계 13장, `shared/bus/agents.yaml` |
-| 부품 검증·회로·기구·BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
+| **부품 검증 에이전트 (parts)** | 구현 완료, 실측 보정 중 | `.claude/agents/parts.md`, 아래 절 |
+| 회로·기구·BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
 | 메인 감독 에이전트 | 마지막 | — |
 
 ## Agent Bus (요청 게시판)
@@ -83,17 +84,52 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 | 설정 축소(`setting_sources: project,local`) | 0.077 USD (−79%) | 모두 정답 |
 | 모두 적용 | **0.031 USD (−91%)** | 모두 정답, `--resume` 뒤에도 설정 유지 |
 
+## 부품 검증 에이전트 (parts)
+
+설계: [`docs/superpowers/specs/2026-12-01-parts-verifier-design.md`](docs/superpowers/specs/2026-12-01-parts-verifier-design.md) · 결과 형식: [`shared/contracts/parts.md`](shared/contracts/parts.md) · 판정 기준: [`rules/parts-criteria.md`](rules/parts-criteria.md)
+
+게시판 주제 `parts.verify`(받은 후보 판정)와 `parts.select`(후보 찾기 + 판정)를 처리한다. 결과는 부품마다 판정(pass·conditional·fail), 정책 단계(JLCPCB Basic~위탁 1~5), 출처가 붙은 정격·사양, 패키지·KiCad 풋프린트, 시제품·양산 가격, 대체 부품, 승인 상태를 담은 `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml` 하나다.
+
+- **신뢰는 코드가 지킨다.** `scripts/check_parts_verified.py`가 결과를 받을 때 검사한다. 출처(URL·위치·조회일) 없는 값, 그래프에서 읽거나 가정한 조건으로 받은 `pass`, 절대 최대 정격 위반인데 `pass`, 단종·NRND인데 `pass`, 핵심 부품의 무단 승인은 받지 않고 재시도시킨다.
+- **조건에 따른 판정** (`rules/parts-criteria.md`, PART-C): 판정에 쓴 조건마다 출처(요청 / spec에서 유도 / 가정)를 적는다. 검사를 전원 종류로 켜고 끄지 않고 항상 최악 조건에서 계산한다. 예를 들어 LDO는 최저 입력에서 최대 전류일 때의 드롭아웃을 보고, 배터리 전원이면 대기 전류를 본다. 처음 범위는 전원 IC(LDO·벅·부스트·충전)와 스위칭·보호(MOSFET·다이오드·TVS)다.
+- **디레이팅 (L2, `rules/soft-rules.md` PART-S04~S08)**:
+  - 수동 소자는 0603이 기본이다.
+  - IC는 권장 동작 조건 안에서 쓴다.
+  - 커패시터 정격은 동작 전압의 2배 이상이다.
+  - MLCC는 DC 바이어스 실효 용량을 기록한다.
+  - 저항 전력은 정격의 50% 이하다.
+- **Codex 동시 탐색**: `parts.select`를 띄우는 순간 게시판이 Codex 하위 요청(`codex.parts_select`, `scripts/codex_agent.py` → `codex exec` 읽기 전용 + 웹 검색)을 함께 띄운다.
+  - 두 쪽은 서로의 결과를 보지 않고 독립 탐색한다. 끝나면 parts가 두 후보를 비교해 `found_by`·순위를 정한다.
+  - 값이 서로 다르면 원본을 다시 읽고, 못 정하면 `unresolved`로 남긴다.
+  - Codex를 못 쓰면 Claude 후보만으로 진행하고 그 사실을 표시한다. 부모 요청이 끝나면 남은 Codex 작업은 취소한다.
+- **승인**: 핵심 부품(MCU·전원 IC·커넥터·센서·보호 소자 등)은 사용자 승인 카드로 묻는다. 질문 하나에 복수 선택이고, 순위대로 보여 준다. 그 밖의 부품은 에이전트 판정이 곧 승인이다. 이전 프로젝트에서 승인된 부품도 추천 보기에 넣는다.
+- **게시판이 해 주는 일**:
+  - 승인된 부품의 데이터시트 PDF를 `05-Datasheet/<제조사>_<MPN>.pdf`로 내려받는다(http/https만, 경로 탈출 차단, 게시판 잠금 밖에서).
+  - KiCad 풋프린트 이름 목록 `shared/kicad/footprints.txt`(15,428개)를 만들어 둔다.
+- **무인 실행 권한**: 게시판은 `--setting-sources project,local`로 실행하므로 사용자 전역 권한 규칙이 빠진다. 그래서 `agents.yaml`의 `allowed_tools`로 에이전트별 허용 목록을 준다(parts: WebSearch·WebFetch).
+
+실측 ([`docs/evaluations/2026-12-01_parts-agent-run.md`](docs/evaluations/2026-12-01_parts-agent-run.md), 2026-12-01):
+- **I2S 앰프**: 완료. Claude와 Codex가 함께 MAX98357A를 1순위로 골랐고, 값 충돌 2건은 `unresolved`로 남겼다.
+- **3.3V LDO**: "Li-Po 최저 3.0V에서는 어떤 LDO도 3.3V를 유지할 수 없다"를 스스로 짚었다.
+- **남은 보정**:
+  - 가격·엘레파츠 미확인 값을 검사기가 받도록 고친다.
+  - 재개 실행 비용 집계를 확인한다.
+  - LCSC 가격 조회 방법을 정한다.
+  - 승인 카드 흐름은 아직 실측하지 않았다.
+
 ## 폴더
 
 | 경로 | 내용 |
 |---|---|
 | `CLAUDE.md` | 에이전트 공통 규칙 (규칙 우선순위, 작업 원칙, 프로젝트 폴더 트리) |
 | `docs/` | `HANDOFF.md`(진행 상황), `architecture.md`(v0.5), `superpowers/specs·plans`(설계·구현 계획), `evaluations/`(평가·측정) |
-| `rules/` | L2 Soft 규칙 |
+| `rules/` | L2 Soft 규칙, 부품 판정 기준(`parts-criteria.md`) |
+| `.claude/agents/` | 하위 에이전트 정의 (`parts.md`) |
 | `schemas/` | 에이전트 결과 JSON 스키마 |
 | `shared/bus/` | 게시판 등록부(topics·artifacts·pipeline·agents), 요청 스키마, 설명서 |
-| `shared/contracts/` | 요구사항 → 메인 전달 계약 |
-| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
+| `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`) |
+| `shared/kicad/` | KiCad 풋프린트 이름 목록 |
+| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `kicad_footprints.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
 | `.claude/skills/` | `/requirements-interview` |
 | `templates/` | 프로젝트 템플릿 |
 
@@ -102,14 +138,15 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 ## 시험
 
 ```
-python scripts/test_bus.py                  # Agent Bus 152개 (가짜 에이전트, 비용 0)
+python scripts/test_bus.py                  # Agent Bus·parts 189개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
 python scripts/test_check_spec_contract.py  # 전달 계약 검사
+python scripts/test_check_parts_verified.py # 부품 결과 검사기
 python scripts/measure_baseline.py --dry-run  # 측정 명령만 출력 (실제 호출은 --run, 비용 발생)
 ```
 
 ## 개발 방식
 
-- 설계 → 사용자 승인 → 구현 계획 → 작업별 구현의 순서로 진행한다.
+- 설계 → 사용자 승인 → 구현 계획 → 작업별 구현의 순서로 진행한다. 하위 에이전트를 설계할 때는 사용자와 인터뷰하며 놓친 판정 기준·개선점을 찾는다(parts: 데이터시트 보관, 패키지·풋프린트, 가격 기준, 디레이팅, 조건별 판정을 이 과정에서 정함).
 - 구현은 작업마다 새 에이전트가 맡고, 검토 에이전트와 Codex(`codex exec -s read-only`)가 교차 검증한다. 마지막에 전체 검토를 한 번 더 한다.
 - 정확도를 우선한다. 기존 파일은 고치기 전에 백업하고, 삭제 대신 `_trash/`로 옮긴다.
 - 외부 주문·결제는 하지 않는다. 비용이 드는 실제 호출은 실행하기 전에 사용자 확인을 받는다.

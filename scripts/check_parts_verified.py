@@ -168,7 +168,7 @@ def _check_part(p, ids, assumed, e):
         if not _d(c):
             e(f"criteria[{i}]: 객체가 아님")
             continue
-        if c.get("id") not in ids:
+        if not isinstance(c.get("id"), str) or c.get("id") not in ids:
             e(f"criteria[{i}]: 기준 ID {c.get('id')!r}가 rules/에 없음")
         if c.get("result") not in ("pass", "warn", "fail", "unchecked"):
             e(f"criteria[{i}]: result는 pass|warn|fail|unchecked여야 함")
@@ -214,8 +214,8 @@ def check(data):
         if not _d(p):
             e("객체가 아님")
             continue
-        if _blank(mpn):
-            e("mpn 없음")
+        if not isinstance(mpn, str) or not mpn:
+            e("mpn은 비어 있지 않은 문자열이어야 함")
         else:
             mpns.add(mpn)
         _check_part(p, ids, assumed, e)
@@ -225,7 +225,7 @@ def check(data):
             errs.append("ranking은 목록이어야 함")
         else:
             for i, r in enumerate(rk):
-                if not _d(r) or r.get("mpn") not in mpns or _blank(r.get("rank")) or _blank(r.get("reason")):
+                if not _d(r) or not isinstance(r.get("mpn"), str) or r.get("mpn") not in mpns or _blank(r.get("rank")) or _blank(r.get("reason")):
                     errs.append(f"ranking[{i}]: {{mpn(parts 안), rank, reason}}이어야 함")
     cc = data.get("cross_check")
     if cc is not None and (not _d(cc) or cc.get("codex") not in ("done", "failed", "skip")):

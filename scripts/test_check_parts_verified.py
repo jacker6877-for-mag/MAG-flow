@@ -54,6 +54,9 @@ bad(lambda d: d["parts"].__setitem__(0, "문자열"))                           
 bad(lambda d: d.update(parts="없음"))
 bad(lambda d: d.pop("parts"))
 bad(lambda d: d["parts"][0].update(ratings="x", specs=5, lifecycle="x"))
+bad(lambda d: d["parts"][0].update(mpn=["a"]))                                 # 해시 불가 값도 예외 없이
+bad(lambda d: d["parts"][0]["criteria"][0].update(id=["x"]))
+bad(lambda d: d.update(ranking=[{"mpn": ["a"], "rank": 1, "reason": "x"}]))
 # 16장
 bad(lambda d: d["parts"][0]["criteria"].append({"id": "PART-C99", "result": "pass"}))
 bad(lambda d: d["parts"][0]["criteria"][0].update(result="fail"))

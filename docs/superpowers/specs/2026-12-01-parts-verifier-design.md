@@ -209,3 +209,25 @@ conditions:
 ```
 
 검사기 추가 규칙: `criteria[].id`가 `rules/parts-criteria.md`·`soft-rules.md`에 있는 ID, `criteria` 결과 `fail` → `verdict: fail`, `warn` → `verdict`가 `pass`면 오류, `conditions[*].from`이 `assumed`인데 `verdict: pass` → 오류, `read_from_graph: true` 값이 있는 부품이 `pass` → 오류, 핵심 부품은 `package`·`footprint`·`hand_solder`·`price` 필수, `distributors.eleparts`는 핵심 부품에만 필수.
+
+## 17. 데이터시트 실제 보관 · 구매 정보 · 단가 산정 (사용자 요구 2026-12-01, 실측 뒤)
+
+배경: 실측에서 데이터시트 URL이 비거나(앰프) 다운로드 전에 끝나 PDF가 하나도 남지 않았다. 확인(2026-12-01): TI·Richtek·Diodes 공식 PDF는 게시판 방식으로 받아짐, analog.com은 이 PC에서 연결 불가, 같은 부품의 LCSC 사본 PDF는 받아짐.
+
+| # | 항목 | 결정 |
+|---|---|---|
+| 1 | 다운로드 범위 | 승인 부품(`approval.by: agent` 또는 `decision: approved`) 전부. 게시판이 `done` 때 받는다(지금 구조 유지) [내 판단: 탈락·미승인 후보까지 받으면 폴더가 섞임] |
+| 2 | 파일명 | **`<기능>_<제조사>_<부품 풀네임>.pdf`** [사용자]. 기능 = 고정 영문 분류표 `part_class`(아래), 제조사 = `manufacturer`에서 공백 제거, 풀네임 = 실제 구매 때 입력하는 주문 품번 `order_mpn`(예: `MAX98357AETE+T`, `TLV75533PDBVR`). 파일명에 못 쓰는 문자(`\ / : * ? " < > |`, 제어 문자)는 `-`. 예: `LDO_TexasInstruments_TLV75533PDBVR.pdf` |
+| 3 | 공식 사이트 실패 | **유통사 사본으로 대체 + 표시** [사용자]. 에이전트는 `datasheet.url`(공식)과 가능하면 `datasheet.copy_url`(LCSC 등 사본)을 함께 적는다. 게시판은 공식 → 사본 순으로 받고, 사본이면 파일명 끝에 `_copy`. 수치를 사본에서 읽었으면 판정 최대 conditional + PART-S02 사유. 둘 다 실패하면 `datasheets.json`에 오류, `bus.log`, `bus.py status`에 "데이터시트 없음" 표시 |
+| 4 | 구매 정보 (BOM 에이전트로 넘김) | **모든 승인 부품**에 `purchase` [사용자]: `eleparts {url, price_krw, stock, date, recheck}`. 엘레파츠에 가격이 없으면(미등록·가격 없음) **LCSC 상품 링크** `lcsc {code, url, price_breaks [{qty, unit_usd}], stock, date, recheck}` 필수, LCSC에도 없으면 DigiKey·Mouser 링크 `others [{distributor, url}]`. 못 찾은 값은 `unresolved: true` + `note` (판정 최대 conditional) |
+| 5 | 단가 산정 | **수량별 단가 + 원화 환산 + 고정비 배분** [사용자]. 에이전트는 원자료만 적는다: 가격 구간(`price_breaks`), MOQ, JLCPCB Extended 부품비, 환율 `fx {usd_krw, source, date}`. 계산은 LLM이 하지 않고 **스크립트**(`scripts/parts_cost.py`)가 한다 [내 판단: 산술 오류 방지]. 결과는 게시판이 `done` 때 `02-PCB/05-Datasheet/parts_cost_<req_id>.yaml`로 쓴다 |
+
+**단가 계산식** (부품 1개 기준, 보드당 수량은 BOM 에이전트가 곱함):
+- 수량 N(시제품 = spec `overview.quantity`, 양산 = spec 값 또는 1,000), 구매 수량 `B = max(N, MOQ)`.
+- 구간 단가 `p(B)` = `price_breaks`에서 `qty ≤ B`인 가장 큰 구간의 단가.
+- `effective_unit = p(B) × B / N + extended_fee / N` (원래 통화), 원화 = × `usd_krw`.
+- 엘레파츠 원화 가격이 있으면 시제품 단가는 그것과 LCSC 계산값을 둘 다 적는다(구매처 선택은 BOM 에이전트).
+
+**고정 분류표 `part_class`** (`shared/contracts/parts.md`에 두고 필요하면 추가): `LDO, Buck, Boost, BuckBoost, Charger, LoadSwitch, PowerMux, MOSFET, Diode, TVS, Fuse, AudioAmp, Microphone, Speaker, MCU, Module, Sensor, Connector, Crystal, LED, Switch, Encoder, Battery, Inductor, Capacitor, Resistor, Other`.
+
+**함께 고치는 실측 문제** (평가 문서 3차): 가격·유통 항목의 `unresolved` 허용(검사기), `--resume` 실행 비용 집계 확인.

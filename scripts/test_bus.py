@@ -1936,5 +1936,81 @@ class CompanionTest(BusTestBase):
         self.assertIn("waiting인데 requests 없음", got["detail"])
 
 
+class CodexAgentTest(BusTestBase):
+    YAML = "설명\n```yaml\ncandidates:\n  - mpn: ABC123\n    manufacturer: X\n    reason: 시험\n```\n"
+
+    def setUp(self):
+        super().setUp()
+        import codex_agent
+        self.ca = codex_agent
+        self.orig = codex_agent.CODEX_CMD
+        self.fake_dir = Path(tempfile.mkdtemp())
+        self.req = {"req_id": "R-001", "root": "R-001", "topic": "codex.parts_select", "status": "open",
+                    "parent": "R-000", "goal": "3.3V LDO 선정", "inputs": [self.SPEC], "history": []}
+        bus_core.save(self.p, self.req)
+
+    def tearDown(self):
+        self.ca.CODEX_CMD = self.orig
+        super().tearDown()
+
+    def fake(self, body):
+        f = self.fake_dir / "fake_codex.py"
+        f.write_text("import sys\nfrom pathlib import Path\nsys.stdin.read()\nprint('noise')\n" + body, encoding="utf-8")
+        self.ca.CODEX_CMD = lambda prompt, last_msg: [sys.executable, str(f), str(last_msg)]
+
+    def run_main(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = self.ca.main(self.p, "R-001", "T-001")
+        res = json.loads((self.p / "99-Agent" / "T-001.json").read_text(encoding="utf-8"))
+        return rc, buf.getvalue(), res
+
+    def test_parse_output(self):
+        got = self.ca.parse_output(self.YAML)
+        self.assertEqual(got["candidates"][0]["mpn"], "ABC123")
+        self.assertIsNone(self.ca.parse_output("설명만"))
+        self.assertIsNone(self.ca.parse_output("```yaml\nfoo: 1\n```"))
+        self.assertIsNone(self.ca.parse_output("```yaml\n: [\n```"))
+
+    def test_build_prompt(self):
+        txt = self.ca.build_prompt(self.req, "proj")
+        for s in ("3.3V LDO 선정", "proj/00-Spec/spec.yaml", "추측 금지", "주문 금지", "unresolved: true"):
+            self.assertIn(s, txt)
+
+    def test_main_fake_codex(self):
+        self.fake("Path(sys.argv[1]).write_text(%r, encoding='utf-8')" % self.YAML)
+        rc, out, res = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out), {"total_cost_usd": None})
+        self.assertEqual(res["status"], "done")
+        art = res["artifacts"][0]
+        self.assertEqual(art["type"], "codex_candidates_yaml")
+        self.assertEqual(art["path"], "02-PCB/_temp/R-000/codex_candidates.yaml")
+        self.assertIn("ABC123", (self.p / art["path"]).read_text(encoding="utf-8"))
+
+    def test_main_fake_codex_fails(self):
+        self.fake("sys.exit(1)")
+        rc, out, res = self.run_main()
+        self.assertEqual(json.loads(out), {"total_cost_usd": None})
+        self.assertEqual(res["status"], "failed")
+        self.assertIn("종료 코드 1", res["summary"])
+
+    def test_main_unparseable_output(self):
+        self.fake("Path(sys.argv[1]).write_text('후보 없음', encoding='utf-8')")
+        self.assertEqual(self.run_main()[2]["status"], "failed")
+
+    def test_main_no_exe(self):
+        self.ca.CODEX_CMD = self.orig
+        import bus_flow
+        orig = bus_flow.codex_exe
+        bus_flow.codex_exe = lambda: None
+        try:
+            self.assertIn("codex 실행 파일 없음", self.run_main()[2]["summary"])
+        finally:
+            bus_flow.codex_exe = orig
+
+
 if __name__ == "__main__":
     unittest.main()

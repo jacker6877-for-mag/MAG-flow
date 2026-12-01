@@ -277,7 +277,7 @@ def _check_result(project, reg, req, owner):
     rq = res.get("requests", [])
     if not isinstance(rq, list) or not all(_request_ok(x) for x in rq):
         return None, "결과 JSON 오류: requests 형식"
-    if st == "waiting" and not rq and not req.get("companion"):  # Codex 동반 요청을 기다리는 waiting은 requests가 없다
+    if st == "waiting" and not rq and not (req.get("companion") and not req.get("resume_kind")):  # Codex 동반 요청을 기다리는 waiting은 requests가 없다
         return None, "결과 JSON 오류: waiting인데 requests 없음"
     if st == "needs_approval":
         ap = res.get("approvals")

@@ -1923,6 +1923,12 @@ class CompanionTest(BusTestBase):
         self.assertIn(f"Codex 동시 탐색: {self.get(rid)['companion']}", first)
         self.assertIn(f"02-PCB/_temp/{rid}/claude_candidates.yaml", first)
 
+    def test_repeated_waiting_without_requests_fails(self):
+        req = self.go([{"status": "waiting"}] * 4)
+        got = self.get(req)
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("waiting인데 requests 없음", got["detail"])
+
     def test_waiting_without_requests_rejected_elsewhere(self):
         req = self.go([{"status": "waiting"}] * 3, topic="parts.verify")
         got = self.get(req)

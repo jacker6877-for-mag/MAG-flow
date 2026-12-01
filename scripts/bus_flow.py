@@ -10,8 +10,11 @@ import time
 import uuid
 from pathlib import Path
 
+import yaml
+
 import bus_core
 import bus_index
+import check_parts_verified
 
 REPO = Path(__file__).resolve().parent.parent
 AGENTS_DIR = REPO / ".claude" / "agents"
@@ -265,7 +268,34 @@ def _check_result(project, reg, req, owner):
         if not (isinstance(first, dict) and _is_str(first.get("question")) and isinstance(first.get("options"), list)
                 and all(_is_str(o) for o in first["options"])):
             return None, "결과 JSON 오류: approvals 형식"
+    want = reg["topics"].get(req["topic"], {}).get("returns")
+    if st == "done" and want and not any(a.get("type") == want for a in arts):
+        return None, f"결과 JSON 오류: returns 산출물 없음 ({want})"
+    for a in arts:
+        if a.get("type") == "parts_verified_yaml":
+            err = _check_parts_artifact(project, a["path"], st)
+            if err:
+                return None, f"parts_verified 오류: {err}"
     return res, None
+
+
+def _check_parts_artifact(project, rel, st):
+    """parts_verified YAML 산출물 검사. 오류 문구 또는 None."""
+    if not rel.replace("\\", "/").startswith(check_parts_verified.PATH_PREFIX):
+        return f"경로가 {check_parts_verified.PATH_PREFIX}로 시작해야 함: {rel}"
+    f = _inside(project, rel)
+    if f is None:
+        return f"프로젝트 밖 경로: {rel}"
+    try:
+        data = yaml.safe_load(bus_core._retry(lambda: f.read_text(encoding="utf-8")))
+    except (OSError, ValueError, yaml.YAMLError) as e:  # 없음, UTF-8 아님, YAML 깨짐
+        return f"읽기 실패 ({rel}): {e}"
+    errs = check_parts_verified.check(data)
+    if errs:
+        return errs[0] + (f" 외 {len(errs) - 1}건" if len(errs) > 1 else "")
+    if st == "done" and any(p.get("approval", {}).get("by") == "pending" for p in data["parts"]):
+        return "승인 대기 부품이 있는데 done"
+    return None
 
 
 def _reopen(project, req, detail, cost=None):

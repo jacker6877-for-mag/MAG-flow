@@ -1,4 +1,5 @@
 """Agent Bus 시험. 실행: python scripts/test_bus.py [TestClass]"""
+import copy
 import json
 import multiprocessing
 import subprocess
@@ -9,7 +10,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
+import yaml  # noqa: E402
+
 import bus_core  # noqa: E402
+from test_fixtures_parts import BASE, approved  # noqa: E402
 
 AGENTS = {"requirements", "main", "mech", "sch-pcb", "parts", "bom", "fw", "codex", "user"}
 
@@ -455,7 +459,10 @@ class TickTest(unittest.TestCase):
     def setUp(self):
         import bus_flow
         self.flow = bus_flow
-        self.reg = bus_core.load_registry()
+        self.reg = copy.deepcopy(bus_core.load_registry())
+        for t in self.reg["topics"].values():  # 기존 시험은 산출물 없이 done을 낸다: returns·교차 검증 강제를 끈다
+            t.pop("returns", None)
+            t.pop("cross_check", None)
         self.p = _tmp_project()
         self.agents_dir = self.p.parent / "agents"
         self.agents_dir.mkdir()
@@ -1776,6 +1783,70 @@ class MeasureTest(unittest.TestCase):
             self.assertIn("0.6/", older)
             self.assertEqual(sum(l.startswith("| 현행 | 1 |") for l in older.splitlines()), 1)
             self.assertIn("아니오", older.splitlines()[4])  # 옛 실행의 오답이 새 실행에 섞이지 않는다
+
+class PartsResultTest(TickTest):
+    """parts.verify 결과 검사: returns 산출물 강제, parts_verified YAML 검사."""
+    OK = "02-PCB/05-Datasheet/parts_verified_X.yaml"
+
+    def setUp(self):
+        super().setUp()
+        self.reg = copy.deepcopy(bus_core.load_registry())  # 이 시험은 returns 강제가 켜진 원본 등록부를 쓴다
+        for t in self.reg["topics"].values():
+            t.pop("cross_check", None)
+
+    def put(self, rel, data):
+        f = self.p / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(data if isinstance(data, str) else yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+    def art(self, path=None):
+        return {"type": "parts_verified_yaml", "path": path or self.OK}
+
+    def run_one(self, results):
+        self.script({"parts.verify": results})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        return self.get(req)
+
+    def test_returns_missing_retries(self):
+        self.put(self.OK, approved())
+        got = self.run_one([{"status": "done"}, {"status": "done", "artifacts": [self.art()]}])
+        self.assertEqual((got["status"], got["runs"]), ("done", 2))
+        evs = [json.loads(x) for x in (bus_core.bus_dir(self.p) / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertTrue(any("returns 산출물 없음" in e.get("detail", "") for e in evs))
+
+    def test_parts_verified_ok(self):
+        self.put(self.OK, approved())
+        got = self.run_one([{"status": "done", "artifacts": [self.art()]}])
+        self.assertEqual(got["status"], "done")
+
+    def test_parts_verified_bad_file(self):
+        self.put("02-PCB/05-Datasheet/broken.yaml", ":::")
+        for path in ("02-PCB/05-Datasheet/없음.yaml", "02-PCB/05-Datasheet/broken.yaml", "../밖.yaml"):
+            got = self.run_one([{"status": "done", "artifacts": [self.art(path)]}] * 3)
+            self.assertEqual(got["status"], "failed", path)
+            self.assertTrue(got["detail"].startswith("parts_verified 오류"), got["detail"])
+
+    def test_pending_needs_approval_ok(self):
+        self.put(self.OK, BASE)
+        ap = [{"question": "승인?", "options": ["승인", "거부"]}]
+        got = self.run_one([{"status": "needs_approval", "approvals": ap, "artifacts": [self.art()]}])
+        self.assertEqual(got["status"], "needs_approval")
+        got = self.run_one([{"status": "done", "artifacts": [self.art()]}] * 3)
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("승인 대기 부품이 있는데 done", got["detail"])
+
+    def test_wrong_dir(self):
+        self.put("02-PCB/_temp/x.yaml", approved())
+        got = self.run_one([{"status": "done", "artifacts": [self.art("02-PCB/_temp/x.yaml")]}] * 3)
+        self.assertEqual(got["status"], "failed")
+        self.assertTrue(got["detail"].startswith("parts_verified 오류"), got["detail"])
+
+
+for _n in dir(TickTest):  # 헬퍼만 물려받는다: TickTest의 시험은 returns 강제가 꺼진 등록부 전제라 여기서 돌리지 않는다
+    if _n.startswith("test_"):
+        setattr(PartsResultTest, _n, None)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -219,14 +219,14 @@ conditions:
 | 1 | 다운로드 범위 | 승인 부품(`approval.by: agent` 또는 `decision: approved`) 전부. 게시판이 `done` 때 받는다(지금 구조 유지) [내 판단: 탈락·미승인 후보까지 받으면 폴더가 섞임] |
 | 2 | 파일명 | **`<기능>_<제조사>_<부품 풀네임>.pdf`** [사용자]. 기능 = 고정 영문 분류표 `part_class`(아래), 제조사 = `manufacturer`에서 공백 제거, 풀네임 = 실제 구매 때 입력하는 주문 품번 `order_mpn`(예: `MAX98357AETE+T`, `TLV75533PDBVR`). 파일명에 못 쓰는 문자(`\ / : * ? " < > |`, 제어 문자)는 `-`. 예: `LDO_TexasInstruments_TLV75533PDBVR.pdf` |
 | 3 | 공식 사이트 실패 | **유통사 사본으로 대체 + 표시** [사용자]. 에이전트는 `datasheet.url`(공식)과 가능하면 `datasheet.copy_url`(LCSC 등 사본)을 함께 적는다. 게시판은 공식 → 사본 순으로 받고, 사본이면 파일명 끝에 `_copy`. 수치를 사본에서 읽었으면 판정 최대 conditional + PART-S02 사유. 둘 다 실패하면 `datasheets.json`에 오류, `bus.log`, `bus.py status`에 "데이터시트 없음" 표시 |
-| 4 | 구매 정보 (BOM 에이전트로 넘김) | **모든 승인 부품**에 `purchase` [사용자]: `eleparts {url, price_krw, stock, date, recheck}`. 엘레파츠에 가격이 없으면(미등록·가격 없음) **LCSC 상품 링크** `lcsc {code, url, price_breaks [{qty, unit_usd}], stock, date, recheck}` 필수, LCSC에도 없으면 DigiKey·Mouser 링크 `others [{distributor, url}]`. 못 찾은 값은 `unresolved: true` + `note` (판정 최대 conditional) |
+| 4 | 구매 정보 (BOM 에이전트로 넘김) | **모든 승인 부품**에 `purchase` — **엘레파츠·LCSC·DigiKey·Mouser 4곳 모두 조회** [사용자, 승인 때 추가]. 구매처마다 `{url, price_breaks [{qty, unit_price}], currency, moq, stock, date, recheck: true}` (LCSC는 `code: Cxxxx` 추가). 못 찾은 곳은 `{unresolved: true, note}`. **엘레파츠에 가격이 없으면 LCSC 상품 링크 필수** [사용자], LCSC도 없으면 DigiKey·Mouser 링크 중 하나 이상 필수. 판정 최대 conditional(가격·재고 미확인 시) |
 | 5 | 단가 산정 | **수량별 단가 + 원화 환산 + 고정비 배분** [사용자]. 에이전트는 원자료만 적는다: 가격 구간(`price_breaks`), MOQ, JLCPCB Extended 부품비, 환율 `fx {usd_krw, source, date}`. 계산은 LLM이 하지 않고 **스크립트**(`scripts/parts_cost.py`)가 한다 [내 판단: 산술 오류 방지]. 결과는 게시판이 `done` 때 `02-PCB/05-Datasheet/parts_cost_<req_id>.yaml`로 쓴다 |
 
 **단가 계산식** (부품 1개 기준, 보드당 수량은 BOM 에이전트가 곱함):
 - 수량 N(시제품 = spec `overview.quantity`, 양산 = spec 값 또는 1,000), 구매 수량 `B = max(N, MOQ)`.
 - 구간 단가 `p(B)` = `price_breaks`에서 `qty ≤ B`인 가장 큰 구간의 단가.
 - `effective_unit = p(B) × B / N + extended_fee / N` (원래 통화), 원화 = × `usd_krw`.
-- 엘레파츠 원화 가격이 있으면 시제품 단가는 그것과 LCSC 계산값을 둘 다 적는다(구매처 선택은 BOM 에이전트).
+- 가격 구간이 있는 구매처마다 계산한다(엘레파츠는 원화 그대로). 구매처 선택은 BOM 에이전트.
 
 **고정 분류표 `part_class`** (`shared/contracts/parts.md`에 두고 필요하면 추가): `LDO, Buck, Boost, BuckBoost, Charger, LoadSwitch, PowerMux, MOSFET, Diode, TVS, Fuse, AudioAmp, Microphone, Speaker, MCU, Module, Sensor, Connector, Crystal, LED, Switch, Encoder, Battery, Inductor, Capacitor, Resistor, Other`.
 

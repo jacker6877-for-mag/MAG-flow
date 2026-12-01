@@ -283,3 +283,40 @@ git commit -m "parts 결과 형식 계약과 검사기"
 - [ ] **Step 3: 확인** — ① Codex 하위 요청 동시 실행 ② 재개 후 비교·`found_by` 기록 ③ 검사기 통과 ④ 승인 카드가 질문 하나·복수 선택 ⑤ `answer` 뒤 `done`, 확정본 경로 ⑥ 도구 부족 여부 (HANDOFF 5장 0번) ⑦ 비용.
 - [ ] **Step 4:** 결과 문서 작성. 문제는 원인·해결 방법과 함께 사용자에게 보고.
 - [ ] **Step 5: Commit** — `git commit -m "parts 에이전트 실측 기록"`
+
+---
+
+## 추가 작업 (설계 17장, 2026-12-01 실측 뒤 사용자 승인)
+
+Global Constraints는 위와 같다. 추가: 단가 계산은 LLM이 아니라 스크립트, 시험은 네트워크·실제 claude/codex 금지.
+
+### Task 10: 결과 형식 v2 — 분류·주문 품번·구매 정보·환율 (계약 + 검사기 + fixture)
+**Files:** `shared/contracts/parts.md`, `scripts/check_parts_verified.py`, `scripts/test_fixtures_parts.py`, `scripts/test_check_parts_verified.py`, `scripts/test_bus.py`(fixture 영향만)
+- 새 필드(설계 17장): 부품 `part_class`(고정 분류표 enum, `PART_CLASSES` 상수), `order_mpn`(승인 대상 = verdict pass/conditional이면 필수, 비지 않은 문자열), `datasheet.copy_url`(선택, http(s)), `purchase {eleparts, lcsc, digikey, mouser}` (pass/conditional이면 4곳 키 모두 필수; 각 값은 `{url(http/https), price_breaks [{qty>0 int, unit_price>0 number}], currency(KRW|USD), moq(int≥1, 선택), stock, date, recheck: true}` 또는 `{unresolved: true, note}`; lcsc 데이터면 `code: C<숫자>`), 최상위 `fx {usd_krw>0, source, date}`(purchase에 USD 가격이 하나라도 있으면 필수), 최상위 `jlc_extended_fee_usd`는 부품별 `jlc_extended_fee_usd`(숫자 또는 unresolved)로.
+- 규칙: 엘레파츠가 unresolved이거나 price_breaks 비어 있으면 LCSC `url` 필수; LCSC도 unresolved면 digikey·mouser 중 하나 이상 `url` 필수. purchase에 unresolved가 있으면 verdict `pass` 불가.
+- 기존 `price`·`distributors.eleparts` 필수 규칙(핵심 부품)은 `purchase`로 대체한다(계약 문서에 v2 변경 표시). 실측 3차 빈틈(가격·유통 unresolved 거부)은 이 형식으로 해소.
+- 시험: 위 규칙마다 bad() 1건 이상 + 통과 사례(엘레파츠 가격 있음 / 엘레파츠 없음 + LCSC 링크 / 둘 다 없음 + DigiKey 링크).
+
+### Task 11: 단가 계산 스크립트
+**Files:** Create `scripts/parts_cost.py`, Modify `scripts/bus_flow.py`(`_finish`가 반환하는 후처리 목록에 추가, 잠금 밖), Test `scripts/test_bus.py` `PartsCostTest`
+- `compute(data: dict, proto_qty: int, prod_qty: int) -> dict` — 승인 부품마다, 가격 구간이 있는 구매처마다 `{proto: {qty N, buy_qty B, break_price p(B), effective_unit, effective_unit_krw}, prod: {...}}`. `B = max(N, moq or 1)`, `p(B)` = `qty ≤ B`인 가장 큰 구간(없으면 최소 구간), `effective_unit = p(B)×B/N + (jlc_extended_fee_usd if 구매처 lcsc else 0)/N`, USD면 `×fx.usd_krw`, KRW면 그대로. 소수 넷째 자리 반올림. 값이 없으면 그 칸은 `null` + `note`.
+- `write(project, rel_yaml) -> str` — spec `overview.quantity`에서 정수 추출(없으면 5), 양산 수량은 spec `production.quantity_mass`(없으면 1000) [내 판단: 키 이름은 spec을 읽어 확인하고 없으면 기본값], `02-PCB/05-Datasheet/parts_cost_<req_id>.yaml` 저장. 맨 위에 계산식·환율·수량 기록.
+- 시험: 구간 선택(경계값), MOQ > N, Extended 부품비 배분, KRW 그대로, USD 환산, 가격 없음 → null, 게시판 done 후 파일 생성(가짜 에이전트).
+
+### Task 12: 데이터시트 파일명·사본 대체·상태 표시
+**Files:** `scripts/bus_datasheet.py`, `scripts/bus.py`(status), `scripts/test_bus.py` `DatasheetTest`
+- 파일명 `<part_class>_<manufacturer 공백 제거>_<order_mpn>.pdf`, 금지 문자·제어 문자 → `-` (`+`는 유지). `part_class`·`order_mpn`이 없으면 `Other`·`mpn`으로 대신하고 `datasheets.json`에 `note`.
+- 공식 `url` 실패(예외·PDF 아님) → `copy_url`로 재시도, 성공 시 파일명 끝 `_copy`, 항목에 `copy: true`. 둘 다 실패 → `error`.
+- `datasheets.json` 키는 `order_mpn`(없으면 mpn).
+- `bus.py status`에 "데이터시트 없음: <order_mpn> …" 줄 (해당 프로젝트 `datasheets.json`의 error 항목).
+- 시험: 파일명(공백·`+`·`/` 포함 제조사·품번), 공식 실패 → 사본 `_copy`, 둘 다 실패 → error, status 출력.
+
+### Task 13: 프롬프트·Codex 프롬프트 갱신
+**Files:** `.claude/agents/parts.md`, `scripts/codex_agent.py`(`build_prompt`), 시험 `CodexAgentTest.test_build_prompt`
+- parts.md: `part_class`(계약 분류표), `order_mpn`(구매 때 입력하는 주문 품번 그대로, 테이프·릴 접미사 포함), 공식 데이터시트 URL + 가능하면 `copy_url`(LCSC 데이터시트 링크), 승인 부품마다 엘레파츠·LCSC·DigiKey·Mouser 4곳 조회(가격 구간·MOQ·재고·링크, 못 찾으면 unresolved+note), 엘레파츠 가격 없으면 LCSC 링크 필수, `fx`(환율 출처·날짜), `jlc_extended_fee_usd`. 단가는 계산하지 말 것(게시판 스크립트가 계산). 기존 `price`·`distributors` 지시 제거. 순증 15줄 이내.
+- Codex 프롬프트: 후보마다 `order_mpn`, `part_class`, 데이터시트 URL, 4곳 구매 링크(아는 것만)를 적게 한다.
+
+### Task 14: `--resume` 실행 비용 집계 확인
+**Files:** 조사 결과에 따라 `scripts/bus_flow.py`(`_cost`·기록), `docs/evaluations/2026-12-01_parts-agent-run.md`
+- 실측 세션의 Claude 기록(`~/.claude/projects/<worktree 경로>/` 아래 세션 jsonl, 요청 파일의 `session_id`)에서 각 실행의 토큰 사용량을 읽어, 재개 실행의 `total_cost_usd`(R-20261201-0003: 0.81 → 1.69, R-20261201-0005: 1.57 → 2.55)가 누적인지 그 실행분인지 판정한다. 비용이 드는 새 호출 금지.
+- 누적이면: 요청 파일에 직전 누적값을 저장해 events의 `cost_usd`에 차이를 기록하도록 고치고 시험 추가. 아니면 평가 문서에 결론만 적는다.

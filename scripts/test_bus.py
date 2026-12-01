@@ -470,8 +470,13 @@ class BusTestBase(unittest.TestCase):
             (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.p / rel).write_text(text, encoding="utf-8")
         self.procs = {}
+        import bus_datasheet  # 모든 bus 시험은 오프라인: 기본 내려받기를 가짜로 바꾼다
+        self._real_get = bus_datasheet.DEFAULT_GET
+        bus_datasheet.DEFAULT_GET = lambda url: b"%PDF-fake"
 
     def tearDown(self):
+        import bus_datasheet
+        bus_datasheet.DEFAULT_GET = self._real_get
         for proc in self.procs.values():
             if proc.poll() is None:
                 proc.kill()
@@ -2010,6 +2015,72 @@ class CodexAgentTest(BusTestBase):
             self.assertIn("codex 실행 파일 없음", self.run_main()[2]["summary"])
         finally:
             bus_flow.codex_exe = orig
+
+
+class DatasheetTest(BusTestBase):
+    """승인 부품 데이터시트 내려받기. 네트워크는 쓰지 않고 가짜 get만 쓴다."""
+    DS = "02-PCB/05-Datasheet"
+    OK = DS + "/parts_verified_X.yaml"
+    put, art, run_one = PartsResultTest.put, PartsResultTest.art, PartsResultTest.run_one
+
+    def setUp(self):
+        super().setUp()
+        for t in self.reg["topics"].values():
+            t.pop("cross_check", None)
+        import bus_datasheet
+        self.ds = bus_datasheet
+        self.put(self.OK, approved())
+        self.calls = []
+
+    def fake(self, body=b"%PDF-1.4 x"):
+        def get(url):
+            self.calls.append(url)
+            if isinstance(body, Exception):
+                raise body
+            return body
+        return get
+
+    def pdfs(self):
+        return sorted((self.p / self.DS).glob("*.pdf"))
+
+    def test_saves_approved_only(self):
+        got = self.ds.fetch_approved(self.p, self.OK, get=self.fake())
+        self.assertEqual([f.name for f in self.pdfs()], ["Example_Inc._EXAMPLE-LDO-33.pdf"])
+        self.assertEqual(sorted(got), ["EXAMPLE-LDO-33"])  # RES는 url 없음, BAD는 fail
+        self.assertTrue((self.p / self.DS / "datasheets.json").is_file())
+        self.assertIsNone(got["EXAMPLE-LDO-33"]["error"])
+
+    def test_not_pdf(self):
+        got = self.ds.fetch_approved(self.p, self.OK, get=self.fake(b"<html>"))
+        self.assertEqual(self.pdfs(), [])
+        self.assertEqual(got["EXAMPLE-LDO-33"]["error"], "PDF 아님")
+
+    def test_network_error(self):
+        got = self.ds.fetch_approved(self.p, self.OK, get=self.fake(OSError("끊김")))
+        self.assertEqual(self.pdfs(), [])
+        self.assertIn("끊김", got["EXAMPLE-LDO-33"]["error"])
+
+    def test_skip_existing(self):
+        self.ds.fetch_approved(self.p, self.OK, get=self.fake())
+        n = len(self.calls)
+        self.ds.fetch_approved(self.p, self.OK, get=self.fake())
+        self.assertEqual(len(self.calls), n)
+
+    def test_finish_calls_fetch(self):
+        self.ds.DEFAULT_GET = self.fake()
+        got = self.run_one([{"status": "done", "artifacts": [self.art()]}])
+        self.assertEqual(got["status"], "done")
+        self.assertTrue((self.p / self.DS / "datasheets.json").is_file())
+
+    def test_finish_survives_fetch_error(self):
+        def boom(*a, **k):
+            raise RuntimeError("폭발")
+        self.ds.fetch_approved, real = boom, self.ds.fetch_approved
+        try:
+            got = self.run_one([{"status": "done", "artifacts": [self.art()]}])
+        finally:
+            self.ds.fetch_approved = real
+        self.assertEqual(got["status"], "done")
 
 
 if __name__ == "__main__":

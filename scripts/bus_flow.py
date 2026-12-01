@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 import bus_core
+import bus_datasheet
 import bus_index
 import check_parts_verified
 
@@ -368,6 +369,13 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
             if child["req_id"] not in req["waiting_on"]:
                 req["waiting_on"].append(child["req_id"])
     bus_core.transition(project, req, st, owner, req["detail"], cost)
+    if st == "done":  # 데이터시트 내려받기는 덤: 실패해도 요청 상태는 그대로
+        for a in res.get("artifacts", []):
+            if a.get("type") == "parts_verified_yaml":
+                try:
+                    bus_datasheet.fetch_approved(project, a["path"])
+                except Exception as e:
+                    _log(project, f"{rid} 데이터시트 내려받기 실패: {e}")
     if st == "done" and req["topic"].startswith("stage."):
         import bus_pipeline  # 지연 import: bus_pipeline이 bus_flow를 import한다
         bus_pipeline.on_stage_done(project, reg, req, res)

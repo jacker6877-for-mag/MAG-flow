@@ -1,6 +1,6 @@
 # 부품 검증 에이전트 (parts) 설계
 
-> 상태: 승인 (2026-12-01) + 사용자 추가 요구 반영(14·15장). 근거: HANDOFF 5장 1번, 에이전트 버스 설계 `2026-11-29-agent-bus-design.md` 6·9·13장, interview-test 부품 피드백(`projects/interview-test/00-Spec/01-Concept/parts_feedback.md`).
+> 상태: 승인 (2026-12-01) + 사용자 추가 요구(14·15장) + 설계 인터뷰(16장). 근거: HANDOFF 5장 1번, 에이전트 버스 설계 `2026-11-29-agent-bus-design.md` 6·9·13장, interview-test 부품 피드백(`projects/interview-test/00-Spec/01-Concept/parts_feedback.md`).
 
 ## 1. 의도와 이유
 
@@ -76,7 +76,7 @@
 5. 핵심 부품이면 대체 부품 1개 이상(없으면 사유).
 6. 핵심 부품 중 `pass`/`conditional`이 있으면 `status: needs_approval`, `approvals[0]`에 질문 **하나** — "승인할 핵심 부품을 모두 고르세요", 선택지 = 대상 부품(MPN + 한 줄 판정). 게시판은 카드를 하나만 띄우므로 복수 선택으로 받는다 [내 판단, 검토 Q1].
 7. 답으로 재개되면 고른 부품은 `approval: {by: user, decision: approved, date}`, 안 고른 부품은 `{by: user, decision: rejected, date}`. 거절된 부품을 대체 부품으로 자동 재판정하지 않는다(자동 대체 범위 미정, 11장). 다른 후보가 필요하면 요청자가 새 `parts.select`를 올린다 [내 판단, 검토 Q2].
-8. 작업 중 파일은 `02-PCB/_temp/<task_id>/`, 끝날 때(`done`) 확정본을 `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml`에 쓰고 결과 JSON `artifacts[]`에 `type: parts_verified_yaml`로 기록.
+8. 작업 중 파일은 `02-PCB/_temp/<req_id>/`, 끝날 때(`done`) 확정본을 `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml`에 쓰고 결과 JSON `artifacts[]`에 `type: parts_verified_yaml`로 기록.
 
 ### 6.3 핵심 부품 판단
 - spec `production.parts_policy.rules`의 "핵심 부품(...)" 괄호 목록 + MCU/모듈 + 전원 IC + 외부 커넥터 + `user_specified_parts`에 있는 부품 [내 판단, 목록 확장].
@@ -84,7 +84,7 @@
 
 ### 6.4 출력 위치
 - 확정본: `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml` [사용자 결정 2026-12-01]. 임시 폴더를 나중에 zip·`_trash`로 옮겨도 경로가 깨지지 않게 트리 안 고정 폴더에 둔다. 핵심 부품 승인 응답(또는 핵심 부품 없음)을 이 파일의 최종 확인으로 본다.
-- 작업 중 자료(검색 메모 등): `02-PCB/_temp/<task_id>/` (CLAUDE.md 작업 파일 관리 규칙).
+- 작업 중 자료(검색 메모 등): `02-PCB/_temp/<req_id>/` (CLAUDE.md 작업 파일 관리 규칙).
 - 소비자는 결과 JSON `artifacts[].path`로 찾는다. 요청마다 새 파일이라 기존 파일을 덮어쓰지 않는다.
 - 결과 JSON `artifacts[]`에 `summary`·`index`(부품별 줄 범위) 기록 (버스 설계 13.2).
 
@@ -160,11 +160,11 @@ parts:
 **흐름 (기존 하위 요청·재개 구조 재사용)**
 1. `topics.yaml`의 `parts.select`에 `cross_check: codex`. 게시판은 이 요청을 띄울 때 **같은 순간에** 하위 요청 `codex.parts_select`(owner `codex`)를 만들어 함께 실행하고 부모의 `waiting_on`에 넣는다.
 2. 두 쪽은 서로의 결과를 보지 않고 독립 탐색한다 (같은 `goal`·spec만 받음).
-3. parts 1차 실행: 자기 후보를 `_temp/<task_id>/claude_candidates.yaml`에 쓰고 `status: waiting`으로 끝낸다 (`requests[]` 없음 — 게시판이 만든 하위 요청이 이미 있으므로 이 경우 "waiting인데 requests 없음" 오류에서 뺀다).
+3. parts 1차 실행: 자기 후보를 `_temp/<req_id>/claude_candidates.yaml`에 쓰고 `status: waiting`으로 끝낸다 (`requests[]` 없음 — 게시판이 만든 하위 요청이 이미 있으므로 이 경우 "waiting인데 requests 없음" 오류에서 뺀다).
 4. Codex가 끝나면 parts 재개 → 비교·선정 → 최종 `parts_verified_<req_id>.yaml`.
 
 **Codex 쪽 (`scripts/codex_agent.py`)**
-- `codex exec`를 읽기 전용·웹 검색 켜고 실행, 출력은 `_temp/<task_id>/codex_candidates.yaml` (MPN, 제조사, 추천 이유, 핵심 사양 + 출처 URL·쪽). 결과 JSON은 래퍼가 쓴다. 정확한 플래그는 빌더가 `codex exec --help`로 정한다.
+- `codex exec`를 읽기 전용·웹 검색 켜고 실행, 출력은 `_temp/<req_id>/codex_candidates.yaml` (MPN, 제조사, 추천 이유, 핵심 사양 + 출처 URL·쪽). 결과 JSON은 래퍼가 쓴다. 정확한 플래그는 빌더가 `codex exec --help`로 정한다.
 - **Codex 값은 그대로 믿지 않는다.** parts가 Codex 후보도 데이터시트를 직접 읽어 같은 검사 기준으로 판정한다.
 
 **비교·선정 규칙**
@@ -183,3 +183,29 @@ parts:
 - 이전 승인이어도 핵심 부품이면 이번 요청에서 다시 사용자 확인을 받는다 (조건이 프로젝트마다 다르므로) [내 판단].
 - 사용자가 거절한 부품(`decision: rejected`)은 후보에 넣지 않는다 [내 판단].
 - `parts.verify`에도 같은 MPN의 이전 판정이 있으면 `previously_approved`만 표시한다.
+
+## 16. 설계 인터뷰 결과 (2026-12-01, 사용자 결정)
+
+작업 폴더는 요청 단위 `02-PCB/_temp/<req_id>/` (재개마다 task_id가 바뀌므로) [내 판단].
+
+| # | 항목 | 결정 | 반영 |
+|---|---|---|---|
+| 1 | 데이터시트 보관 (PART-S02 "받음") | 승인 부품만 **게시판 스크립트가** `datasheet.url`을 내려받아 `02-PCB/05-Datasheet/<제조사>_<MPN>.pdf`로 저장, 색인 `05-Datasheet/datasheets.json` `{mpn: {file, sha256, url, date, error}}`에 기록. 실패(로그인·차단)는 `error`만 기록하고 요청을 막지 않음. 에이전트 판정 파일은 고치지 않음 | 계획 Task 6 |
+| 2 | 패키지·풋프린트 | 부품마다 `package {name, size_mm [L,W,H], source}`, `footprint {kicad: "<lib>:<name>" 또는 null, note}`, `hand_solder: easy|hard|smt_only`. KiCad 풋프린트 이름 목록은 스크립트가 `shared/kicad/footprints.txt`로 뽑아 두고 에이전트는 그 파일을 Grep (KiCad 설치 폴더는 저장소 밖이라 무인 실행에서 읽기가 막힐 수 있음) [내 판단] | 계획 Task 1·7 |
+| 3 | 수동 소자 크기 | L2 **PART-S04** 0603 기본, 부족하면 사유 기록 후 0402 | `rules/soft-rules.md` |
+| 4 | 가격 | `price {proto: {qty, unit_usd, source}, prod: {qty, unit_usd, source}, jlc_extended_fee_usd}`. proto 수량 = spec `overview.quantity`, prod 수량 = spec 값 또는 없으면 1,000. 순위는 prod 단가 | 계획 Task 1 |
+| 5 | 디레이팅 (L2) | **PART-S05** IC 권장 동작 조건, **S06** 커패시터 정격 ≥ 동작 × 2, **S07** MLCC DC 바이어스 실효 용량 기록, **S08** 저항 전력 ≤ 50%. 위반 → `conditional` + 규칙 ID | `rules/soft-rules.md` |
+| 6 | 엘레파츠 | 핵심 부품만 `distributors.eleparts {stock, price_krw, url, date, recheck: true}`. 순위 영향 없음(참고) | 계획 Task 1 |
+| 7 | 조건 누락 | 입력 전압 등은 spec에서 **최악 조건 유도**(`from: spec`) 또는 가정(`from: assumed`, 판정 최대 conditional). 부하 전류처럼 종류별 필수 조건이 spec으로도 안 나오면 `blocked` | `rules/parts-criteria.md` PART-C00, 6.1 대체 |
+| 8 | 조건별 판정 기준 | 부품 종류별 기준 파일 **`rules/parts-criteria.md`** (PART-C 번호, 사용자 피드백으로 수정). 처음 범위: 전원 IC(LDO·벅·부스트·충전), 스위칭·보호(MOSFET·다이오드·TVS). 결과에 `criteria: [{id, result: pass|warn|fail|unchecked, detail, source}]` | 계획 Task 1 |
+
+배경 (8번): "3.3V LDO 추천" 요청은 USB 전원이냐 배터리냐에 따라 드롭아웃 중요도가 달라 보이지만, 사용자 판단대로 **조건에 맞는지 판정은 parts**, **조건(전원·부하 전류)을 정하는 건 요청자(sch-pcb)**. Claude·Codex 교차 검토 결론이 같았다. 두 쪽 모두 "USB면 드롭아웃 무관"은 VBUS 강하·앞단 다이오드 때문에 위험하다고 지적 → 검사를 조건으로 끄지 않고 항상 최악 조건에서 계산(PART-C01).
+
+`conditions` 형식 변경 (7장 대체): 값마다 출처.
+```yaml
+conditions:
+  vin_min_V: {value: 3.0, from: spec, path: power.source, note: "Li-Po 방전 종지 (배터리 데이터시트 출처)"}
+  iout_max_mA: {value: 300, from: request}
+```
+
+검사기 추가 규칙: `criteria[].id`가 `rules/parts-criteria.md`·`soft-rules.md`에 있는 ID, `criteria` 결과 `fail` → `verdict: fail`, `warn` → `verdict`가 `pass`면 오류, `conditions[*].from`이 `assumed`인데 `verdict: pass` → 오류, `read_from_graph: true` 값이 있는 부품이 `pass` → 오류, 핵심 부품은 `package`·`footprint`·`hand_solder`·`price` 필수, `distributors.eleparts`는 핵심 부품에만 필수.

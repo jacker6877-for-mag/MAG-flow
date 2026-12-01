@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.13 표준 라이브러리 + PyYAML(이미 사용 중), unittest(`test_bus.py`), assert 스크립트(`test_check_*.py` 관례), Claude Code CLI, Codex CLI.
 
-**Spec:** `docs/superpowers/specs/2026-12-01-parts-verifier-design.md` (14·15장 포함)
+**Spec:** `docs/superpowers/specs/2026-12-01-parts-verifier-design.md` (14·15·16장 포함). 규칙: `rules/soft-rules.md` PART-S04~S08, `rules/parts-criteria.md` (PART-C)
 
 ## Global Constraints
 
@@ -17,9 +17,9 @@
 - 수치·부품번호에는 출처(URL·위치·조회일). 추측으로 채우지 않는다 — 검사기가 강제.
 - 외부 주문·결제 절대 금지. 에이전트 프롬프트에도 명시.
 - 파일 삭제 금지 (`_trash/`로 이동).
-- 확정본 경로: `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml` [사용자 결정]. 작업 자료: `02-PCB/_temp/<req_id>/` (재개마다 task_id가 바뀌므로 요청 단위 폴더) [내 판단 — 설계 6.4의 `<task_id>`를 이것으로 정정, Task 6].
+- 확정본 경로: `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml` [사용자 결정]. 작업 자료: `02-PCB/_temp/<req_id>/` (재개마다 task_id가 바뀌므로 요청 단위 폴더) [내 판단 — 설계 6.4의 `<task_id>`를 이것으로 정정 완료(설계 16장)].
 - `shared/bus/agents.yaml`의 parts 값(도구 `Read, Write, Grep, Glob, WebFetch, WebSearch`, MCP 없음)은 바꾸지 않는다.
-- 실제 `claude -p`·`codex exec` 실행은 비용이 들므로 Task 7에서 사용자 승인 뒤에만.
+- 실제 `claude -p`·`codex exec` 실행은 비용이 들므로 Task 9에서 사용자 승인 뒤에만.
 - 시험 실행: worktree 루트에서 `python scripts/test_bus.py`, `python scripts/test_check_parts_verified.py`.
 
 ## Review Focus
@@ -42,11 +42,12 @@
 
 **Interfaces:**
 - Produces: `check_parts_verified.check(data: dict) -> list[str]` (오류 문구 목록, 비면 통과). `check_parts_verified.PATH_PREFIX = "02-PCB/05-Datasheet/"`. CLI `python scripts/check_parts_verified.py <file>` → 오류 출력, 있으면 exit 1.
-- Produces: `test_fixtures_parts.BASE: dict` (핵심 IC 1개 pass·pending, 수동 소자 1개 pass·agent, fail 부품 1개 none — 순서대로 `parts[0..2]`), `test_fixtures_parts.approved() -> dict` (BASE 복사본에서 `parts[0].approval = {by: user, decision: approved, date: "2026-12-01"}`). Task 3·4가 import.
+- Produces: `check_parts_verified.rule_ids() -> set[str]`.
+- Produces: `test_fixtures_parts.BASE: dict` (핵심 IC 1개 pass·pending — `package`·`footprint`·`hand_solder`·`price`·`distributors.eleparts`·`criteria=[{id: PART-C10, result: pass, ...}]` 포함, 수동 소자 1개 pass·agent, fail 부품 1개 none — 순서대로 `parts[0..2]`; `conditions.vin_min_V = {value, from: spec, path}`), `test_fixtures_parts.approved() -> dict` (BASE 복사본에서 `parts[0].approval = {by: user, decision: approved, date: "2026-12-01"}`). Task 3·4가 import.
 
 - [ ] **Step 1: 계약 문서 `shared/contracts/parts.md` 작성**
 
-설계 7장 형식 + 8장 규칙을 사람용으로. 선택 필드(설계 14·15장):
+설계 7장 형식 + 8장 규칙 + **16장 추가 필드**(`conditions` 값별 출처, `package`, `footprint`, `hand_solder`, `price`, `distributors.eleparts`, `criteria[]`, `read_from_graph`)를 사람용으로. 선택 필드(설계 14·15장):
 `found_by: [claude|codex, ...]`, `previously_approved: {file, project, date}`, 최상위 `ranking: [{mpn, rank, reason}]`, 최상위 `cross_check: {codex: done|failed|skip, note}`.
 `approval`: `{by: agent|user|pending|none, decision: approved|rejected (by=user일 때 필수), date (by=user일 때 필수)}`.
 
@@ -77,7 +78,20 @@ bad(lambda d: d["parts"][0]["lifecycle"].update(value="nrnd"))                  
 bad(lambda d: d["parts"][0].update(found_by=["gpt"]))                               # 선택 필드 형식
 bad(lambda d: d.update(ranking=[{"mpn": "없는부품", "rank": 1, "reason": "x"}]))     # ranking mpn은 parts 안
 bad(lambda d: d["parts"].__setitem__(0, "문자열"))                                   # 타입 오류도 예외 없이 오류 문구
+# 16장 추가 규칙
+bad(lambda d: d["parts"][0]["criteria"].append({"id": "PART-C99", "result": "pass"}))  # 없는 기준 ID
+bad(lambda d: d["parts"][0]["criteria"][0].update(result="fail"))                    # fail 기준인데 pass
+bad(lambda d: d["parts"][0]["criteria"][0].update(result="warn"))                    # warn 기준인데 pass
+bad(lambda d: d["conditions"]["vin_min_V"].update({"from": "assumed"}))              # 가정 조건인데 pass 부품 있음
+bad(lambda d: d["conditions"]["vin_min_V"].pop("from"))                               # 조건 출처 없음
+bad(lambda d: d["parts"][0]["specs"][0].update(read_from_graph=True))                 # 그래프 값인데 pass
+bad(lambda d: d["parts"][0].pop("footprint"))                                         # 핵심 부품 footprint 필수
+bad(lambda d: d["parts"][0].update(hand_solder="so-so"))                              # enum
+bad(lambda d: d["parts"][0]["price"]["prod"].pop("source"))                          # 가격 출처
+bad(lambda d: d["parts"][0]["distributors"].pop("eleparts"))                         # 핵심 부품 엘레파츠 필수
 ```
+
+기준 ID 목록은 `check_parts_verified.rule_ids() -> set[str]`가 `rules/parts-criteria.md`·`rules/soft-rules.md`에서 정규식 `PART-[CS][0-9]+`로 뽑는다 (`assert "PART-C10" in rule_ids() and "PART-S07" in rule_ids()`).
 
 통과 사례: `alternatives=[]` + `alternatives_reason`, `tier=None` + `tier_reason`, `approval={"by":"user","decision":"rejected","date":"2026-12-01"}` 각각 `check(...) == []`.
 CLI: 깨진 데이터를 임시 파일에 써서 `subprocess.run([sys.executable, CHECKER, tmp]).returncode == 1`. 마지막 줄 `print("OK")`.
@@ -159,7 +173,7 @@ git commit -m "parts 결과 형식 계약과 검사기"
 **Interfaces:**
 - Consumes: Task 2 주제, Task 1 `approved()`.
 - Produces:
-  - `bus_flow.codex_exe() -> str | None` — `shutil.which("codex")`. 시험은 모듈 속성을 바꿔 끼운다.
+  - `bus_flow.codex_exe() -> str | None` — `shutil.which("codex")`, 없으면 `%LOCALAPPDATA%/OpenAI/Codex/bin/*/codex.exe` 중 수정 시각 최신. 시험은 모듈 속성을 바꿔 끼운다.
   - `owner_available(reg, "codex", ...)` → `codex_exe() is not None` (`.claude/agents/codex.md`·`--agents` 목록과 무관).
   - 요청 필드 `companion: str | None` (Codex 하위 req_id), `companion_skip: str | None` (건너뛴 사유).
   - `claude_launcher`: 주제 담당이 `codex`면 `[sys.executable, <scripts>/codex_agent.py, <project>, <req_id>, <task_id>]`를 `cwd=REPO`로 Popen (Task 5).
@@ -201,17 +215,47 @@ git commit -m "parts 결과 형식 계약과 검사기"
   - `main(project: Path, req_id: str, task_id: str) -> int` — `CODEX_CMD` 실행(`cwd=REPO`) → 파싱 성공 시 `02-PCB/_temp/<부모 req_id>/codex_candidates.yaml` + 결과 JSON(`agent: codex`, `status: done`, `artifacts: [{type: codex_candidates_yaml, path, summary}]`), 실패 시 결과 JSON `status: failed` + 사유. stdout `{"total_cost_usd": null}`.
 - [ ] **Step 1: 실패하는 시험** — `test_parse_output`: 설명문 + ```yaml 블록 → dict, 블록 없음 → None, `candidates` 없음 → None. `test_build_prompt`: 목표·spec 경로·`추측 금지`·`주문 금지` 포함. `test_main_fake_codex`: `CODEX_CMD`를 가짜 Python 스크립트(정해진 yaml을 `last_msg`에 씀)로 바꿔 `main` → 후보 파일·`done` 결과; 가짜가 exit 1 → `failed` 결과.
 - [ ] **Step 2:** `python scripts/test_bus.py CodexAgentTest` → FAIL.
-- [ ] **Step 3: 플래그 확인 후 구현.** `codex exec --help`로 읽기 전용 샌드박스·웹 검색·마지막 메시지 파일 옵션을 확인해 `CODEX_CMD`에 쓴다. 2026-12-01 확인 시 `codex`가 PATH에 없었다 → 없으면 사용자에게 설치 위치를 묻고, 확인 못 한 플래그는 쓰지 않는다.
+- [ ] **Step 3: 플래그 확인 후 구현.** `codex exec --help`로 읽기 전용 샌드박스·웹 검색·마지막 메시지 파일 옵션을 확인해 `CODEX_CMD`에 쓴다. `codex`는 PATH에 없고 Codex 데스크톱 앱 안에 있다 (2026-12-01 확인: `%LOCALAPPDATA%/OpenAI/Codex/bin/<해시>/codex.exe`, codex-cli 0.171). 확인된 플래그: `exec -s read-only --ephemeral -o <파일> -`(프롬프트는 stdin, 2026-12-01 실제 실행 성공). 웹 검색을 켜는 설정은 `codex exec --help`·`-c` 설정에서 확인해 쓰고, 확인 못 하면 사용자에게 보고.
 - [ ] **Step 4:** `python scripts/test_bus.py CodexAgentTest` → OK, 전체 → OK.
 - [ ] **Step 5: Commit** — `git commit -m "Codex 실행 래퍼"`
 
 ---
 
-### Task 6: 에이전트 정의 + 문서
+### Task 6: 승인 부품 데이터시트 내려받기
+
+**Files:**
+- Create: `scripts/bus_datasheet.py`
+- Modify: `scripts/bus_flow.py` (`_finish`: `done`이고 `parts_verified_yaml` 산출물이 있으면 호출)
+- Test: `scripts/test_bus.py` (새 클래스 `DatasheetTest`)
+
+**Interfaces:**
+- Produces: `bus_datasheet.fetch_approved(project: Path, rel: str, get=None) -> dict` — 판정 파일에서 `verdict != fail`이고 (`approval.by == agent` 또는 `approval.decision == approved`)인 부품의 `datasheet.url`을 받아 `02-PCB/05-Datasheet/<제조사>_<MPN>.pdf`에 저장(파일 이름에 못 쓰는 문자와 공백은 `_`), `05-Datasheet/datasheets.json`을 갱신해 그 항목들을 반환. 항목 `{file, sha256, url, date, error}`. 같은 url로 이미 받은 파일이 있으면 다시 받지 않음. 내용이 `%PDF`로 시작하지 않으면 저장하지 않고 `error: "PDF 아님"`.
+- `get(url) -> bytes`는 시험에서 바꿔 끼운다. 기본은 `urllib.request`, 시간 제한 30초, User-Agent는 일반 이름(개인 정보 없음).
+- [ ] **Step 1: 실패하는 시험** — `test_saves_approved_only`(승인 1·pending 1·fail 1 → 파일 1개), `test_not_pdf`(HTML 반환 → 파일 없음, error), `test_network_error`(예외 → error 기록, 전파 없음), `test_skip_existing`(두 번째 호출 때 `get` 미호출), `test_finish_calls_fetch`(가짜 에이전트 `done` + 판정 파일 → `datasheets.json` 생김; fetch가 예외를 내도 요청은 `done`).
+- [ ] **Step 2:** FAIL 확인. **Step 3:** 구현. **Step 4:** `python scripts/test_bus.py` 전체 OK.
+- [ ] **Step 5: Commit** — `git commit -m "승인 부품 데이터시트 내려받기"`
+
+---
+
+### Task 7: KiCad 풋프린트 이름 목록
+
+**Files:**
+- Create: `scripts/kicad_footprints.py`
+- Create(생성물): `shared/kicad/footprints.txt`
+- Test: `scripts/test_bus.py` (`KicadFootprintsTest`)
+
+**Interfaces:**
+- Produces: `kicad_footprints.list_footprints(root: Path) -> list[str]` — `<root>/*.pretty/*.kicad_mod` → `"<lib>:<name>"` 정렬 목록. CLI `python scripts/kicad_footprints.py [root]` (기본 `C:/Program Files/KiCad/10.0/share/kicad/footprints`) → `shared/kicad/footprints.txt` (첫 줄 `# KiCad <root> <날짜> <개수>`).
+- [ ] **Step 1: 실패하는 시험** — 임시 폴더 `A.pretty/x.kicad_mod`, `B.pretty/y.kicad_mod`, `C.txt` → `["A:x", "B:y"]`.
+- [ ] **Step 2:** FAIL. **Step 3:** 구현. **Step 4:** 실제 실행 → 항목 수가 15,428개(2026-12-01 확인한 `.kicad_mod` 수)인지 확인.
+- [ ] **Step 5: Commit** — `git commit -m "KiCad 풋프린트 이름 목록"`
+
+---
+
+### Task 8: 에이전트 정의 + 문서
 
 **Files:**
 - Create: `.claude/agents/parts.md`
-- Modify: `docs/superpowers/specs/2026-12-01-parts-verifier-design.md` (6.2·6.4의 `_temp/<task_id>` → `_temp/<req_id>`)
 - Modify: `shared/bus/bus.md` (Codex 동반 요청, returns 강제, parts_verified 검사 한 문단씩)
 - Modify: `docs/HANDOFF.md` (4장 현재 단계, 5장 1번, `parts-verifier.md` → `parts.md`)
 
@@ -221,6 +265,7 @@ git commit -m "parts 결과 형식 계약과 검사기"
   - 절차 (6.2) + 이전 승인 부품 조회 `projects/*/02-PCB/05-Datasheet/parts_verified_*.yaml` — 승인(`decision: approved` 또는 `by: agent`)만, 거절 제외, 판매 상태·재고·분류는 오늘 다시 조회 (15장).
   - Codex 동반: 1차 실행은 자기 후보를 `claude_candidates.yaml`에 쓰고 requests 없이 waiting, 재개 시 `codex_candidates.yaml`과 비교 — Codex 값은 데이터시트를 직접 열어 확인, 값 충돌은 원본 재확인 후 못 정하면 `unresolved`, `found_by`·`ranking`·`cross_check` 기록 (14장).
   - 핵심 부품 판단 (6.3). 승인 질문: 질문 하나, 복수 선택, 선택지 순서 = ranking, "(이전 승인: <프로젝트> <날짜>)", Codex 비교 없으면 문구에 표시.
+  - 판정 기준: `rules/parts-criteria.md`(조건 기록 C00, 최악 조건 C01, 그래프 값 C02)와 `rules/soft-rules.md` PART-S01~S08. 풋프린트는 `shared/kicad/footprints.txt`에서 Grep. 가격은 시제품·양산 두 구간, 핵심 부품은 엘레파츠도 (설계 16장).
   - 출력: `shared/contracts/parts.md` 형식, 확정본 경로, 결과 JSON `artifacts[]`에 `type: parts_verified_yaml`·`summary`·`index`, `checks[]`에 `codex-cross-check`.
   - 금지: 주문·결제, 추측 값, 핵심 부품 `approval.by: agent`, 거절 부품 자동 대체.
 - [ ] **Step 2: 형식 확인** — `python -c "import yaml;t=open('.claude/agents/parts.md',encoding='utf-8').read();print(yaml.safe_load(t.split('---')[1])['name'])"` → `parts`. `python scripts/test_bus.py` → OK.
@@ -229,7 +274,7 @@ git commit -m "parts 결과 형식 계약과 검사기"
 
 ---
 
-### Task 7: 실제 실행 1회 (비용 발생 — 사용자 승인 후)
+### Task 9: 실제 실행 1회 (비용 발생 — 사용자 승인 후)
 
 **Files:** 결과 기록 `docs/evaluations/<실행일>_parts-agent-run.md`
 

@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import bus_core
+import bus_datasheet
 import bus_flow
 import bus_pipeline
 
@@ -101,6 +102,12 @@ def cmd_status(a, project, reg):
     for stage, why in review.items():
         print(f"  {stage}: {why}")
     if not review:
+        print("  없음")
+    print("[데이터시트 없음]")
+    miss = bus_datasheet.missing(project)
+    for m in miss:
+        print(f"  {m}")
+    if not miss:
         print("  없음")
 
 

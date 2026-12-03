@@ -2094,14 +2094,14 @@ class DatasheetTest(BusTestBase):
         d["parts"][1]["datasheet"] = {"url": None}  # 내려받기 대상 아님 (검사기 밖 시험)
         self.put(self.OK, d)
         got = self.ds.fetch_approved(self.p, self.OK, get=self.fake())
-        self.assertEqual([f.name for f in self.pdfs()], ["Example_Inc._EXAMPLE-LDO-33.pdf"])
-        self.assertEqual(sorted(got), ["EXAMPLE-LDO-33"])  # RES는 url 없음, BAD는 fail
+        self.assertEqual([f.name for f in self.pdfs()], ["LDO_ExampleInc._EXAMPLE-LDO-33DBVR.pdf"])
+        self.assertEqual(sorted(got), ["EXAMPLE-LDO-33DBVR"])  # RES는 url 없음, BAD는 fail
         self.assertTrue((self.p / self.DS / "datasheets.json").is_file())
-        self.assertIsNone(got["EXAMPLE-LDO-33"]["error"])
+        self.assertIsNone(got["EXAMPLE-LDO-33DBVR"]["error"])
 
     def test_backslash_name_stays_inside(self):
         d = approved()
-        d["parts"][0].update(mpn="x\..\..\y", manufacturer="..\..")
+        d["parts"][0].update(order_mpn=r"x\..\..\y", manufacturer=r"..\..")
         self.put(self.OK, d)
         self.ds.fetch_approved(self.p, self.OK, get=self.fake())
         root = (self.p / self.DS).resolve()
@@ -2111,12 +2111,12 @@ class DatasheetTest(BusTestBase):
     def test_not_pdf(self):
         got = self.ds.fetch_approved(self.p, self.OK, get=self.fake(b"<html>"))
         self.assertEqual(self.pdfs(), [])
-        self.assertEqual(got["EXAMPLE-LDO-33"]["error"], "PDF 아님")
+        self.assertIn("PDF 아님", got["EXAMPLE-LDO-33DBVR"]["error"])
 
     def test_network_error(self):
         got = self.ds.fetch_approved(self.p, self.OK, get=self.fake(OSError("끊김")))
         self.assertEqual(self.pdfs(), [])
-        self.assertIn("끊김", got["EXAMPLE-LDO-33"]["error"])
+        self.assertIn("끊김", got["EXAMPLE-LDO-33DBVR"]["error"])
 
     def test_default_get_rejects_non_http(self):
         d = approved()
@@ -2125,7 +2125,7 @@ class DatasheetTest(BusTestBase):
         d["parts"][0]["datasheet"]["url"] = pdf.resolve().as_uri()
         self.put(self.OK, d)
         got = self.ds.fetch_approved(self.p, self.OK, get=self.ds._urllib_get)
-        self.assertIn("허용 안 된 URL", got["EXAMPLE-LDO-33"]["error"])
+        self.assertIn("허용 안 된 URL", got["EXAMPLE-LDO-33DBVR"]["error"])
         self.assertEqual(self.pdfs(), [])
 
     def test_skip_existing(self):
@@ -2139,6 +2139,35 @@ class DatasheetTest(BusTestBase):
         got = self.run_one([{"status": "done", "artifacts": [self.art()]}])
         self.assertEqual(got["status"], "done")
         self.assertTrue((self.p / self.DS / "datasheets.json").is_file())
+
+    def test_file_name(self):
+        name, note = self.ds.file_name({"part_class": "AudioAmp", "manufacturer": "Analog Devices / Maxim",
+                                         "order_mpn": "MAX98357AETE+T"})
+        self.assertEqual((name, note), ("AudioAmp_AnalogDevices-Maxim_MAX98357AETE+T.pdf", None))
+        name, note = self.ds.file_name({"manufacturer": "X", "mpn": "A:B"})
+        self.assertEqual(name, "Other_X_A-B.pdf")
+        self.assertIn("order_mpn", note)
+
+    def test_copy_fallback(self):
+        d = approved()
+        d["parts"][0]["datasheet"]["copy_url"] = "https://example.com/copy.pdf"
+        self.put(self.OK, d)
+        get = lambda url: b"%PDF-copy" if "copy" in url else b"<html>"
+        got = self.ds.fetch_approved(self.p, self.OK, get=get)["EXAMPLE-LDO-33DBVR"]
+        self.assertEqual((got["error"], got["copy"]), (None, True))
+        self.assertTrue(got["file"].endswith("_EXAMPLE-LDO-33DBVR_copy.pdf"))
+
+    def test_both_fail_error_and_status(self):
+        d = approved()
+        d["parts"][0]["datasheet"]["copy_url"] = "https://example.com/copy.pdf"
+        self.put(self.OK, d)
+        got = self.ds.fetch_approved(self.p, self.OK, get=self.fake(OSError("끊김")))["EXAMPLE-LDO-33DBVR"]
+        self.assertIn("공식 실패", got["error"])
+        self.assertIn("사본 실패", got["error"])
+        out = subprocess.run([sys.executable, str(CliTest.ROOT / "scripts" / "bus.py"), "status",
+                              "--project-dir", str(self.p)], capture_output=True, encoding="utf-8").stdout
+        self.assertIn("[데이터시트 없음]", out)
+        self.assertIn("EXAMPLE-LDO-33DBVR: 공식 실패", out)
 
     def test_finish_survives_fetch_error(self):
         def boom(*a, **k):

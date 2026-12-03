@@ -28,11 +28,29 @@ DEFAULT_GET = _urllib_get  # 시험은 이것을 가짜로 바꿔 네트워크�
 
 
 def _safe(s) -> str:
-    return re.sub(r'[\/:*?"<>|\s\x00-\x1f]', "_", str(s))
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", str(s))
+
+
+def file_name(p) -> tuple[str, str | None]:
+    """<part_class>_<제조사 공백 제거>_<order_mpn>.pdf (설계 17장 2). 빠진 값이 있으면 note."""
+    miss = [k for k in ("part_class", "order_mpn") if not p.get(k)]
+    maker = re.sub(r"\s", "", str(p.get("manufacturer")))
+    name = f"{_safe(p.get('part_class') or 'Other')}_{_safe(maker)}_{_safe(p.get('order_mpn') or p.get('mpn'))}.pdf"
+    return name, (f"{', '.join(miss)} 없음: 대체 이름 사용" if miss else None)
+
+
+def _download(get, url, path):
+    body = get(url)
+    if not body.startswith(b"%PDF"):
+        raise ValueError("PDF 아님")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    return hashlib.sha256(body).hexdigest()
 
 
 def fetch_approved(project, rel, get=None) -> dict:
-    """판정 파일(rel)의 승인 부품 데이터시트를 받아 {mpn: {file, sha256, url, date, error}}를 돌려준다."""
+    """판정 파일(rel)의 승인 부품 데이터시트를 받아 {order_mpn: {file, sha256, url, date, error, copy?, note?}}를 돌려준다.
+    공식 url이 실패하면 copy_url(유통사 사본)로 받고 파일명 끝에 _copy를 붙인다."""
     get = get or DEFAULT_GET
     root = Path(project)
     data = yaml.safe_load((root / rel).read_text(encoding="utf-8"))
@@ -42,31 +60,37 @@ def fetch_approved(project, rel, get=None) -> dict:
     got = {}
     for p in data.get("parts") or []:
         ap = p.get("approval") or {}
-        url = (p.get("datasheet") or {}).get("url")
-        if p.get("verdict") == "fail" or not url or not (ap.get("by") == "agent" or ap.get("decision") == "approved"):
+        ds = p.get("datasheet") or {}
+        url, copy_url = ds.get("url"), ds.get("copy_url")
+        if p.get("verdict") == "fail" or not (url or copy_url) or not (ap.get("by") == "agent" or ap.get("decision") == "approved"):
             continue
-        mpn = str(p.get("mpn"))
-        name = f"{_safe(p.get('manufacturer'))}_{_safe(mpn)}.pdf"
-        if (d / name).resolve().parent != d.resolve():
-            got[mpn] = {"file": None, "sha256": None, "url": url, "date": datetime.date.today().isoformat(),
-                        "error": "파일 이름이 05-Datasheet 밖을 가리킴"}
-            continue
-        old = index.get(mpn) or {}
-        if old.get("url") == url and not old.get("error") and (d / name).is_file():
-            got[mpn] = old
-            continue
+        key = str(p.get("order_mpn") or p.get("mpn"))
+        name, note = file_name(p)
         ent = {"file": None, "sha256": None, "url": url, "date": datetime.date.today().isoformat(), "error": None}
-        try:
-            body = get(url)
-            if not body.startswith(b"%PDF"):
-                ent["error"] = "PDF 아님"
-            else:
-                d.mkdir(parents=True, exist_ok=True)
-                (d / name).write_bytes(body)
-                ent["file"], ent["sha256"] = f"{DS_DIR}/{name}", hashlib.sha256(body).hexdigest()
-        except Exception as e:  # 네트워크·형식 오류는 항목에 기록하고 계속한다
-            ent["error"] = f"내려받기 실패: {e}"
-        got[mpn] = ent
+        if note:
+            ent["note"] = note
+        if (d / name).resolve().parent != d.resolve():
+            got[key] = {**ent, "error": "파일 이름이 05-Datasheet 밖을 가리킴"}
+            continue
+        old = index.get(key) or {}
+        if old.get("url") == url and not old.get("error") and old.get("file") and (root / old["file"]).is_file():
+            got[key] = old
+            continue
+        errs = []
+        for u, n, is_copy in ((url, name, False), (copy_url, name[:-4] + "_copy.pdf", True)):
+            if not u:
+                continue
+            try:  # 네트워크·형식 오류는 기록하고 다음 주소로
+                ent["sha256"] = _download(get, u, d / n)
+                ent["file"] = f"{DS_DIR}/{n}"
+                if is_copy:
+                    ent.update(copy=True, copy_url=u)
+                break
+            except Exception as e:
+                errs.append(f"{'사본' if is_copy else '공식'} 실패: {e}")
+        if not ent["file"]:
+            ent["error"] = "; ".join(errs)
+        got[key] = ent
     if got:
         index.update(got)
         d.mkdir(parents=True, exist_ok=True)
@@ -74,3 +98,10 @@ def fetch_approved(project, rel, get=None) -> dict:
         tmp.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, index_f)
     return got
+
+
+def missing(project) -> list[str]:
+    """datasheets.json에서 받지 못한 항목: ["<order_mpn>: <오류>"]."""
+    f = Path(project) / DS_DIR / "datasheets.json"
+    index = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    return [f"{k}: {v['error']}" for k, v in index.items() if isinstance(v, dict) and v.get("error")]

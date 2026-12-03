@@ -152,7 +152,7 @@ class PdfFlowTest(unittest.TestCase):
         self.assertIn("Codex: 2 µA (typ) / 5 µA (max)", html)
         self.assertIn("최종 추천: <b>A</b>", html)
         self.assertNotIn("VIN max", html)                                # 조건 표 없음
-        self.assertIn('href="https://x.example/a.pdf#page=1"', html)      # 쪽 → 공식 데이터시트 그 쪽
+        self.assertIn(f'href="{(self.tmp / "a.pdf").resolve().as_uri()}#page=1"', html)  # 쪽 → 로컬 PDF 그 쪽
         self.assertNotIn("검증 기록", html)
 
 

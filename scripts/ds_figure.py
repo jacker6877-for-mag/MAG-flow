@@ -334,13 +334,11 @@ def build_html(cmp_path, out) -> str:
 
     href, odir = {}, Path(out).resolve().parent
     for p in cmp["parts"]:
-        if p.get("url"):  # 공식 URL이면 어디서 열어도(앱·휴대폰) 그 쪽이 열린다
-            href[p["mpn"]] = p["url"]
-            continue
-        final = sorted(odir.glob(f"*_{p['mpn']}.pdf"))  # 05-Datasheet 확정 사본(<분류>_<제조사>_<주문품번>.pdf)이 있으면 그쪽, _temp는 정리되므로
+        # 로컬 PDF의 절대 file:// 주소 + #page=N (사용자 요청: 웹이 아니라 로컬 PDF). 05-Datasheet 확정 사본 우선 — _temp는 정리되므로
+        final = sorted(odir.glob(f"*_{p['mpn']}.pdf"))
         pdf = final[0] if final else Path(p.get("pdf") or "")
         pdf = pdf if pdf.is_absolute() else REPO / pdf
-        href[p["mpn"]] = Path(os.path.relpath(pdf, odir)).as_posix() if final or p.get("pdf") else None
+        href[p["mpn"]] = pdf.resolve().as_uri() if pdf.is_file() else p.get("url")
 
     def cell(rid, m, brief=False):
         k = f"{rid}|{m}"

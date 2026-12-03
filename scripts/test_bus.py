@@ -2151,6 +2151,74 @@ class DatasheetTest(BusTestBase):
         self.assertEqual(got["status"], "done")
 
 
+class PartsCostTest(BusTestBase):
+    """단가 계산: 구간 선택, MOQ, Extended 부품비 배분, 환산, 값 없음."""
+    OK = "02-PCB/05-Datasheet/parts_verified_X.yaml"
+    put, art, run_one = PartsResultTest.put, PartsResultTest.art, PartsResultTest.run_one
+
+    def setUp(self):
+        super().setUp()
+        for t in self.reg["topics"].values():
+            t.pop("cross_check", None)
+        import parts_cost
+        self.pc = parts_cost
+
+    def data(self, site="digikey", **s):
+        d = approved()
+        d["parts"][0]["purchase"][site].update(s)
+        return d
+
+    def cell(self, d, n, site="digikey", part="EXAMPLE-LDO-33DBVR"):
+        return self.pc.compute(d, n, n)[part][site]["proto"]
+
+    def test_break_boundary(self):
+        d = self.data(price_breaks=[{"qty": 10, "unit_price": 0.5}, {"qty": 1, "unit_price": 1.0}])
+        self.assertEqual(self.cell(d, 9)["break_price"], 1.0)
+        self.assertEqual(self.cell(d, 10)["break_price"], 0.5)
+        self.assertEqual(self.cell(d, 10)["effective_unit_krw"], 700)  # 0.5 USD × 1400
+
+    def test_below_smallest_break_uses_smallest(self):
+        d = self.data(price_breaks=[{"qty": 10, "unit_price": 0.5}])
+        self.assertEqual(self.cell(d, 3)["break_price"], 0.5)
+
+    def test_moq_over_n(self):
+        c = self.cell(approved(), 2, site="lcsc")  # moq 5, 0.1 USD
+        self.assertEqual((c["buy_qty"], c["effective_unit"]), (5, 0.25))
+
+    def test_extended_fee_lcsc_only(self):
+        d = approved()
+        d["parts"][0]["jlc_extended_fee_usd"] = 3
+        self.assertEqual(self.cell(d, 10, site="lcsc")["effective_unit"], 0.4)  # 0.1 + 3/10
+        self.assertEqual(self.cell(d, 10)["effective_unit"], 0.2)
+
+    def test_krw_unchanged(self):
+        c = self.cell(approved(), 5, site="eleparts")
+        self.assertEqual((c["effective_unit"], c["effective_unit_krw"]), (100, 100))
+
+    def test_no_price_null(self):
+        d = approved()
+        d["parts"][0]["purchase"]["mouser"] = {"unresolved": True, "note": "x"}
+        c = self.cell(d, 5, site="mouser")
+        self.assertIsNone(c["effective_unit"])
+        self.assertIn("note", c)
+
+    def test_unapproved_skipped(self):
+        self.assertEqual(sorted(self.pc.compute(BASE, 5, 1000)), ["EXAMPLE-RES-10K-0603"])
+
+    def test_quantities_from_spec(self):
+        self.assertEqual(self.pc.quantities(self.p), (5, 1000))  # spec에 수량 없음 → 기본값
+        (self.p / "00-Spec/spec.yaml").write_text("overview: {quantity: 소량 10~100}\n", encoding="utf-8")
+        self.assertEqual(self.pc.quantities(self.p), (10, 1000))
+
+    def test_finish_writes_cost(self):
+        self.put(self.OK, approved())
+        got = self.run_one([{"status": "done", "artifacts": [self.art()]}])
+        self.assertEqual(got["status"], "done")
+        out = yaml.safe_load((self.p / "02-PCB/05-Datasheet/parts_cost_R-20261201-0001.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(out["quantity"], {"proto": 5, "prod": 1000})
+        self.assertIn("EXAMPLE-LDO-33DBVR", out["parts"])
+
+
 class KicadFootprintsTest(unittest.TestCase):
     def test_list_footprints_lists_pretty_kicad_mod_sorted(self):
         import kicad_footprints

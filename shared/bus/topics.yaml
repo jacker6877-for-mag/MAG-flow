@@ -13,6 +13,10 @@ topics:
     owner: codex
     needs: [spec]
     returns: codex_candidates_yaml
+  codex.parts_compare:     # 비교표 독립 추출·대조 (설계 18.1). 입력 compare = _temp/<부모>/compare.yaml
+    owner: codex
+    needs: [compare]
+    returns: codex_compare_yaml
   mech.outline:            # PCB 외곽·고정 구멍·외부 노출 부품 위치
     owner: mech
     needs: [spec]

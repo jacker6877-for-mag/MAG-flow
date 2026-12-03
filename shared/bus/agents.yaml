@@ -5,8 +5,8 @@
 # sch-pcb: 에이전트를 만들 때 KiCad MCP 1개만 담은 shared/bus/mcp/sch-pcb.json을 작성해 mcp_config에 넣는다.
 agents:
   parts:
-    tools: [Read, Write, Grep, Glob, WebFetch, WebSearch]
-    allowed_tools: [WebSearch, WebFetch]
+    tools: [Read, Write, Grep, Glob, WebFetch, WebSearch, Bash]
+    allowed_tools: [WebSearch, WebFetch, "Bash(python scripts/ds_figure.py:*)"]  # Bash는 비교표 도구만 (설계 18장)
     mcp_config: ""
     setting_sources: "project,local"
   bom:

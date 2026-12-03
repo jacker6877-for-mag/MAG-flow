@@ -304,13 +304,31 @@ def _check_result(project, reg, req, owner):
         return None, f"결과 JSON 오류: returns 산출물 없음 ({want})"
     for a in arts:
         if a.get("type") == "parts_verified_yaml":
-            err = _check_parts_artifact(project, a["path"], st)
+            err = _check_parts_artifact(project, a["path"], st, req["req_id"])
             if err:
                 return None, f"parts_verified 오류: {err}"
     return res, None
 
 
-def _check_parts_artifact(project, rel, st):
+def _compare_missing(project, rid):
+    """핵심 부품 승인 카드 전 비교표·검증 기록 (설계 18장). 빠진 것 문구 또는 None."""
+    tmp = Path(project) / "02-PCB" / "_temp" / rid
+    need = [Path(project) / check_parts_verified.PATH_PREFIX / f"compare_{rid}.html", tmp / "compare.yaml", tmp / "verify.json"]
+    lack = [p.relative_to(project).as_posix() for p in need if not p.is_file()]
+    if lack:
+        return "비교표·검증 기록 없음: " + ", ".join(lack) + " (ds_figure.py verify → html)"
+    try:
+        cx = (yaml.safe_load((tmp / "compare.yaml").read_text(encoding="utf-8")) or {}).get("codex") or {}
+    except (OSError, ValueError, yaml.YAMLError, AttributeError) as e:
+        return f"compare.yaml 읽기 실패: {e}"
+    if cx.get("status") not in ("done", "failed", "skip"):
+        return "compare.yaml codex.status(done|failed|skip) 없음: Codex 교차 검증 기록 필요"
+    if cx["status"] == "done" and not (tmp / "diff.json").is_file():
+        return "Codex 대조 기록 없음: ds_figure.py diff 필요"
+    return None
+
+
+def _check_parts_artifact(project, rel, st, rid=None):
     """parts_verified YAML 산출물 검사. 오류 문구 또는 None."""
     f = _inside(project, rel)
     if f is None:
@@ -326,6 +344,10 @@ def _check_parts_artifact(project, rel, st):
         return errs[0] + (f" 외 {len(errs) - 1}건" if len(errs) > 1 else "")
     if st == "done" and any(p.get("approval", {}).get("by") == "pending" for p in data["parts"]):
         return "승인 대기 부품이 있는데 done"
+    if st == "needs_approval" and rid and any(p.get("core") is True and p.get("approval", {}).get("by") == "pending" for p in data["parts"]):
+        if data.get("considered") is None:
+            return "핵심 부품 승인 카드인데 considered[](선정 과정) 없음"
+        return _compare_missing(project, rid)
     return None
 
 

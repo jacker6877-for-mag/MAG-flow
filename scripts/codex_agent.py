@@ -2,6 +2,8 @@
 
 codex exec로 부품 후보를 독립 탐색시켜 02-PCB/_temp/<부모 req_id>/codex_candidates.yaml 로 저장하고
 99-Agent/<task_id>.json 결과를 쓴다. stdout은 {"total_cost_usd": null} 한 줄뿐이다.
+codex.parts_compare(설계 18.1): Claude 값을 지운 빈 비교표를 주고 같은 PDF에서 독립 추출시켜
+codex_compare.yaml로 저장한 뒤 ds_figure.diff로 대조해 diff.json을 남긴다.
 """
 import json
 import re
@@ -13,6 +15,7 @@ import yaml
 
 import bus_core
 import bus_flow
+import ds_figure
 
 TIMEOUT = 900
 
@@ -30,6 +33,40 @@ def build_prompt(req: dict, pre: str) -> str:
         "- 주문 금지: 구매·결제·주문을 하지 않는다.\n"
         "출력은 ```yaml 블록 하나이며 최상위 키는 candidates: (목록)이다. 다른 설명은 블록 밖에 짧게만 쓴다.\n"
     )
+
+
+def blank_compare(cmp: dict) -> dict:
+    """Codex에게 줄 빈 표: 부품·PDF·항목 ID만. Claude가 채운 값·문구·쪽은 넣지 않는다 (독립 추출)."""
+    lab = ds_figure.labels(cmp.get("part_class"))
+    return {"part_class": cmp.get("part_class"), "conditions": cmp.get("conditions"),
+            "parts": [{"mpn": p["mpn"], "pdf": p["pdf"]} for p in cmp.get("parts", [])],
+            "rows": [{"id": r["id"], "label": r.get("label") or (lab.get(r["id"]) or {}).get("label") or r["id"]}
+                     for r in cmp.get("rows", []) if not (lab.get(r["id"]) or {}).get("figure")
+                     and not any((c or {}).get("from") == "purchase" or (c or {}).get("image")
+                                 for c in (r.get("cells") or {}).values())]}
+
+
+def build_compare_prompt(blank: dict) -> str:
+    return (
+        "부품 데이터시트 비교표의 빈 칸을 채운다. 아래 부품마다 주어진 PDF(저장소 기준 경로)만 근거로 쓴다. 웹 검색 금지.\n"
+        "PDF 쪽 텍스트는 `python -X utf8 scripts/ds_figure.py text <pdf> <쪽>`, 문구 위치는 "
+        "`python -X utf8 scripts/ds_figure.py find <pdf> <문구>`로 읽는다.\n"
+        "- 칸 형식: {min, typ, max, unit, cond, page, loc, quote} 중 데이터시트에 있는 것만. 숫자는 표에 쓰인 그대로(단위 변환·반올림 금지).\n"
+        "- quote는 그 쪽 텍스트에서 그대로 복사한 문구(값이 들어 있는 줄). 문자 값(패키지 이름 등)은 value에.\n"
+        "- 시험 조건이 여럿이면 conditions에 가장 가까운 조건의 값을 쓰고 cond에 조건을 적는다.\n"
+        "- 찾지 못하면 {unresolved: true, note}. 추측 금지.\n"
+        "출력은 ```yaml 블록 하나, 최상위 키 rows: [{id, cells: {<mpn>: 칸}}] (아래 항목 id 전부).\n\n"
+        + yaml.safe_dump(blank, allow_unicode=True, sort_keys=False)
+    )
+
+
+def parse_compare(text: str):
+    blocks = re.findall(r"```ya?ml\s*\n(.*?)```", text, re.S)
+    try:
+        data = yaml.safe_load(blocks[-1]) if blocks else None
+    except yaml.YAMLError:
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("rows"), list) else None
 
 
 def parse_output(text: str):
@@ -64,11 +101,11 @@ def _write(project: Path, task_id: str, status: str, summary: str, artifacts=Non
     out.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _run(project: Path, req: dict, work: Path):
-    """(후보 dict, 실패 사유). 성공이면 사유 None."""
+def _run(project: Path, req: dict, work: Path, prompt=None, parse=None):
+    """(결과 dict, 실패 사유). 성공이면 사유 None."""
     last_msg = work / "codex_last_message.txt"
     last_msg.unlink(missing_ok=True)
-    prompt = build_prompt(req, bus_flow._prefix(project))
+    prompt = prompt or build_prompt(req, bus_flow._prefix(project))
     try:
         cmd = CODEX_CMD(prompt, last_msg)
         with open(work / "codex.log", "w", encoding="utf-8", errors="replace") as log:
@@ -84,8 +121,25 @@ def _run(project: Path, req: dict, work: Path):
         text = last_msg.read_text(encoding="utf-8", errors="replace")  # 깨진 바이트 하나로 결과 전체를 잃지 않는다
     except OSError:
         return None, "codex 마지막 메시지 파일 없음"
-    data = parse_output(text)
-    return (data, None) if data else (None, "codex 출력에서 candidates yaml 블록을 읽지 못함")
+    data = (parse or parse_output)(text)
+    return (data, None) if data else (None, "codex 출력에서 yaml 블록을 읽지 못함")
+
+
+def _compare(project: Path, req: dict, work: Path):
+    """codex.parts_compare: (결과 요약, 산출물 경로, 실패 사유)."""
+    src = work / "compare.yaml"
+    if not src.is_file():
+        return None, None, f"compare.yaml 없음: {src.relative_to(project).as_posix()}"
+    cmp = ds_figure.load(src)
+    data, why = _run(project, req, work, build_compare_prompt(blank_compare(cmp)), parse_compare)
+    if why:
+        return None, None, why
+    out = work / "codex_compare.yaml"
+    data = {"parts": cmp["parts"], "part_class": cmp.get("part_class"), "rows": data["rows"]}
+    out.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    d = ds_figure.diff(src, out)
+    return (f"Codex 독립 추출 대조: 같음 {d['same']}, 불일치 {len(d['mismatch'])}, Codex 미추출 {len(d['codex_missing'])} "
+            f"(diff.json)", out, None)
 
 
 def main(project: Path, req_id: str, task_id: str) -> int:
@@ -93,12 +147,19 @@ def main(project: Path, req_id: str, task_id: str) -> int:
         req = bus_core.load(project, req_id)
         work = project / "02-PCB" / "_temp" / (req.get("parent") or req_id)
         work.mkdir(parents=True, exist_ok=True)
-        data, why = _run(project, req, work)
-    except Exception as e:
+        if req.get("topic") == "codex.parts_compare":
+            summary, out, why = _compare(project, req, work)
+            if not why:
+                _write(project, task_id, "done", summary, [{"type": "codex_compare_yaml", "path": out.relative_to(project).as_posix(),
+                                                            "summary": summary}])
+            data = None
+        else:
+            data, why = _run(project, req, work)
+    except (Exception, SystemExit) as e:  # ds_figure는 경로 위반 등을 SystemExit로 알린다
         data, why = None, f"요청 처리 오류: {e!r}"
     if why:
         _write(project, task_id, "failed", why)
-    else:
+    elif data is not None:
         cand = work / "codex_candidates.yaml"
         cand.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
         _write(project, task_id, "done", f"Codex 후보 {len(data['candidates'])}개",

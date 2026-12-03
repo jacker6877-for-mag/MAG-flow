@@ -979,7 +979,7 @@ class TickTest(BusTestBase):
 
     def test_launch_flags_allowed_tools(self):
         parts = self.flow.launch_flags(self.reg, "parts")
-        self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch")
+        self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch,Bash(python scripts/ds_figure.py:*)")
         self.assertNotIn("--allowedTools", self.flow.launch_flags(self.reg, "bom"))
 
     def test_launch_flags_no_mcp(self):
@@ -1866,11 +1866,41 @@ class PartsResultTest(BusTestBase):
             self.assertEqual(got["status"], "failed", path)
             self.assertTrue(got["detail"].startswith("parts_verified 오류"), got["detail"])
 
-    def test_pending_needs_approval_ok(self):
-        self.put(self.OK, BASE)
+    def approval_run(self, data, compare=None):
+        """핵심 부품 승인 카드 실행. compare: compare.yaml의 codex 값 (None이면 비교표 파일을 만들지 않음)."""
+        self.put(self.OK, data)
         ap = [{"question": "승인?", "options": ["승인", "거부"]}]
-        got = self.run_one([{"status": "needs_approval", "approvals": ap, "artifacts": [self.art()]}])
+        self.script({"parts.verify": [{"status": "needs_approval", "approvals": ap, "artifacts": [self.art()]}] * 3})
+        req = self.post("parts.verify", [self.SPEC])
+        rid = req["req_id"]
+        if compare is not None:
+            self.put(f"02-PCB/05-Datasheet/compare_{rid}.html", "<html></html>")
+            self.put(f"02-PCB/_temp/{rid}/compare.yaml", {"codex": compare})
+            self.put(f"02-PCB/_temp/{rid}/verify.json", "{}")
+        self.run_idle()
+        return self.get(req)
+
+    def with_considered(self):
+        d = copy.deepcopy(BASE)
+        d["considered"] = [{"mpn": p["mpn"], "manufacturer": "x", "found_by": "claude", "outcome": "candidate", "reason": "r"}
+                           for p in d["parts"]]
+        return d
+
+    def test_core_approval_needs_compare(self):  # 설계 18장: 비교표·검증 기록 없으면 승인 카드 거부
+        got = self.approval_run(self.with_considered())
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("비교표·검증 기록 없음", got["detail"])
+        got = self.approval_run(BASE, {"status": "skip"})
+        self.assertIn("considered[]", got["detail"])
+        got = self.approval_run(self.with_considered(), {"status": "done"})
+        self.assertIn("ds_figure.py diff", got["detail"])
+        got = self.approval_run(self.with_considered(), {})
+        self.assertIn("codex.status", got["detail"])
+
+    def test_pending_needs_approval_ok(self):
+        got = self.approval_run(self.with_considered(), {"status": "skip", "note": "시험"})
         self.assertEqual(got["status"], "needs_approval")
+        self.put(self.OK, BASE)
         got = self.run_one([{"status": "done", "artifacts": [self.art()]}] * 3)
         self.assertEqual(got["status"], "failed")
         self.assertIn("승인 대기 부품이 있는데 done", got["detail"])
@@ -2062,6 +2092,43 @@ class CodexAgentTest(BusTestBase):
         bus_core.save(self.p, {**self.req, "goal": None, "inputs": None})
         rc, out, res = self.run_main()
         self.assertEqual((rc, res["status"]), (0, "failed"))
+
+    def test_main_parts_compare(self):  # 설계 18.1: 빈 표로 독립 추출 → diff.json
+        import ds_figure
+        cmp = {"part_class": "LDO", "parts": [{"mpn": "A", "pdf": "x.pdf"}], "codex": {"status": "pending"},
+               "rows": [{"id": "iq", "cells": {"A": {"typ": 2, "max": 4, "unit": "µA", "page": 6, "quote": "비밀 문구 2 4"}}},
+                        {"id": "order_mpn", "cells": {"A": {"value": "A-1", "from": "purchase"}}},
+                        {"id": "fig_typical", "cells": {"A": {"image": "a.png"}}}]}
+        work = self.p / "02-PCB" / "_temp" / "R-000"
+        work.mkdir(parents=True)
+        (work / "compare.yaml").write_text(yaml.safe_dump(cmp, allow_unicode=True), encoding="utf-8")
+        bus_core.save(self.p, {**self.req, "topic": "codex.parts_compare"})
+        out = "```yaml\nrows:\n  - id: iq\n    cells:\n      A: {typ: 2, max: 5, unit: µA, page: 6, quote: q}\n```"
+        self.fake(f"Path(sys.argv[1]).write_text({out!r}, encoding='utf-8')")
+        seen = []
+        orig_ok, orig_cmd = ds_figure._out_ok, self.ca.CODEX_CMD
+        ds_figure._out_ok = lambda p: True  # 시험 프로젝트는 저장소 밖 임시 폴더
+        self.ca.CODEX_CMD = lambda prompt, last_msg: seen.append(prompt) or orig_cmd(prompt, last_msg)
+        try:
+            rc, _, res = self.run_main()
+        finally:
+            ds_figure._out_ok = orig_ok
+        self.assertEqual(res["status"], "done", res["summary"])
+        self.assertIn("불일치 1", res["summary"])
+        self.assertEqual(res["artifacts"][0]["type"], "codex_compare_yaml")
+        d = json.loads((work / "diff.json").read_text(encoding="utf-8"))
+        self.assertEqual(d["mismatch"][0]["cell"], "iq|A")
+        self.assertNotIn("비밀 문구", seen[0])  # Claude 값·문구는 Codex에 가지 않는다
+        self.assertIn("id: iq", seen[0])
+        self.assertNotIn("fig_typical", seen[0])
+        self.assertNotIn("order_mpn", seen[0])
+
+    def test_main_parts_compare_no_file(self):
+        bus_core.save(self.p, {**self.req, "topic": "codex.parts_compare"})
+        self.fake("sys.exit(0)")
+        res = self.run_main()[2]
+        self.assertEqual(res["status"], "failed")
+        self.assertIn("compare.yaml 없음", res["summary"])
 
     def test_main_no_exe(self):
         self.ca.CODEX_CMD = self.orig

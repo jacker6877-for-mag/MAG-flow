@@ -52,7 +52,9 @@
    - 2026-12-03: 설계 17장(계획 Task 10~14) 완료 — 결과 형식 v2(분류·주문 품번·구매처 4곳·환율), 단가 계산 `scripts/parts_cost.py`(done 때 `parts_cost_<req_id>.yaml`), 데이터시트 파일명 `<분류>_<제조사>_<주문품번>.pdf`·사본 `_copy` 대체·`status` 표시, 프롬프트 갱신, `--resume` 비용은 누적값 → 실행분으로 기록. 이 브랜치는 아직 master에 병합 전
    - 2026-12-03: 실제 실행 4차(R-20261203-0001, LDO 2개 verify) 완료 2.75 USD — v2 형식·승인·데이터시트·단가 파일 모두 동작. 사용자 피드백: 승인에는 그림 포함 비교표 필수(전형 회로·핀맵·패키지 이미지) → 자동화 설계 필요, 카드 답 메모 칸 필요, PDF 본문은 Read(pages)로 읽게 할 것. 기록 `docs/evaluations/2026-12-01_parts-agent-run.md` 4차
    - 2026-12-03: **비교표 자동화 구현(설계 18·18.1장) 완료, 실측 전** — 항목표 `rules/parts-compare.md`(PART-K v1, 사용자 승인), 도구 `scripts/ds_figure.py`(fetch·page·text·find·crop·verify·diff·html, 시험 `scripts/test_ds_figure.py`, PyMuPDF 필요), 계약 `considered[]`·`approval.note`, `bus.py answer --note`, 게시판 비교표·검증 기록 검사, Codex 독립 추출 `codex.parts_compare`, parts 프롬프트 "비교표" 절, `agents.yaml` parts에 `Bash(python scripts/ds_figure.py:*)`. R-20261203-0001 표를 새 도구로 다시 만듦(원문 확인 26칸 ok, Codex 대조는 skip): `projects/interview-test/02-PCB/05-Datasheet/compare_R-20261203-0001.html`
-   - 다음: 실측 5차(비용 사용자 승인 후) — parts.verify 1회로 PDF 받기·verify·Codex 대조·HTML·카드 거부/통과 확인. `--allowedTools`의 `Bash(...)` 패턴이 실제로 먹는지 이때 확인. 그 뒤 브랜치를 master에 병합
+   - 2026-12-03: 실측 5차(R-20261203-0002) 승인 카드까지 동작 — PDF 받기·verify·Codex 독립 추출(R-20261203-0003, 같음 15·불일치 11 → 원문 재확인, TLV 노이즈 71.5→143 수정)·HTML. 본 실행 2.74 USD. Bash 패턴 동작 확인
+   - 2026-12-03: 사용자 피드백으로 **비교표 형식 v2** (설계 18장 '표 형식 v2', `rules/parts-compare.md` v2) — 추천 맨 위, 조건 영어 표, 검토 부품 3~5개, 불일치 링크·맨 아래 사유, 패키지 L·W·H+도면, 계산·θJA 행·검증 기록 제거, 양산 100개. 5차 표를 v2로 다시 만듦(원 파일 `compare.v1.yaml`·`diff.v1.json` 보관)
+   - 다음: 5차 승인 카드 답(`bus.py answer --note`) → 5차 평가 기록 → 브랜치를 master에 병합
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

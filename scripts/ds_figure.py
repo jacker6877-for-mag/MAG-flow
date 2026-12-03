@@ -77,7 +77,25 @@ def norm(s) -> str:
 
 
 def _numtext(x) -> str:
-    return f"{x:g}" if isinstance(x, float) else str(x)
+    return getattr(x, "src", None) or (f"{x:g}" if isinstance(x, float) else str(x))  # 3.000처럼 원문 표기 유지
+
+
+class _Num(float):
+    """YAML에 쓰인 표기(src)를 기억하는 실수."""
+
+
+class _Loader(yaml.SafeLoader):
+    pass
+
+
+def _float(loader, node):
+    v = _Num(loader.construct_yaml_float(node))
+    v.src = node.value
+    return v
+
+
+_Loader.add_constructor("tag:yaml.org,2002:float", _float)
+yaml.SafeDumper.add_representer(_Num, lambda d, v: d.represent_scalar("tag:yaml.org,2002:float", v.src))
 
 
 BASE_UNITS = ("V", "A", "W", "Hz", "Ω", "F", "s")
@@ -131,7 +149,7 @@ def crop(pdf, n, box, out, dpi=200) -> str:
 # ---- compare.yaml ----
 
 def load(path) -> dict:
-    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return yaml.load(Path(path).read_text(encoding="utf-8"), Loader=_Loader)
 
 
 def _base_dir(cmp_path) -> Path:
@@ -196,14 +214,35 @@ def verify(cmp_path) -> dict:
             res["cells"][f"{rid}|{m}"] = {"status": st, "detail": why}
     for v in res["cells"].values():
         res["counts"][v["status"]] = res["counts"].get(v["status"], 0) + 1
-    res["ok"] = not res["missing_rows"] and not res["counts"].get("fail")
+    n = len(cmp.get("considered") or [])
+    res["form"] = ([] if 3 <= n <= 5 else [f"considered {n}개 (3~5개여야 함)"]) +         ([] if (cmp.get("recommend") or {}).get("mpn") in mpns else ["recommend.mpn 없음 (parts 중 하나)"])
+    res["ok"] = not res["missing_rows"] and not res["counts"].get("fail") and not res["form"]
     (_out(_base_dir(cmp_path) / "verify.json")).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     return res
 
 
-def _key(c) -> tuple:
-    """대조 키: 단위 환산한 min/typ/max. 그림·unresolved는 비교하지 않는다."""
-    return tuple(None if c.get(k) is None else round(to_base(c.get(k), c.get("unit")) or 0, 12) for k in KINDS)
+UNIT_RE = re.compile(r"(?:(?<![\w.])[-−])?\d+(?:\.\d+)?\s*(?:[nuµμmk]?(?:V|A|F|Hz|W|Ω|s)(?![a-zA-Z]))?")
+
+
+def _num_set(c) -> set:
+    """대조용 숫자 집합: min/typ/max와 value 글 속 숫자를 기본 단위로. 단위가 없으면 그대로."""
+    out = {to_base(c[k], c.get("unit")) for k in KINDS if isinstance(c.get(k), (int, float))}
+    v = c.get("value")
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        out.add(to_base(v, c.get("unit")))
+    elif v:
+        for t in UNIT_RE.findall(str(v).replace("−", "-")):
+            m = re.match(r"(-?[\d.]+)\s*(.*)", t)
+            out.add(to_base(float(m.group(1)), m.group(2)) if m.group(2) else float(m.group(1)))
+    return {round(x, 12) for x in out if x is not None}
+
+
+def _same(c, o) -> bool:
+    """한쪽 숫자가 다른 쪽에 모두 들어 있으면 같은 값(필드·표기만 다름). 숫자가 없으면 글 비교."""
+    a, b = _num_set(c), _num_set(o)
+    if a and b:
+        return a <= b or b <= a
+    return not a and not b and norm(c.get("value")) == norm(o.get("value"))
 
 
 def diff(cmp_path, codex_path) -> dict:
@@ -217,46 +256,13 @@ def diff(cmp_path, codex_path) -> dict:
             o = ((brows.get(r["id"]) or {}).get("cells") or {}).get(m)
             if not o or o.get("unresolved"):
                 res["codex_missing"].append(f"{r['id']}|{m}")
-            elif _key(c) != _key(o) or (not _cell_numbers(c) and norm(c.get("value")) != norm(o.get("value"))):
+            elif not _same(c, o):
                 res["mismatch"].append({"cell": f"{r['id']}|{m}", "claude": {k: c.get(k) for k in (*KINDS, "value", "unit", "page")},
                                         "codex": {k: o.get(k) for k in (*KINDS, "value", "unit", "page")}})
             else:
                 res["same"] += 1
     (_out(_base_dir(cmp_path) / "diff.json")).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     return res
-
-
-# ---- 계산값 ----
-
-def _maxv(cell):
-    if not cell or cell.get("unresolved"):
-        return None
-    for k in ("max", "typ", "min"):
-        if cell.get(k) is not None:
-            return to_base(cell[k], cell.get("unit"))
-    return None
-
-
-def calc(cmp) -> dict:
-    """calc 항목 {row_id: {mpn: (값 문자열, 식)}}. 원값은 max(없으면 typ) 기준, 단위는 V·A·°C."""
-    cond = cmp.get("conditions") or {}
-    rows = {r["id"]: r.get("cells") or {} for r in cmp.get("rows", [])}
-    out = {}
-    for item in labels(cmp.get("part_class")).values():
-        f = item.get("calc")
-        if not f or f == "parts_cost":
-            continue
-        out[item["id"]] = {}
-        for p in cmp["parts"]:
-            names = {rid: _maxv(rows[rid].get(p["mpn"])) for rid in re.findall(r"[a-z_]+", f) if rid in rows}
-            names.update(cond)  # 설계 조건(예: 부하 전류 iout_max)이 부품 정격보다 우선
-            expr = re.sub(r"vdo\(max\)", "vdo", f)
-            if any(names.get(n) is None for n in re.findall(r"[a-z_]+", expr)):
-                out[item["id"]][p["mpn"]] = (None, f"계산 불가: {f} (값 없음)")
-                continue
-            v = eval(expr, {"__builtins__": {}}, names)  # 식은 rules 파일(사용자 관리)에서만 온다
-            out[item["id"]][p["mpn"]] = (round(v, 3), f"계산: {f}")
-    return out
 
 
 # ---- HTML ----
@@ -269,7 +275,20 @@ def _img(base, path):
     return f'<img src="data:image/png;base64,{base64.b64encode(f.read_bytes()).decode()}">'
 
 
-def _cell_html(c, st, base, mism):
+def _nums(c) -> str:
+    """숫자 + 단위 + (typ 등). min·max만 있으면 범위 '~'."""
+    u = f" {c['unit']}" if c.get("unit") else ""
+    ks = [k for k in KINDS if c.get(k) is not None]
+    if ks == ["min", "max"]:
+        return f"{_numtext(c['min'])}~{_numtext(c['max'])}{u}"
+    return " / ".join(f"{_numtext(c[k])}{u} ({k})" for k in ks)
+
+
+COND_LABELS = {"vin_min": ("VIN min", "V"), "vin_max": ("VIN max", "V"), "vout": ("VOUT", "V"), "iout_max": ("IOUT max", "A"),
+               "iout_typ": ("IOUT typ", "A"), "ta_min": ("TA min", "°C"), "ta_max": ("TA max", "°C")}
+
+
+def _cell_html(c, st, base, mis_no):
     if c is None:
         return '<span class="bad">없음</span>'
     if c.get("unresolved"):
@@ -277,23 +296,17 @@ def _cell_html(c, st, base, mism):
     if c.get("image"):
         body = _img(base, c["image"])
     else:
-        nums = " / ".join(f"{_numtext(c[k])} {k}" for k in KINDS if c.get(k) is not None)
-        body = " · ".join(H.escape(x) for x in (str(c.get("value") or ""), nums + (" " + str(c["unit"]) if nums and c.get("unit") else "")) if x)
+        v = c.get("value")
+        vt = "" if v is None else f"{v} {c['unit']}" if c.get("unit") and not _cell_numbers(c) else str(v)
+        body = " · ".join(H.escape(x) for x in (vt, _nums(c)) if x)
         if c.get("cond"):
             body += f'<br><small>조건: {H.escape(str(c["cond"]))}</small>'
         if c.get("read_from_graph"):
             body += ' <span class="warn">그래프</span>'
     src = f'<br><small>p.{c.get("page")} {H.escape(str(c.get("loc") or ""))}</small>' if c.get("page") else ""
-    flag = {"ok": "", "figure": "", "external": ' <small>(구매처 값)</small>', "no_text": ' <span class="warn">기계 확인 불가</span>',
-            "fail": ' <span class="bad">원문 미일치</span>'}.get(st, "")
-    if mism:
-        r = c.get("resolved") or {}
-        if r.get("by") == "recheck":
-            flag += f' <span class="warn">Codex와 달랐음 → 원문 재확인: {H.escape(str(r.get("note") or ""))}</span>'
-        else:
-            o = mism["codex"]
-            flag += (f'<div class="mis">불일치 — Codex: {H.escape(" / ".join(f"{_numtext(o[k])} {k}" for k in KINDS if o.get(k) is not None) or str(o.get("value")))}'
-                     f' {H.escape(str(o.get("unit") or ""))} (p.{o.get("page")})</div>')
+    flag = {"no_text": ' <span class="warn">기계 확인 불가</span>', "fail": ' <span class="bad">원문 미일치</span>'}.get(st, "")
+    if mis_no:
+        flag += f' <a class="mis" href="#mis-{mis_no}">불일치</a>'
     return body + src + flag
 
 
@@ -309,41 +322,62 @@ def build_html(cmp_path, out) -> str:
     if d is None and cx.get("status") == "done":
         raise SystemExit("diff.json 없음: Codex 결과가 있으면 먼저 diff")
     mism = {m["cell"]: m for m in (d or {}).get("mismatch", [])}
-    open_mis = [k for k, m in mism.items() if ((_row_cell(cmp, k) or {}).get("resolved") or {}).get("by") != "recheck"]
     lab = labels(cmp.get("part_class"))
     mpns = [p["mpn"] for p in cmp["parts"]]
-    head = "".join(f"<th>{H.escape(m)}</th>" for m in mpns)
+    rows = {r["id"]: r for r in cmp.get("rows", [])}
+    merged = {m for i in lab.values() for m in i.get("with") or []}
+    order = list(mism)  # 불일치 번호 = diff 순서
+
+    def cell(rid, m):
+        k = f"{rid}|{m}"
+        return _cell_html((rows[rid].get("cells") or {}).get(m), v["cells"].get(k, {}).get("status"), base,
+                          order.index(k) + 1 if k in mism else 0)
+
+    def name(rid):
+        return str(rows[rid].get("label") or (lab.get(rid) or {}).get("label") or rid)
+
     body = []
-    for r in cmp.get("rows", []):
-        name = r.get("label") or (lab.get(r["id"]) or {}).get("label") or r["id"]
-        tds = "".join(f'<td>{_cell_html((r.get("cells") or {}).get(m), v["cells"].get(f"{r['id']}|{m}", {}).get("status"), base, mism.get(f"{r['id']}|{m}"))}</td>' for m in mpns)
-        body.append(f"<tr><th>{H.escape(str(name))}</th>{tds}</tr>")
-    for rid, cells in calc(cmp).items():
-        tds = "".join(f'<td>{"-" if cells[m][0] is None else cells[m][0]}<br><small>{H.escape(cells[m][1])}</small></td>' for m in mpns)
-        body.append(f'<tr><th>{H.escape(lab[rid]["label"])}</th>{tds}</tr>')
+    for rid, r in rows.items():
+        if rid in merged:
+            continue
+        tds = []
+        for m in mpns:
+            parts = [f"<b>{H.escape(name(w))}</b> {cell(w, m)}" for w in (lab.get(rid) or {}).get("with") or [] if w in rows]
+            tds.append("<td>" + "<br>".join(parts + [cell(rid, m)]) + "</td>")
+        body.append(f"<tr><th>{H.escape(name(rid))}</th>{''.join(tds)}</tr>")
     body.append(_price_row(cmp, mpns))
-    pr = cmp.get("process") or {}
+    rec = cmp.get("recommend") or {}
+    top = (f'<p class="rec">최종 추천: <b>{H.escape(str(rec.get("mpn")))}</b> — {H.escape(str(rec.get("reason") or ""))}</p>'
+           if rec.get("mpn") else '<p class="mis">⚠ 최종 추천 부품 미기록 (compare.yaml recommend)</p>')
+    if cx.get("status") != "done":
+        top += f'<p class="mis">⚠ Codex 교차 검증 {H.escape(str(cx.get("status") or "미기록"))}: {H.escape(str(cx.get("note") or ""))}</p>'
+    cond = cmp.get("conditions") or {}
+    ch = "".join(f"<th>{H.escape(COND_LABELS.get(k, (k.upper(), ''))[0])}</th>" for k in cond)
+    cd = "".join(f"<td>{_numtext(x)} {COND_LABELS.get(k, ('', ''))[1]}</td>" for k, x in cond.items())
     cons = "".join(f'<tr><td>{H.escape(str(c.get("mpn")))}</td><td>{H.escape(str(c.get("manufacturer") or ""))}</td>'
-                   f'<td>{H.escape(str(c.get("found_by") or ""))}</td><td>{H.escape(str(c.get("outcome") or ""))}</td>'
                    f'<td>{H.escape(str(c.get("reason") or ""))}</td></tr>' for c in cmp.get("considered") or [])
-    cx_line = {"done": "Codex 독립 추출 대조 완료", "failed": "Codex 교차 검증 실패", "skip": "Codex 교차 검증 없음"}.get(cx.get("status"), "Codex 상태 미기록")
-    banner = "" if cx.get("status") == "done" else f'<p class="mis">⚠ {cx_line}: {H.escape(str(cx.get("note") or ""))}</p>'
-    rec = (f"<li>기계 확인(원문 문구·쪽): {json.dumps(v['counts'], ensure_ascii=False)}, 필수 항목 누락 {v['missing_rows'] or '없음'}</li>"
-           f"<li>{cx_line}: 같음 {(d or {}).get('same', '-')}, 불일치 {len(mism)} (원문 재확인 후 남은 것 {len(open_mis)}), Codex 미추출 {len((d or {}).get('codex_missing', []))}</li>"
-           f"<li>최종 검토: {H.escape(str((cmp.get('review') or {}).get('note') or '기록 없음'))}</li>")
+    mis = []
+    for i, k in enumerate(order, 1):
+        rid, m = k.split("|", 1)
+        o, r = mism[k]["codex"], ((_row_cell(cmp, k) or {}).get("resolved") or {})
+        ov = _nums(o) or (f"{o.get('value')} {o.get('unit') or ''}".strip())
+        why = f"원문 재확인: {r.get('note')}" if r.get("by") == "recheck" else "원문 재확인 전"
+        mis.append(f'<li id="mis-{i}"><b>{i}. {H.escape(name(rid) if rid in rows else rid)} — {H.escape(m)}</b><br>'
+                   f'Codex: {H.escape(ov)} (p.{o.get("page")})<br>{H.escape(why)}</li>')
+    mis_html = f"<h3>불일치 사유</h3><ol class='mlist'>{''.join(mis)}</ol>" if mis else ""
     doc = f"""<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>부품 비교 {H.escape(str(cmp.get('req_id')))}</title>
 <style>body{{font-family:sans-serif;margin:24px;max-width:1300px}}table{{border-collapse:collapse;width:100%;margin:8px 0 20px}}
 th,td{{border:1px solid #bbb;padding:6px 8px;vertical-align:top;font-size:14px}}th{{background:#f3f3f3;text-align:left}}
 td img{{max-width:100%;height:auto}}small{{color:#555}}.bad{{color:#c00;font-weight:bold}}.warn{{color:#a60}}
-.mis{{background:#fde8e8;border-left:4px solid #c00;padding:6px 10px;color:#900}}</style>
-<h2>{H.escape(str(cmp.get('title') or '부품 비교'))} — {H.escape(str(cmp.get('req_id')))}</h2>{banner}
-<h3>선정 과정</h3><p><b>조건</b> {H.escape(json.dumps(cmp.get('conditions') or {}, ensure_ascii=False))}</p>
-<p>{H.escape(str(pr.get('summary') or ''))}</p><p><b>순위 기준</b> {H.escape(str(pr.get('ranking_basis') or ''))}</p>
-<table><tr><th>검토한 부품</th><th>제조사</th><th>찾은 쪽</th><th>결과</th><th>사유</th></tr>{cons}</table>
-<h3>비교표</h3><table><tr><th>항목</th>{head}</tr>{''.join(body)}</table>
-<h3>검증 기록</h3><ul>{rec}</ul>"""
+.mis{{color:#c00;font-weight:bold}}.rec{{font-size:18px;background:#e8f4ea;border-left:5px solid #2a7;padding:10px 14px}}
+.mlist{{list-style:none;padding:0}}.mlist li{{margin:8px 0;padding:6px 10px;background:#fdf0f0}}</style>
+<h2>{H.escape(str(cmp.get('title') or '부품 비교'))} — {H.escape(str(cmp.get('req_id')))}</h2>{top}
+<h3>Conditions</h3><table><tr>{ch}</tr><tr>{cd}</tr></table>
+<h3>검토한 부품</h3><table><tr><th>부품명</th><th>제조사</th><th>사유</th></tr>{cons}</table>
+<h3>비교표</h3><table><tr><th>항목</th>{''.join(f"<th>{H.escape(m)}</th>" for m in mpns)}</tr>{''.join(body)}</table>
+{mis_html}"""
     _out(out).write_text(doc, encoding="utf-8")
-    return f"{out} (원문 미일치 {v['counts'].get('fail', 0)}, 남은 불일치 {len(open_mis)})"
+    return f"{out} (원문 미일치 {v['counts'].get('fail', 0)}, 불일치 {len(mism)})"
 
 
 def _row_cell(cmp, key):
@@ -361,7 +395,7 @@ def _price_row(cmp, mpns) -> str:
     import parts_cost
     data = yaml.safe_load((REPO / pv).read_text(encoding="utf-8"))
     q = cmp.get("quantity") or {}
-    got = parts_cost.compute(data, q.get("proto", 5), q.get("prod", 1000), only_approved=False)
+    got = parts_cost.compute(data, q.get("proto", 5), q.get("prod", 100), only_approved=False)
     by_mpn = {p.get("mpn"): str(p.get("order_mpn") or p.get("mpn")) for p in data.get("parts") or []}
     tds = []
     for m in mpns:
@@ -369,7 +403,7 @@ def _price_row(cmp, mpns) -> str:
         won = lambda x: "가격 없음" if x["effective_unit_krw"] is None else f"{round(x['effective_unit_krw']):,}원"
         lines = [f"{s}: {won(c['proto'])} / {won(c['prod'])}" for s, c in sites.items()]
         tds.append("<td>" + "<br>".join(H.escape(x) for x in lines)
-                   + f"<br><small>시제품 {q.get('proto', 5)}개 / 양산 {q.get('prod', 1000)}개 기준, 계산: parts_cost.py</small></td>")
+                   + f"<br><small>시제품 {q.get('proto', 5)}개 / 양산 {q.get('prod', 100)}개 기준, 계산: parts_cost.py</small></td>")
     return "<tr><th>단가 (원, 부품 1개)</th>" + "".join(tds) + "</tr>"
 
 
@@ -396,7 +430,7 @@ def main(argv) -> int:
             print(crop(*a, **opt))
         elif cmd == "verify" and len(a) == 1:
             r = verify(a[0])
-            print(json.dumps({k: r[k] for k in ("ok", "counts", "missing_rows")}, ensure_ascii=False))
+            print(json.dumps({k: r[k] for k in ("ok", "counts", "missing_rows", "form")}, ensure_ascii=False))
             for k, c in r["cells"].items():
                 if c["status"] in ("fail", "no_text"):
                     print(f"  {k}: {c['status']} {c['detail']}")

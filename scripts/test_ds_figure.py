@@ -49,18 +49,31 @@ class PureTest(unittest.TestCase):
         ids = d.required_ids("LDO")
         self.assertIn("iq", ids)
         self.assertIn("fig_typical", ids)
-        self.assertNotIn("vin_hold", ids)
+        self.assertIn("pkg_h", ids)
         self.assertNotIn("price", ids)
 
-    def test_calc_conditions_win(self):
-        cmp = {"part_class": "LDO", "parts": [{"mpn": "A"}],
-               "conditions": {"vin_max": 4.2, "vout": 3.3, "iout_max": 0.5, "ta_max": 40},
-               "rows": [{"id": "vdo", "cells": {"A": {"typ": 150, "max": 215, "unit": "mV"}}},
-                        {"id": "iout_max", "cells": {"A": {"max": 600, "unit": "mA"}}},
-                        {"id": "theta_ja", "cells": {"A": {"max": 200, "unit": "°C/W"}}}]}
-        r = d.calc(cmp)
-        self.assertAlmostEqual(r["vin_hold"]["A"][0], 3.515)
-        self.assertAlmostEqual(r["tj"]["A"][0], 40 + 0.9 * 0.5 * 200)  # 부하 0.5A(조건), 정격 0.6A 아님
+    def test_same_ignores_fields_and_notation(self):
+        self.assertTrue(d._same({"max": 600, "unit": "mA"}, {"value": 600, "unit": "mA"}))          # 필드만 다름
+        self.assertTrue(d._same({"min": 14, "typ": 25, "max": 31, "unit": "µA"}, {"typ": 25, "max": 31, "unit": "µA"}))
+        self.assertTrue(d._same({"min": -0.3, "max": 6.5, "unit": "V"}, {"value": "VIN: −0.3V to 6.5V; TJ 150°C"}))
+        self.assertTrue(d._same({"value": "TSOT-23-5"}, {"value": "TSOT-23-5", "page": 1}))
+        self.assertTrue(d._same({"typ": 0.31, "unit": "V"}, {"value": "310mV"}))
+        self.assertFalse(d._same({"typ": 2, "max": 4, "unit": "µA"}, {"typ": 2, "max": 5, "unit": "µA"}))
+        self.assertFalse(d._same({"value": "Richtek"}, {"value": "TI"}))
+
+    def test_nums_format(self):
+        self.assertEqual(d._nums({"min": -0.3, "max": 6.5, "unit": "V"}), "-0.3~6.5 V")
+        self.assertEqual(d._nums({"typ": 2, "max": 4, "unit": "µA"}), "2 µA (typ) / 4 µA (max)")
+
+    def test_load_keeps_notation(self):
+        p = d.REPO / "projects" / f"_dsfig_n_{uuid.uuid4().hex[:8]}.yaml"
+        try:
+            p.write_text("a: {min: 0.700, max: 3.000, unit: mm}", encoding="utf-8")
+            c = d.load(p)
+            self.assertEqual(d._nums(c["a"]), "0.700~3.000 mm")
+            self.assertIn("3.000", yaml.safe_dump(c))
+        finally:
+            p.unlink()
 
     def test_out_ok(self):
         P = d.REPO / "projects" / "p" / "02-PCB"
@@ -87,6 +100,8 @@ class PdfFlowTest(unittest.TestCase):
                 {"id": "vdo", "cells": {"A": {"typ": 310, "max": 530, "unit": "mV", "page": 1, "quote": "Dropout Voltage VDO 310 530"}}}]
         self.cmp = {"req_id": "R-1", "part_class": "LDO", "parts": [{"mpn": "A", "pdf": str(self.tmp / "a.pdf")}],
                     "conditions": {"vin_max": 4.2, "vout": 3.3, "iout_max": 0.5, "ta_max": 40},
+                    "recommend": {"mpn": "A", "reason": "IQ 최저"},
+                    "considered": [{"mpn": x, "manufacturer": "m", "reason": "r"} for x in ("A", "B", "C")],
                     "codex": {"status": "done"}, "rows": rows}
         self.path = self.tmp / "compare.yaml"
         self.path.write_text(yaml.safe_dump(self.cmp, allow_unicode=True), encoding="utf-8")
@@ -99,6 +114,11 @@ class PdfFlowTest(unittest.TestCase):
         self.assertEqual(r["counts"], {"ok": 2})
         self.assertIn("abs_max", r["missing_rows"])
         self.assertFalse(r["ok"])
+        self.assertEqual(r["form"], [])
+        self.cmp["considered"].pop()
+        self.cmp.pop("recommend")
+        self.path.write_text(yaml.safe_dump(self.cmp, allow_unicode=True), encoding="utf-8")
+        self.assertEqual(len(d.verify(self.path)["form"]), 2)
         self.assertTrue((self.tmp / "verify.json").is_file())
 
     def test_diff_unit_conversion(self):
@@ -124,10 +144,14 @@ class PdfFlowTest(unittest.TestCase):
         cp.write_text(yaml.safe_dump(cx, allow_unicode=True), encoding="utf-8")
         d.diff(self.path, cp)
         msg = d.build_html(self.path, out)
-        self.assertIn("남은 불일치 1", msg)
+        self.assertIn("불일치 1", msg)
         html = out.read_text(encoding="utf-8")
-        self.assertIn("불일치 — Codex: 2 typ / 5 max", html)
-        self.assertIn("3.83", html)  # vin_hold = 3.3 + 0.53
+        self.assertIn('<a class="mis" href="#mis-1">불일치</a>', html)   # 칸에는 표시·링크만
+        self.assertIn('<li id="mis-1">', html)                          # 사유는 맨 아래
+        self.assertIn("Codex: 2 µA (typ) / 5 µA (max)", html)
+        self.assertIn("최종 추천: <b>A</b>", html)
+        self.assertIn("<th>VIN max</th>", html)
+        self.assertNotIn("검증 기록", html)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# 부품 비교표 항목 (PART-K) — v1 2026-12-03 (사용자 승인)
+# 부품 비교표 항목 (PART-K) — v2 2026-12-03 (사용자 피드백: 표 단순화)
 
 > 부품 검증 에이전트(parts)가 핵심 부품 승인 카드 전에 만드는 비교표(`02-PCB/05-Datasheet/compare_<req_id>.html`)의 항목.
 > 설계: `docs/superpowers/specs/2026-12-01-parts-verifier-design.md` 18장. 사용자가 고친다.
@@ -7,7 +7,10 @@
 ## 규칙
 - 값은 **데이터시트에 쓰인 그대로** — 단위·typ/max/min·시험 조건을 함께. 변환·반올림 금지. 칸마다 쪽과 원문 문구(`quote`).
 - 그래프에서 읽은 값은 "그래프" 표시. 표에 값이 없으면 `unresolved`(추측 금지).
-- `calc:` 항목은 에이전트가 쓰지 않는다. 스크립트가 원값 칸으로 계산해 식과 함께 표시한다.
+- `calc:` 항목(단가)은 에이전트가 쓰지 않는다. 스크립트가 계산한다. 양산 단가는 100개 기준(`quantity.prod: 100`).
+- `with:` 항목은 그 그림 행 안에 합쳐 보인다(패키지 크기 + 도면, 외부 부품 + 전형 회로).
+- 표 형식: 최상단에 최종 추천 부품(`recommend`), 조건은 영어 표, 검토한 부품은 3~5개(부품명·제조사·사유).
+  숫자는 `값 단위 (typ)`, min·max만 있으면 `min~max 단위`. Codex와 값이 다른 칸만 '불일치' 표시하고 사유는 문서 맨 아래.
 - 에이전트는 조건상 중요한 항목을 더할 수 있다(`extra`). 표에 없는 분류는 공통 항목 + 에이전트가 정한 항목을 쓰고 결과에 `proposed_items`로 제안한다.
 
 ## 항목
@@ -16,13 +19,16 @@
 common:            # 모든 분류
   - {id: manufacturer, label: 제조사}
   - {id: order_mpn, label: 주문 품번}
-  - {id: package, label: "패키지 이름·크기 (L×W×H max)"}
+  - {id: package, label: 패키지}
+  - {id: pkg_l, label: Length}                 # 몸체 길이, 도면 min/max
+  - {id: pkg_w, label: "Width (리드 포함)"}
+  - {id: pkg_h, label: Height}
   - {id: abs_max, label: 절대 최대 정격 (핵심 항목)}
-  - {id: ext_parts, label: "전형 회로 외부 부품 (값·조건)"}
-  - {id: fig_typical, label: 전형 회로, figure: true}
+  - {id: ext_parts, label: 외부 부품}
+  - {id: fig_typical, label: "전형 회로 (외부 부품)", figure: true, with: [ext_parts]}
   - {id: fig_pinout, label: 핀맵, figure: true}
-  - {id: fig_package, label: 패키지 도면, figure: true}
-  - {id: price, label: "단가 (구매처별, 시제품·양산)", calc: parts_cost}
+  - {id: fig_package, label: "패키지 (크기·도면)", figure: true, with: [package, pkg_l, pkg_w, pkg_h]}
+  - {id: price, label: "단가 (구매처별, 시제품·양산 100개)", calc: parts_cost}
   - {id: stock, label: 재고 (구매처별)}
 classes:
   LDO:
@@ -34,9 +40,6 @@ classes:
     - {id: vin_range, label: 권장 입력 범위}
     - {id: psrr, label: PSRR (주파수별)}
     - {id: noise, label: 출력 노이즈}
-    - {id: theta_ja, label: "θJA (보드 조건)"}
-    - {id: vin_hold, label: 출력 유지 입력 하한, calc: "vout + vdo(max)"}
-    - {id: tj, label: 최대 부하 접합 온도, calc: "ta_max + (vin_max - vout) * iout_max * theta_ja"}
   Buck: &switcher
     - {id: vin_range, label: 권장 입력 범위}
     - {id: iout_max, label: 최대 출력 전류}

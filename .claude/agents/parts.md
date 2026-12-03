@@ -64,13 +64,14 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
 1. 승인 대상 핵심 부품(pass·conditional)마다 PDF를 `fetch <datasheet.url> <P>/02-PCB/_temp/<req_id>/datasheets/<order_mpn>.pdf` (공식 실패 시 `copy_url`).
 2. 항목은 `rules/parts-compare.md`의 common + `part_class` 항목(`calc` 항목·`price`는 쓰지 않음, 스크립트가 계산). 조건상 중요한 항목은 더해도 된다. 표에 없는 분류면 결과 JSON summary에 `proposed_items` 제안.
 3. 값은 `text <pdf> <쪽>` 출력에서 읽고 `quote`는 그 출력에서 **그대로 복사**(값이 들어 있는 줄). 쪽 찾기는 `find`. 그림(전형 회로·핀맵·패키지)은 `page`로 쪽을 보고 `crop`(좌표 pt)으로 `_temp/<req_id>/compare/`에 자른다 — 부품당 그림 3개, 각 다시 자르기 1회까지.
-4. `<P>/02-PCB/_temp/<req_id>/compare.yaml`을 쓴다. 형식은 `projects/interview-test/02-PCB/_temp/R-20261203-0001/compare.yaml`과 같다:
-   `req_id, title, part_class, parts_verified, quantity{proto,prod}, conditions{vin_min, vin_max, vout, iout_max, ta_max …(기본 단위 V·A·°C)}, process{summary, ranking_basis}, considered, parts[{mpn, pdf}], codex{status, note}, review{note}, rows[{id, cells{<mpn>: 칸}}]`.
+4. `<P>/02-PCB/_temp/<req_id>/compare.yaml`을 쓴다. 형식은 `projects/interview-test/02-PCB/_temp/R-20261203-0002/compare.yaml`과 같다:
+   `req_id, title, part_class, parts_verified, quantity{proto, prod: 100}, conditions{vin_min, vin_max, vout, iout_max, ta_max …(기본 단위 V·A·°C)}, recommend{mpn, reason}, considered, parts[{mpn, pdf}], codex{status, note}, review{note}, rows[{id, cells{<mpn>: 칸}}]`.
+   `recommend`는 ranking 1순위와 한 줄 이유. `considered`는 표에 보일 **3~5개** `{mpn, manufacturer, reason}`(후보 + 주요 탈락 부품. 요청 후보가 3개 미만이면 이전 선정 기록·검색에서 본 탈락 부품으로 채운다). 패키지 크기는 도면 표의 `pkg_l`(몸체 길이)·`pkg_w`(리드 포함 폭)·`pkg_h`(높이) 칸에 min/max로.
    칸 = `{min|typ|max, value, unit, cond, page, loc, quote}`(quote는 같은 쪽 문구 여러 개면 목록), 그림 `{image, page, loc}`, 데이터시트 밖 값(주문 품번 등) `{value, from: purchase}`, 못 찾으면 `{unresolved: true, note}`. 숫자는 표에 쓰인 그대로(단위 변환·반올림 금지), 시험 조건은 `cond`에.
-5. `verify <compare.yaml>` → fail 칸은 원문을 다시 읽어 고친다(값을 맞추려고 quote를 지어내지 않는다).
+5. `verify <compare.yaml>` → fail 칸은 원문을 다시 읽어 고친다(값을 맞추려고 quote를 지어내지 않는다). `form` 오류(considered 개수·recommend)도 고친다.
 6. **Codex 독립 추출**: `requests: [{topic: codex.parts_compare, inputs: [{kind: compare, path: 02-PCB/_temp/<req_id>/compare.yaml}], goal: "비교표 독립 추출"}]` + `status: waiting`(compare.yaml의 `codex.status: pending`). 게시판이 Claude 값을 지운 빈 표로 Codex를 돌리고 `diff.json`을 남긴다.
 7. 재개되면 `diff.json`의 불일치 칸마다 원문 쪽을 다시 열어 확인: 내 값이 맞으면 칸에 `resolved: {by: recheck, note: <근거>}`, 틀렸으면 값을 고친다(고친 뒤 다시 verify). Codex 미추출 칸도 원문으로 한 번 더 확인. `codex: {status: done, note}`. Codex 하위 요청이 실패·취소면 `codex: {status: failed, note: <사유>}` (표·카드에 크게 표시됨).
-8. **최종 검토**: 칸 전체를 다시 훑어(재확인 칸·계산 입력값·그림이 해당 부품·패키지 변형과 맞는지) `review.note`에 적고 결과 JSON `checks[]`에 `{name: compare-review, level: soft, result, detail}`.
+8. **최종 검토**: 칸 전체를 다시 훑어(재확인 칸·그림이 해당 부품·패키지 변형과 맞는지) `review.note`에 적고 결과 JSON `checks[]`에 `{name: compare-review, level: soft, result, detail}`.
 9. `html <compare.yaml> <P>/02-PCB/05-Datasheet/compare_<req_id>.html`. 게시판은 이 HTML·`compare.yaml`·`verify.json`(Codex done이면 `diff.json`)이 없으면 승인 카드를 거부한다.
 
 ## 승인 질문 (핵심 부품 중 pass/conditional이 있을 때)

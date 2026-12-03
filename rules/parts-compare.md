@@ -1,0 +1,92 @@
+# 부품 비교표 항목 (PART-K) — v1 2026-12-03 (사용자 승인)
+
+> 부품 검증 에이전트(parts)가 핵심 부품 승인 카드 전에 만드는 비교표(`02-PCB/05-Datasheet/compare_<req_id>.html`)의 항목.
+> 설계: `docs/superpowers/specs/2026-12-01-parts-verifier-design.md` 18장. 사용자가 고친다.
+> 아래 YAML 블록은 `scripts/ds_figure.py`가 읽어 **필수 항목 누락**을 검사한다. 항목을 고칠 때 블록도 같이 고친다.
+
+## 규칙
+- 값은 **데이터시트에 쓰인 그대로** — 단위·typ/max/min·시험 조건을 함께. 변환·반올림 금지. 칸마다 쪽과 원문 문구(`quote`).
+- 그래프에서 읽은 값은 "그래프" 표시. 표에 값이 없으면 `unresolved`(추측 금지).
+- `calc:` 항목은 에이전트가 쓰지 않는다. 스크립트가 원값 칸으로 계산해 식과 함께 표시한다.
+- 에이전트는 조건상 중요한 항목을 더할 수 있다(`extra`). 표에 없는 분류는 공통 항목 + 에이전트가 정한 항목을 쓰고 결과에 `proposed_items`로 제안한다.
+
+## 항목
+
+```yaml
+common:            # 모든 분류
+  - {id: manufacturer, label: 제조사}
+  - {id: order_mpn, label: 주문 품번}
+  - {id: package, label: "패키지 이름·크기 (L×W×H max)"}
+  - {id: abs_max, label: 절대 최대 정격 (핵심 항목)}
+  - {id: ext_parts, label: "전형 회로 외부 부품 (값·조건)"}
+  - {id: fig_typical, label: 전형 회로, figure: true}
+  - {id: fig_pinout, label: 핀맵, figure: true}
+  - {id: fig_package, label: 패키지 도면, figure: true}
+  - {id: price, label: "단가 (구매처별, 시제품·양산)", calc: parts_cost}
+  - {id: stock, label: 재고 (구매처별)}
+classes:
+  LDO:
+    - {id: iq, label: 자체 소비 전류 IQ (무부하)}
+    - {id: ishdn, label: 셧다운 전류}
+    - {id: iout_max, label: 최대 출력 전류}
+    - {id: ilim, label: 전류 제한}
+    - {id: vdo, label: "드롭아웃 (Vout·Iout·온도 조건)"}
+    - {id: vin_range, label: 권장 입력 범위}
+    - {id: psrr, label: PSRR (주파수별)}
+    - {id: noise, label: 출력 노이즈}
+    - {id: theta_ja, label: "θJA (보드 조건)"}
+    - {id: vin_hold, label: 출력 유지 입력 하한, calc: "vout + vdo(max)"}
+    - {id: tj, label: 최대 부하 접합 온도, calc: "ta_max + (vin_max - vout) * iout_max * theta_ja"}
+  Buck: &switcher
+    - {id: vin_range, label: 권장 입력 범위}
+    - {id: iout_max, label: 최대 출력 전류}
+    - {id: iq, label: 자체 소비 전류 IQ (무부하·스위칭 안 함)}
+    - {id: ishdn, label: 셧다운 전류}
+    - {id: fsw, label: 스위칭 주파수}
+    - {id: eff_typ, label: "효율 (iout_typ 조건)"}
+    - {id: eff_light, label: "경부하 효율·모드 (PFM/PSM)"}
+    - {id: inductor, label: "권장 인덕터 (값·포화 전류)"}
+    - {id: ilim, label: 스위치 전류 제한}
+    - {id: theta_ja, label: "θJA (보드 조건)"}
+  Boost: *switcher
+  BuckBoost: *switcher
+  Charger:
+    - {id: vin_range, label: 입력 범위}
+    - {id: ichg, label: "충전 전류 (설정 범위·정확도)"}
+    - {id: vreg, label: "충전 종지 전압 (정확도)"}
+    - {id: iterm, label: 종지 전류}
+    - {id: ibat_leak, label: 배터리 역방향 누설 전류}
+    - {id: thermal_reg, label: 열 조절·NTC 지원}
+    - {id: power_path, label: 파워 패스 유무}
+    - {id: theta_ja, label: "θJA (보드 조건)"}
+  MOSFET:
+    - {id: vds, label: VDS max}
+    - {id: vgs, label: VGS max}
+    - {id: rds_on, label: "RDS(on) (VGS 조건별)"}
+    - {id: vgs_th, label: VGS(th)}
+    - {id: id_max, label: ID (온도 조건)}
+    - {id: qg, label: Qg}
+    - {id: theta_ja, label: "θJA (보드 조건)"}
+  Diode:
+    - {id: vrrm, label: VRRM}
+    - {id: if_avg, label: IF(AV)}
+    - {id: vf, label: "VF (IF 조건)"}
+    - {id: ir, label: "IR (VR·온도 조건)"}
+    - {id: theta_ja, label: "θJA (보드 조건)"}
+  TVS:
+    - {id: vrwm, label: VRWM}
+    - {id: vbr, label: VBR}
+    - {id: vc, label: "VC (IPP 조건)"}
+    - {id: cj, label: 접합 용량}
+    - {id: esd, label: ESD 등급 (IEC 61000-4-2)}
+  AudioAmp:
+    - {id: vdd_range, label: 전원 범위}
+    - {id: pout, label: "출력 (부하·THD+N·VDD 조건)"}
+    - {id: thdn, label: THD+N}
+    - {id: eff, label: 효율}
+    - {id: iq, label: 자체 소비 전류}
+    - {id: ishdn, label: 셧다운 전류}
+    - {id: snr, label: SNR}
+    - {id: interface, label: "입력 인터페이스 (I2S·TDM·아날로그)"}
+    - {id: gain, label: 이득 설정}
+```

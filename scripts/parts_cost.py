@@ -62,13 +62,13 @@ def _cell(site, s, n, fee, rate) -> dict:
     return out
 
 
-def compute(data: dict, proto_qty: int, prod_qty: int) -> dict:
+def compute(data: dict, proto_qty: int, prod_qty: int, only_approved: bool = True) -> dict:
     """{order_mpn: {site: {proto: {...}, prod: {...}}}} — 승인 부품, purchase가 있는 구매처만."""
     rate = (data.get("fx") or {}).get("usd_krw")
     rate = rate if _num(rate) and rate > 0 else None
     res = {}
     for p in data.get("parts") or []:
-        if not _approved(p) or not isinstance(p.get("purchase"), dict):
+        if (only_approved and not _approved(p)) or p.get("verdict") == "fail" or not isinstance(p.get("purchase"), dict):
             continue
         fee = p.get("jlc_extended_fee_usd")
         sites = {}

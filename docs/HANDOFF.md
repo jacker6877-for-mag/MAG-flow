@@ -54,6 +54,7 @@
    - 2026-12-03: **비교표 자동화 구현(설계 18·18.1장) 완료, 실측 전** — 항목표 `rules/parts-compare.md`(PART-K v1, 사용자 승인), 도구 `scripts/ds_figure.py`(fetch·page·text·find·crop·verify·diff·html, 시험 `scripts/test_ds_figure.py`, PyMuPDF 필요), 계약 `considered[]`·`approval.note`, `bus.py answer --note`, 게시판 비교표·검증 기록 검사, Codex 독립 추출 `codex.parts_compare`, parts 프롬프트 "비교표" 절, `agents.yaml` parts에 `Bash(python scripts/ds_figure.py:*)`. R-20261203-0001 표를 새 도구로 다시 만듦(원문 확인 26칸 ok, Codex 대조는 skip): `projects/interview-test/02-PCB/05-Datasheet/compare_R-20261203-0001.html`
    - 2026-12-03: 실측 5차(R-20261203-0002) 승인 카드까지 동작 — PDF 받기·verify·Codex 독립 추출(R-20261203-0003, 같음 15·불일치 11 → 원문 재확인, TLV 노이즈 71.5→143 수정)·HTML. 본 실행 2.74 USD. Bash 패턴 동작 확인
    - 2026-12-03: 사용자 피드백으로 **비교표 형식 v2** (설계 18장 '표 형식 v2', `rules/parts-compare.md` v2) — 추천 맨 위, 조건 영어 표, 검토 부품 3~5개, 불일치 링크·맨 아래 사유, 패키지 L·W·H+도면, 계산·θJA 행·검증 기록 제거, 양산 100개. 5차 표를 v2로 다시 만듦(원 파일 `compare.v1.yaml`·`diff.v1.json` 보관)
+   - 2026-12-03: 피드백 2차로 **표 v3** — 표 안 글은 데이터시트 영어 원문(항목 이름 영어), 쪽 번호 클릭 → 05-Datasheet PDF 그 쪽, 조건 표 삭제, 패키지 칸은 값만(조건·쪽 생략)·도면은 mm 표 없이 다시 자름, 데이터시트 못 찾으면 제조사 공식 사이트 검색. AP2112K 공식 데이터시트(DS39724) 확인: IQ 55µA typ/80 max로 탈락 사유 수정
    - 다음: 5차 승인 카드 답(`bus.py answer --note`) → 5차 평가 기록 → 브랜치를 master에 병합
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`

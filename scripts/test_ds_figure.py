@@ -150,7 +150,8 @@ class PdfFlowTest(unittest.TestCase):
         self.assertIn('<li id="mis-1">', html)                          # 사유는 맨 아래
         self.assertIn("Codex: 2 µA (typ) / 5 µA (max)", html)
         self.assertIn("최종 추천: <b>A</b>", html)
-        self.assertIn("<th>VIN max</th>", html)
+        self.assertNotIn("VIN max", html)                                # 조건 표 없음
+        self.assertIn('href="../_temp/R-1/a.pdf#page=1"', html)          # 쪽 → PDF 링크
         self.assertNotIn("검증 기록", html)
 
 

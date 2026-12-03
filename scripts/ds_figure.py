@@ -14,6 +14,7 @@
 import base64
 import html as H
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -284,27 +285,26 @@ def _nums(c) -> str:
     return " / ".join(f"{_numtext(c[k])}{u} ({k})" for k in ks)
 
 
-COND_LABELS = {"vin_min": ("VIN min", "V"), "vin_max": ("VIN max", "V"), "vout": ("VOUT", "V"), "iout_max": ("IOUT max", "A"),
-               "iout_typ": ("IOUT typ", "A"), "ta_min": ("TA min", "°C"), "ta_max": ("TA max", "°C")}
-
-
-def _cell_html(c, st, base, mis_no):
+def _cell_html(c, st, base, mis_no, href=None, brief=False):
+    """href: 데이터시트 PDF 상대 경로(쪽 링크). brief: 값만(조건·쪽 생략)."""
     if c is None:
-        return '<span class="bad">없음</span>'
+        return '<span class="bad">N/A</span>'
     if c.get("unresolved"):
-        return f'<span class="warn">미확인</span> {H.escape(str(c.get("note") or ""))}'
+        return f'<span class="warn">Unresolved</span> {H.escape(str(c.get("note") or ""))}'
     if c.get("image"):
         body = _img(base, c["image"])
     else:
         v = c.get("value")
         vt = "" if v is None else f"{v} {c['unit']}" if c.get("unit") and not _cell_numbers(c) else str(v)
         body = " · ".join(H.escape(x) for x in (vt, _nums(c)) if x)
-        if c.get("cond"):
-            body += f'<br><small>조건: {H.escape(str(c["cond"]))}</small>'
+        if c.get("cond") and not brief:
+            body += f'<br><small>{H.escape(str(c["cond"]))}</small>'
         if c.get("read_from_graph"):
-            body += ' <span class="warn">그래프</span>'
-    src = f'<br><small>p.{c.get("page")} {H.escape(str(c.get("loc") or ""))}</small>' if c.get("page") else ""
-    flag = {"no_text": ' <span class="warn">기계 확인 불가</span>', "fail": ' <span class="bad">원문 미일치</span>'}.get(st, "")
+            body += ' <span class="warn">(from graph)</span>'
+    pg = c.get("page")
+    link = f'<a href="{H.escape(href)}#page={pg}" target="_blank">p.{pg}</a>' if pg and href else f"p.{pg}"
+    src = f'<br><small>{link} {H.escape(str(c.get("loc") or ""))}</small>' if pg and not brief else ""
+    flag = {"no_text": ' <span class="warn">text not checkable</span>', "fail": ' <span class="bad">quote mismatch</span>'}.get(st, "")
     if mis_no:
         flag += f' <a class="mis" href="#mis-{mis_no}">불일치</a>'
     return body + src + flag
@@ -328,10 +328,17 @@ def build_html(cmp_path, out) -> str:
     merged = {m for i in lab.values() for m in i.get("with") or []}
     order = list(mism)  # 불일치 번호 = diff 순서
 
-    def cell(rid, m):
+    href, odir = {}, Path(out).resolve().parent
+    for p in cmp["parts"]:
+        final = sorted(odir.glob(f"*_{p['mpn']}.pdf"))  # 05-Datasheet 확정 사본(<분류>_<제조사>_<주문품번>.pdf)이 있으면 그쪽, _temp는 정리되므로
+        pdf = final[0] if final else Path(p.get("pdf") or "")
+        pdf = pdf if pdf.is_absolute() else REPO / pdf
+        href[p["mpn"]] = Path(os.path.relpath(pdf, odir)).as_posix() if final or p.get("pdf") else None
+
+    def cell(rid, m, brief=False):
         k = f"{rid}|{m}"
         return _cell_html((rows[rid].get("cells") or {}).get(m), v["cells"].get(k, {}).get("status"), base,
-                          order.index(k) + 1 if k in mism else 0)
+                          order.index(k) + 1 if k in mism else 0, href[m], brief)
 
     def name(rid):
         return str(rows[rid].get("label") or (lab.get(rid) or {}).get("label") or rid)
@@ -342,7 +349,8 @@ def build_html(cmp_path, out) -> str:
             continue
         tds = []
         for m in mpns:
-            parts = [f"<b>{H.escape(name(w))}</b> {cell(w, m)}" for w in (lab.get(rid) or {}).get("with") or [] if w in rows]
+            item = lab.get(rid) or {}
+            parts = [f"<b>{H.escape(name(w))}</b> {cell(w, m, item.get('brief'))}" for w in item.get("with") or [] if w in rows]
             tds.append("<td>" + "<br>".join(parts + [cell(rid, m)]) + "</td>")
         body.append(f"<tr><th>{H.escape(name(rid))}</th>{''.join(tds)}</tr>")
     body.append(_price_row(cmp, mpns))
@@ -351,9 +359,6 @@ def build_html(cmp_path, out) -> str:
            if rec.get("mpn") else '<p class="mis">⚠ 최종 추천 부품 미기록 (compare.yaml recommend)</p>')
     if cx.get("status") != "done":
         top += f'<p class="mis">⚠ Codex 교차 검증 {H.escape(str(cx.get("status") or "미기록"))}: {H.escape(str(cx.get("note") or ""))}</p>'
-    cond = cmp.get("conditions") or {}
-    ch = "".join(f"<th>{H.escape(COND_LABELS.get(k, (k.upper(), ''))[0])}</th>" for k in cond)
-    cd = "".join(f"<td>{_numtext(x)} {COND_LABELS.get(k, ('', ''))[1]}</td>" for k, x in cond.items())
     cons = "".join(f'<tr><td>{H.escape(str(c.get("mpn")))}</td><td>{H.escape(str(c.get("manufacturer") or ""))}</td>'
                    f'<td>{H.escape(str(c.get("reason") or ""))}</td></tr>' for c in cmp.get("considered") or [])
     mis = []
@@ -368,13 +373,12 @@ def build_html(cmp_path, out) -> str:
     doc = f"""<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>부품 비교 {H.escape(str(cmp.get('req_id')))}</title>
 <style>body{{font-family:sans-serif;margin:24px;max-width:1300px}}table{{border-collapse:collapse;width:100%;margin:8px 0 20px}}
 th,td{{border:1px solid #bbb;padding:6px 8px;vertical-align:top;font-size:14px}}th{{background:#f3f3f3;text-align:left}}
-td img{{max-width:100%;height:auto}}small{{color:#555}}.bad{{color:#c00;font-weight:bold}}.warn{{color:#a60}}
+td img{{width:100%;height:auto}}td{{width:{100 // (len(mpns) + 1)}%}}small{{color:#555}}.bad{{color:#c00;font-weight:bold}}.warn{{color:#a60}}
 .mis{{color:#c00;font-weight:bold}}.rec{{font-size:18px;background:#e8f4ea;border-left:5px solid #2a7;padding:10px 14px}}
 .mlist{{list-style:none;padding:0}}.mlist li{{margin:8px 0;padding:6px 10px;background:#fdf0f0}}</style>
 <h2>{H.escape(str(cmp.get('title') or '부품 비교'))} — {H.escape(str(cmp.get('req_id')))}</h2>{top}
-<h3>Conditions</h3><table><tr>{ch}</tr><tr>{cd}</tr></table>
 <h3>검토한 부품</h3><table><tr><th>부품명</th><th>제조사</th><th>사유</th></tr>{cons}</table>
-<h3>비교표</h3><table><tr><th>항목</th>{''.join(f"<th>{H.escape(m)}</th>" for m in mpns)}</tr>{''.join(body)}</table>
+<h3>비교표</h3><table><tr><th>Item</th>{''.join(f"<th>{H.escape(m)}</th>" for m in mpns)}</tr>{''.join(body)}</table>
 {mis_html}"""
     _out(out).write_text(doc, encoding="utf-8")
     return f"{out} (원문 미일치 {v['counts'].get('fail', 0)}, 불일치 {len(mism)})"
@@ -391,7 +395,7 @@ def _row_cell(cmp, key):
 def _price_row(cmp, mpns) -> str:
     pv = cmp.get("parts_verified")
     if not pv or not (REPO / pv).is_file():
-        return '<tr><th>단가</th>' + "".join('<td class="warn">parts_verified 없음</td>' for _ in mpns) + "</tr>"
+        return '<tr><th>Unit Price</th>' + "".join('<td class="warn">no parts_verified</td>' for _ in mpns) + "</tr>"
     import parts_cost
     data = yaml.safe_load((REPO / pv).read_text(encoding="utf-8"))
     q = cmp.get("quantity") or {}
@@ -400,11 +404,11 @@ def _price_row(cmp, mpns) -> str:
     tds = []
     for m in mpns:
         sites = got.get(by_mpn.get(m, m)) or {}
-        won = lambda x: "가격 없음" if x["effective_unit_krw"] is None else f"{round(x['effective_unit_krw']):,}원"
+        won = lambda x: "N/A" if x["effective_unit_krw"] is None else f"₩{round(x['effective_unit_krw']):,}"
         lines = [f"{s}: {won(c['proto'])} / {won(c['prod'])}" for s, c in sites.items()]
         tds.append("<td>" + "<br>".join(H.escape(x) for x in lines)
-                   + f"<br><small>시제품 {q.get('proto', 5)}개 / 양산 {q.get('prod', 100)}개 기준, 계산: parts_cost.py</small></td>")
-    return "<tr><th>단가 (원, 부품 1개)</th>" + "".join(tds) + "</tr>"
+                   + f"<br><small>Proto {q.get('proto', 5)} pcs / Production {q.get('prod', 100)} pcs</small></td>")
+    return "<tr><th>Unit Price (KRW/pc)</th>" + "".join(tds) + "</tr>"
 
 
 def main(argv) -> int:

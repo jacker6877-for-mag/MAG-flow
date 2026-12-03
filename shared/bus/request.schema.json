@@ -36,6 +36,7 @@
     "resumes": {"type": "integer", "minimum": 0},
     "session_cost_usd": {"type": ["number", "null"], "description": "claude 세션 누적 비용(마지막 실행 기준). events의 cost_usd는 실행분"},
     "answers": {"type": ["array", "null"], "items": {"type": "string"}},
+    "answer_note": {"type": ["string", "null"]},
     "result": {"type": ["string", "null"], "description": "결과 파일 상대 경로"},
     "card": {
       "type": ["object", "null"],

@@ -120,7 +120,7 @@ def cmd_answer(a, project, reg):
             raise IndexError
     except (ValueError, IndexError):
         raise ValueError(f"번호가 선택지 밖입니다: {a.numbers} (선택지 {len(options)}개)")
-    got = bus_flow.answer(project, a.req_id, picks, a.file)
+    got = bus_flow.answer(project, a.req_id, picks, a.file, a.note)
     print(f"{a.req_id}: {', '.join(picks)} -> {got['status']}")
 
 
@@ -170,6 +170,7 @@ def build_parser():
     add("status", cmd_status)
     p = add("answer", cmd_answer, "req_id", "numbers")
     p.add_argument("--file")
+    p.add_argument("--note", help="사용자 메모 (부품 승인 용도 등): 재개 지시문에 그대로 전달")
     add("provide", cmd_provide, "kind", "path")
     add("next", cmd_next)
     p = add("start", cmd_start, "stage")

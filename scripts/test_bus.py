@@ -906,6 +906,17 @@ class TickTest(BusTestBase):
         self.assertEqual((got["status"], got["answers"]), ("done", None))
         self.assertIn("사용자 답: A", self.messages()[-1])
 
+    def test_approval_answer_note(self):  # 설계 18장 Q5: 승인 메모가 재개 지시문에 간다
+        ask = {"status": "needs_approval", "approvals": [{"id": "q1", "question": "승인?", "options": ["A", "B"]}]}
+        self.script({"parts.verify": [ask, {"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        self.flow.answer(self.p, req["req_id"], ["A", "B"], note="  A는 5V 상시전원용  ")
+        self.assertEqual(self.get(req)["answer_note"], "A는 5V 상시전원용")
+        self.run_idle()
+        self.assertIn("사용자 답: A, B\n사용자 메모: A는 5V 상시전원용", self.messages()[-1])
+        self.assertIsNone(self.get(req)["answer_note"])
+
     def test_gate_answer(self):
         ins = []
         for kind in self.reg["topics"]["gate.gate_1"]["needs"]:

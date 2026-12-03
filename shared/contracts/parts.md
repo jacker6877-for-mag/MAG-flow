@@ -13,6 +13,7 @@
 | `parts[]` | 부품 목록 |
 | `ranking` (선택) | `[{mpn, rank, reason}]` — `mpn`은 `parts` 안에 있어야 함 |
 | `cross_check` (선택) | `{codex: done\|failed\|skip, note}` |
+| `considered` (선택) | 선정 과정(설계 18장 Q4): 검토한 부품 전부 `[{mpn, manufacturer, found_by: claude\|codex\|previous, outcome: candidate\|excluded, reason, source{url, date}}]`. 있으면 `parts`의 MPN은 모두 `outcome: candidate`로 포함 |
 
 ## 부품 (`parts[]`)
 
@@ -22,7 +23,7 @@
 - 출처 붙은 값 `lifecycle`(active\|nrnd\|discontinued)·`lcsc`·`jlc_class`·`stock`: `{value, source: {url, date}}`. `jlc_class`·`stock`은 `recheck: true` 필수.
 - `ratings[]`·`specs[]`: `{name, value, unit, source: {url, loc, date}}`. 값이 null이면 `unresolved: true` (추측 금지). ratings에는 `kind`(abs_max 등), `vs_condition`(ok\|violation\|unchecked).
 - `alternatives[]` 또는 `alternatives_reason` (핵심 부품 필수), `rule_notes[{id, note}]`.
-- `approval`: `{by: agent\|user\|pending\|none, decision: approved\|rejected, date}` — `by: user`이면 `decision`·`date` 필수.
+- `approval`: `{by: agent\|user\|pending\|none, decision: approved\|rejected, date}` — `by: user`이면 `decision`·`date` 필수. 선택 `note`(문자열): 사용자 승인 메모(용도 등, `bus.py answer --note`).
 - 선택: `found_by: [claude\|codex, ...]`, `previously_approved: {file, project, date}`.
 - 16장 추가: `criteria[{id, result: pass\|warn\|fail\|unchecked, detail, source}]`, 값의 `read_from_graph: true`(그래프에서 읽은 값 표시).
 - 핵심 부품 전용 필수: `package {name, size_mm [L,W,H], source}`, `footprint {kicad: "<lib>:<name>"\|null, note}`, `hand_solder: easy\|hard\|smt_only`. (`price`·`distributors.eleparts`는 v2에서 `purchase`로 대체됨.)
@@ -53,3 +54,4 @@
     - `purchase`에 unresolved가 있으면 verdict `pass` 불가 (conditional까지).
     - 최상위 `fx {usd_krw>0, source, date}`: purchase에 USD 가격이 하나라도 있으면 필수.
     - 부품별 `jlc_extended_fee_usd`: 0 이상의 수 또는 `{unresolved: true, note}` (선택, 있으면 형식 검사).
+17. `considered`는 있으면 형식 검사(필수 키·enum), 결과 `parts`의 MPN은 `outcome: candidate`로 포함. `approval.note`는 있으면 문자열. (설계 18장)

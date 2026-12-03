@@ -203,6 +203,8 @@ def _check_part(p, ids, assumed, e):
     by = ap.get("by") if _d(ap) else None
     if by not in APPROVAL_BY:
         e("approval.by는 agent|user|pending|none 중 하나여야 함")
+    if _d(ap) and ap.get("note") is not None and not isinstance(ap.get("note"), str):
+        e("approval.note는 문자열이어야 함 (사용자 메모)")
     if by == "user":
         if ap.get("decision") not in ("approved", "rejected"):
             e("approval.by: user인데 decision(approved|rejected) 없음")
@@ -270,6 +272,27 @@ def _check_part(p, ids, assumed, e):
         _core_fields(p, e)
 
 
+def _considered(cons, mpns) -> list:
+    """선정 과정 기록 (설계 18장 Q4). 있으면 형식 검사, 결과 parts의 MPN은 candidate로 포함돼야 한다."""
+    if cons is None:
+        return []
+    if not isinstance(cons, list):
+        return ["considered는 목록이어야 함"]
+    errs, cand = [], set()
+    for i, c in enumerate(cons):
+        if not _d(c) or not isinstance(c.get("mpn"), str) or _blank(c.get("mpn")) or _blank(c.get("reason")):
+            errs.append(f"considered[{i}]: {{mpn, manufacturer, found_by, outcome, reason}}이어야 함")
+            continue
+        if c.get("found_by") not in ("claude", "codex", "previous"):
+            errs.append(f"considered[{i}] {c['mpn']}: found_by는 claude|codex|previous 중 하나")
+        if c.get("outcome") not in ("candidate", "excluded"):
+            errs.append(f"considered[{i}] {c['mpn']}: outcome은 candidate|excluded 중 하나")
+        elif c["outcome"] == "candidate":
+            cand.add(c["mpn"])
+    errs += [f"considered에 {m}이(가) outcome: candidate로 없음" for m in sorted(mpns - cand)]
+    return errs
+
+
 def check(data):
     """오류 문구 목록. 비면 통과."""
     if not _d(data):
@@ -317,6 +340,7 @@ def check(data):
             for i, r in enumerate(rk):
                 if not _d(r) or not isinstance(r.get("mpn"), str) or r.get("mpn") not in mpns or _blank(r.get("rank")) or _blank(r.get("reason")):
                     errs.append(f"ranking[{i}]: {{mpn(parts 안), rank, reason}}이어야 함")
+    errs += _considered(data.get("considered"), mpns)
     cc = data.get("cross_check")
     if cc is not None and (not _d(cc) or cc.get("codex") not in ("done", "failed", "skip")):
         errs.append("cross_check는 {codex: done|failed|skip, note}여야 함")

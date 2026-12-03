@@ -359,7 +359,7 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
             _log(project, f"{rid} 색인 건너뜀(프로젝트 밖): {a['path']}")
         elif f.is_file() and not bus_index.ensure_index(project, f):
             _log(project, f"{rid} 색인 실패: {a['path']}")
-    req["answers"] = req["resume_kind"] = req["changed_inputs"] = None  # 이번 지시가 처리됐다. 실패 재시도 때는 남겨 같은 지시를 다시 보낸다
+    req["answers"] = req["resume_kind"] = req["changed_inputs"] = req["answer_note"] = None  # 이번 지시가 처리됐다. 실패 재시도 때는 남겨 같은 지시를 다시 보낸다
     req["result"] = f"99-Agent/{req['task_id']}.json"
     req["detail"] = res.get("summary") or ""
     if st == "blocked":
@@ -554,6 +554,8 @@ def _message(project, req):
     parts = []
     if kind in ("answer", "limit"):
         parts.append(f"사용자 답: {', '.join(req.get('answers') or [])}")
+        if req.get("answer_note"):
+            parts.append(f"사용자 메모: {req['answer_note']}")
     kids = req.get("waiting_on", [])
     if kind in ("children", "limit") and kids:
         lines = []
@@ -732,7 +734,7 @@ def cancel_root(project, root) -> int:
     return len(todo)
 
 
-def answer(project, req_id, choices: list[str], file: str | None = None) -> dict:
+def answer(project, req_id, choices: list[str], file: str | None = None, note: str | None = None) -> dict:
     with bus_core.state_lock(project):
         req = bus_core.load(project, req_id)
         card = req.get("card") or {}
@@ -770,6 +772,7 @@ def answer(project, req_id, choices: list[str], file: str | None = None) -> dict
             _answer_limit(project, req, "취소" in choices)
         else:
             req["answers"], req["resume_kind"] = list(choices), "answer"
+            req["answer_note"] = (note or "").strip() or None
             bus_core.transition(project, req, "open", "user", f"사용자 답: {', '.join(choices)}")
         return req
 

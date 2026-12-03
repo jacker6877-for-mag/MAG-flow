@@ -134,6 +134,20 @@ good(lambda d: P(d).update(jlc_extended_fee_usd={"unresolved": True, "note": "�
 good(lambda d: P(d)["datasheet"].update(copy_url="https://example.com/copy.pdf"))
 good(lambda d: P(d, 2).update(part_class=None, purchase=None))                      # fail 부품은 면제
 
+# 선정 과정 considered[] (설계 18장 Q4)·승인 메모
+def cons(d, **kw):
+    d["considered"] = [dict(mpn=p["mpn"], manufacturer="x", found_by="claude", outcome="candidate", reason="r") for p in d["parts"]]
+    d["considered"][0].update(kw)
+    return d
+good(lambda d: cons(d))
+good(lambda d: cons(d)["considered"].append(dict(mpn="OTHER", found_by="codex", outcome="excluded", reason="EOL")))
+assert any("found_by" in m for m in bad(lambda d: cons(d, found_by="gpt")))
+assert any("candidate로 없음" in m for m in bad(lambda d: cons(d, outcome="excluded")))
+assert any("considered[0]" in m for m in bad(lambda d: cons(d, reason="")))
+bad(lambda d: d.update(considered={"mpn": "x"}))
+good(lambda d: P(d)["approval"].update(note="5V 상시전원용"))
+bad(lambda d: P(d)["approval"].update(note=3))
+
 # CLI
 with tempfile.TemporaryDirectory() as t:
     p = Path(t) / "x.yaml"

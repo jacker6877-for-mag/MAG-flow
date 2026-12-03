@@ -2016,7 +2016,7 @@ class CodexAgentTest(BusTestBase):
 
     def test_build_prompt(self):
         txt = self.ca.build_prompt(self.req, "proj")
-        for s in ("3.3V LDO 선정", "proj/00-Spec/spec.yaml", "추측 금지", "주문 금지", "unresolved: true"):
+        for s in ("3.3V LDO 선정", "proj/00-Spec/spec.yaml", "추측 금지", "주문 금지", "unresolved: true", "order_mpn", "part_class", "purchase"):
             self.assertIn(s, txt)
 
     def test_main_fake_codex(self):

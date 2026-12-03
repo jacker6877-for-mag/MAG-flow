@@ -24,6 +24,8 @@ def build_prompt(req: dict, pre: str) -> str:
         "위 파일을 읽고 부품 후보를 독립적으로 탐색한다. 웹 검색으로 데이터시트를 직접 확인한다.\n"
         "- 후보는 2~4개.\n"
         "- 후보마다 mpn, manufacturer, reason, specs[{name, value, unit, source{url, loc, date}}]를 쓴다.\n"
+        "- 후보마다 order_mpn(구매 때 입력하는 주문 품번), part_class(LDO·Buck·MCU 같은 분류), datasheet_url, "
+        "purchase{eleparts, lcsc, digikey, mouser}(아는 구매 링크만, 모르면 생략)도 쓴다.\n"
         "- 찾지 못한 값은 value: null 과 unresolved: true 로 표시한다. 추측 금지.\n"
         "- 주문 금지: 구매·결제·주문을 하지 않는다.\n"
         "출력은 ```yaml 블록 하나이며 최상위 키는 candidates: (목록)이다. 다른 설명은 블록 밖에 짧게만 쓴다.\n"

@@ -52,3 +52,29 @@
 - 기록값/추정 비율: 1차 0.96~0.97, 재개를 누적으로 보면 0.89~0.90, 실행분으로 보면 1.6~2.1. → **재개 실행의 `total_cost_usd`는 세션 누적값**으로 판정(추정 단가 오차 범위 안은 누적 쪽).
 - 수정: `bus_flow._run_cost` — 요청 파일에 직전 누적값 `session_cost_usd`를 남기고 events의 `cost_usd`에는 차이(실행분)를 기록. 시험 `RunCostTest`.
 - 이미 기록된 events(위 두 요청의 재개 값)는 고치지 않았다. 실제 실행분은 0.88, 0.98 USD.
+
+## 4차 시도 (R-20261203-0001, `parts.verify` LDO 2개 — 결과 형식 v2) — 완료(done), 2026-12-03
+
+- 입력: spec + 후보 파일 `02-PCB/_temp/candidates_ldo_v2.yaml` (RT9080-33GJ5, TLV75533PDBVR). Codex 동반 없음.
+- 비용: 1차 2.20 USD(8분) + 재개 0.55 USD(재개 비용은 이번 실행분으로 기록됨, Task 14 수정 확인) = **2.75 USD**.
+
+| 확인 항목 | 결과 |
+|---|---|
+| 결과 형식 v2 | ✅ `part_class`·`order_mpn`·`copy_url`·구매처 4곳·`fx`(1,326.2원, 출처·날짜)·Extended 부품비(출처 충돌 → unresolved) 모두 기록, 검사기 통과 |
+| 구매처 4곳 | LCSC·DigiKey는 가격 구간·MOQ·재고 확보. 엘레파츠는 검색 결과 없음, Mouser는 시간 초과 → unresolved + 사유 (규칙대로 LCSC 링크 있음) |
+| 승인 카드 | ✅ 질문 하나·복수 선택. 단, **한 줄 요약만으로는 사용자가 결정 못 함** (아래) |
+| answer → done | ✅ 둘 다 `by: user, approved` |
+| 데이터시트 | ✅ 공식 PDF 2개 `LDO_Richtek_RT9080-33GJ5.pdf`, `LDO_TexasInstruments_TLV75533PDBVR.pdf` |
+| 단가 파일 | ✅ `parts_cost_R-20261203-0001.yaml` (5개·1,000개, 구매처별) |
+| 도구 부족 | ⚠️ WebFetch가 두 PDF 본문 추출에 실패 → 에이전트는 제품 페이지·HTML 판으로 대신 읽음. RT9080 abs max·θJA·Vdo max·패키지 치수를 `unresolved`로 남김 (추측 없음) |
+
+### 사용자 피드백 (승인 카드)
+- "정보가 부족해" → 자체 소비 전류·최대 출력 전류·PSRR·드롭아웃·패키지 크기·**전형 회로·핀맵·패키지(이미지)**·제조사·단가 비교표가 있어야 결정 가능. **항상 만들기**로 결정.
+- 이번에는 사람이 공식 PDF(게시판이 받은 것과 같은 파일)를 PyMuPDF로 렌더링해 표를 만듦: `projects/interview-test/02-PCB/_temp/R-20261203-0001/compare/` (`make_compare.py`, HTML 한 파일).
+- 원본 확인으로 에이전트 값 정정: RT9080 abs max 6.5V, θJA 189.4(JEDEC)/100.7(EVB), Vdo max 0.53V → 3.3V 유지 하한 약 3.83V(에이전트 3.71V).
+- 사용자 판단: **RT9080 = 5V 상시 전원용, TLV75533 = 배터리 전원용**(드롭아웃이 작아 배터리 사용 범위가 넓음). 둘 다 승인 + 용도 메모. 카드 답에 메모 칸이 없어 확정본 `approval.note`에 수동 기록(원본 백업 `_temp/R-20261203-0001/parts_verified_before_note.yaml`).
+
+### 다음 작업
+1. 비교표 자동화: parts에는 Bash가 없어 PDF 렌더링 불가 → 설계 결정 필요(아래 HANDOFF).
+2. 승인 카드 답에 사용자 메모(용도·조건) 칸 — `bus.py answer --note`와 계약 `approval.note`.
+3. PDF 본문 추출 실패: 게시판이 받은 PDF를 에이전트가 Read(pages)로 읽게 하면 unresolved가 줄어듦(이번 수동 확인에서 모든 빈 칸을 PDF에서 찾음).

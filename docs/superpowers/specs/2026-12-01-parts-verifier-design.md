@@ -231,3 +231,25 @@ conditions:
 **고정 분류표 `part_class`** (`shared/contracts/parts.md`에 두고 필요하면 추가): `LDO, Buck, Boost, BuckBoost, Charger, LoadSwitch, PowerMux, MOSFET, Diode, TVS, Fuse, AudioAmp, Microphone, Speaker, MCU, Module, Sensor, Connector, Crystal, LED, Switch, Encoder, Battery, Inductor, Capacitor, Resistor, Other`.
 
 **함께 고치는 실측 문제** (평가 문서 3차): 가격·유통 항목의 `unresolved` 허용(검사기), `--resume` 실행 비용 집계 확인.
+
+## 18. 승인 비교표 · 선정 과정 기록 · 승인 메모 (설계 인터뷰 2026-12-03, 실측 4차 뒤)
+
+배경: 실측 4차(R-20261203-0001) 승인 카드에서 사용자가 한 줄 요약만으로는 결정할 수 없었다. 자체 소비 전류·최대 출력 전류·PSRR·드롭아웃·패키지 크기·제조사·단가 표와, **전형 회로·핀맵·패키지 도면 이미지**가 필요했다. 또 에이전트가 웹에서 PDF 본문을 못 읽어 abs max·θJA 등을 unresolved로 남겼는데, 같은 PDF를 직접 열자 모두 찾을 수 있었다. 사용자는 선정 과정(검토한 부품·탈락 이유·순위 기준)도 기록으로 남기길 원했다. 수동으로 만든 첫 예: `projects/interview-test/02-PCB/_temp/R-20261203-0001/compare/`.
+
+| # | 항목 | 결정 |
+|---|---|---|
+| Q1 | 그림 담당 | **에이전트 + 전용 스크립트** [사용자]. parts에 Bash를 `python scripts/ds_figure.py` 한 명령으로만 허용(`agents.yaml` `allowed_tools: Bash(python scripts/ds_figure.py:*)`). 에이전트가 쪽·영역을 정해 자르고, 잘린 PNG를 Read로 직접 보고 틀리면 다시 자른다 |
+| Q2 | 후보 PDF | **후보 전부 `02-PCB/_temp/<req_id>/datasheets/`** [사용자]. `ds_figure.py fetch`로 받고(공식 → 사본 순, 게시판과 같은 규칙), 에이전트는 **받은 PDF를 Read(pages)로 직접 읽어** 수치를 확인한다(웹 본문 추출 실패 대책). 승인된 것만 지금처럼 게시판이 `05-Datasheet/`에 확정 보관 |
+| Q3 | 비교 항목 | **분류별 고정표 + 에이전트 추가** [사용자]. `rules/parts-compare.md`: 공통 항목(제조사·주문 품번·패키지 크기·전형 회로 외부 부품·전형 회로 그림·핀맵 그림·패키지 그림·단가·재고) + `part_class`별 필수 항목(예: LDO = IQ, 셧다운 전류, 최대 출력 전류, 드롭아웃(typ/max·조건), PSRR, 출력 노이즈, abs max 입력, θJA). 사용자가 고친다. 에이전트는 조건상 중요한 항목을 더할 수 있고, 표에 없는 분류는 항목을 정해 `compare.proposed_items`로 제안 |
+| Q4 | 선정 과정 | **검토한 부품 전부** [사용자]. 결과 YAML 최상위 `considered[]`: 검색에서 본 부품까지 `{mpn, manufacturer, found_by: claude\|codex\|previous, outcome: candidate\|excluded, reason, source{url, date}}`. 비교표 맨 위에 "조건 → 검토한 부품 → 탈락 이유 → 순위 기준" 요약 |
+| Q5 | 승인 메모 | **답에 메모 칸** [사용자]. `bus.py answer <id> 1,2 --note "..."` → 요청 `answer_note` → 재개 지시문 "사용자 메모: …". 에이전트는 부품별 `approval.note`로 기록하고, 이전 승인 부품 재사용(15장) 때 note를 읽어 용도를 맞춘다 |
+| Q6 | 비교표 형식 | **HTML 한 파일, `02-PCB/05-Datasheet/compare_<req_id>.html`** [사용자], 그림 내장(base64). 승인 카드 `question` 끝에 경로 표시. 잘린 그림·후보 PDF는 `_temp/<req_id>/` |
+
+**구성 [내 판단]**
+- HTML은 에이전트가 직접 쓰지 않는다. 에이전트는 `_temp/<req_id>/compare.yaml`(행 = 항목, 열 = 후보, 칸 = `{value, source{url, loc, date}}` 또는 `unresolved`; 그림 칸 = PNG 경로)을 쓰고, `ds_figure.py html`이 HTML을 만든다(형식 일정, 값마다 출처 쪽 표시, 단가는 `parts_cost.compute`로 계산해 넣음 — LLM 산술 금지 원칙 유지).
+- `ds_figure.py` 하위 명령: `fetch <url> <out.pdf>`(http(s)만, 50MB 상한, `%PDF` 확인), `find <pdf> <text>`(쪽·좌표 — 그림 제목 위치 찾기), `crop <pdf> <page> <x0,y0,x1,y1> <out.png> [--dpi 200]`, `page <pdf> <page> <out.png>`(저해상도 전체 쪽, 영역 고르기용), `html <compare.yaml> <out.html>`. 쓰기 경로는 `projects/*/02-PCB/_temp/` 와 `05-Datasheet/compare_*.html`로 제한(스크립트가 검사).
+- 게시판 검사: 핵심 부품 승인 카드(`needs_approval` + pending 부품)인데 `05-Datasheet/compare_<req_id>.html`이 없으면 결과 거부(재시도). `considered[]`는 계약 검사(필수 키·enum, 결과 `parts`의 MPN은 `outcome: candidate`로 포함).
+- 비용: 쪽 렌더링·Read(이미지)로 실행당 토큰 증가 예상. 그림은 후보당 3장, 재시도는 그림당 1회까지로 프롬프트에 제한.
+- 도구: PyMuPDF(사용자 승인 설치 2026-12-03, `pip install --user pymupdf`). 실행은 `python -P -E`(user site 허용, 현재 폴더 경로 제외).
+
+**구현 순서 (계획에 Task 15~)**: ① `rules/parts-compare.md` 초안(사용자 검토) ② `ds_figure.py` + 시험(네트워크 없이, 작은 PDF 생성해 crop·find·html) ③ 계약 `considered[]`·`approval.note`·`compare` + 검사기 ④ `bus.py answer --note` + 재개 지시문 ⑤ 게시판 비교표 존재 검사 ⑥ `agents.yaml` Bash 패턴 + parts 프롬프트 ⑦ 실측 1회(사용자 승인 후).

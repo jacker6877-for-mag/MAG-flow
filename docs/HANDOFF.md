@@ -1,6 +1,6 @@
 # HANDOFF — claude.ai 대화에서 Claude Code로 이관
 
-> 작성: 2026-11-18, 갱신: 2026-12-01 (부품 검증 에이전트 구현). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
+> 작성: 2026-11-18, 갱신: 2026-12-03 (부품 에이전트 설계 17장 Task 10~14 완료). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
 > Claude Code 세션은 이 문서와 `docs/architecture.md`를 기준으로 이어서 작업한다.
 
 ## 1. 지금까지의 흐름
@@ -49,6 +49,7 @@
 ## 5. 다음 할 일
 0. **토큰 절감 측정 — 완료 (2026-11-30)** — `scripts/measure_baseline.py`로 실제 `claude -p` 30회(7.73 USD), 결과 `docs/evaluations/2026-11-30_baseline-tokens.md`. 정확도 탈락 없음, 기본 맥락 최대 −91%. `shared/bus/agents.yaml` 값 사용자 승인·반영(공통 `setting_sources: project,local`, `mcp_config: ""`, 역할별 도구, 모델 미지정). 다음: 각 에이전트를 만들 때 이 값으로 시험 1회(도구 부족 확인), sch-pcb는 KiCad MCP 1개짜리 `shared/bus/mcp/sch-pcb.json` 작성
 1. **부품 검증 에이전트(parts) — 구현 완료(브랜치), 실제 실행 시험 남음** (`.claude/agents/parts.md`, 이름은 등록부 owner `parts`와 같아야 해서 `parts-verifier.md` 대신) — 남은 일(계획 Task 9): interview-test의 I2S 앰프 비교(MAX98357A vs NS4168)를 `parts.verify`로 올려 실제 `claude -p` 1회 끝까지 실행(도구 부족 확인), 비용은 실행 전 사용자 승인
+   - 2026-12-03: 설계 17장(계획 Task 10~14) 완료 — 결과 형식 v2(분류·주문 품번·구매처 4곳·환율), 단가 계산 `scripts/parts_cost.py`(done 때 `parts_cost_<req_id>.yaml`), 데이터시트 파일명 `<분류>_<제조사>_<주문품번>.pdf`·사본 `_copy` 대체·`status` 표시, 프롬프트 갱신, `--resume` 비용은 누적값 → 실행분으로 기록. 이 브랜치는 아직 master에 병합 전
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

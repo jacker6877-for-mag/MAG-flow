@@ -2180,6 +2180,19 @@ class DatasheetTest(BusTestBase):
         self.assertEqual(got["status"], "done")
 
 
+class RunCostTest(unittest.TestCase):
+    """--resume 누적 비용 → 실행분."""
+    def test_delta(self):
+        import bus_flow
+        req = {}
+        self.assertEqual(bus_flow._run_cost(req, 0.81), 0.81)
+        self.assertEqual(bus_flow._run_cost(req, 1.69), 0.88)
+        self.assertEqual(req["session_cost_usd"], 1.69)
+        self.assertIsNone(bus_flow._run_cost(req, None))
+        self.assertEqual(req["session_cost_usd"], 1.69)  # 비용 없는 실행은 누적값을 건드리지 않는다
+        self.assertEqual(bus_flow._run_cost(req, 0.5), 0.5)  # 누적이 줄면(새 세션) 그대로
+
+
 class PartsCostTest(BusTestBase):
     """단가 계산: 구간 선택, MOQ, Extended 부품비 배분, 환산, 값 없음."""
     OK = "02-PCB/05-Datasheet/parts_verified_X.yaml"

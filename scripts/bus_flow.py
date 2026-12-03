@@ -230,6 +230,15 @@ def _cost(proc):
         return None
 
 
+def _run_cost(req, cost):
+    """claude --resume의 total_cost_usd는 세션 누적값이다(2026-12-01 실측 대조) → 이번 실행분으로 바꾸고 누적값을 남긴다."""
+    if cost is None:
+        return None
+    prev = req.get("session_cost_usd") or 0
+    req["session_cost_usd"] = cost
+    return round(cost - prev, 7) if cost >= prev else cost
+
+
 # ---- 결과 판정 (설계 7.1, 7.5) ----
 
 def _is_str(x):
@@ -338,6 +347,7 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
     req = bus_core.load(project, rid)
     if req["status"] != "running":  # 실행 중 취소됨
         return
+    cost = _run_cost(req, cost)
     owner = _owner(reg, req["topic"])
     res, err = _check_result(project, reg, req, owner)
     if err or res["status"] == "failed":
@@ -408,7 +418,7 @@ def _handle_finished(project, reg, procs, agents, agents_dir):
             with bus_core.state_lock(project):
                 req = bus_core.load(project, rid)
                 if req["status"] == "running":
-                    _fail(project, reg, req, f"결과 처리 오류: {err}", cost)
+                    _fail(project, reg, req, f"결과 처리 오류: {err}", _run_cost(req, cost))
             del procs[rid]
         except Exception as e:  # 기록도 못 하면 procs에 남겨 다음 tick에 다시 처리한다
             _log(project, f"{rid} 실패 기록도 못 함, 다음 tick에 다시: {e!r}")

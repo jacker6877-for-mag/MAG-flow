@@ -216,7 +216,11 @@ def verify(cmp_path) -> dict:
     for v in res["cells"].values():
         res["counts"][v["status"]] = res["counts"].get(v["status"], 0) + 1
     n = len(cmp.get("considered") or [])
-    res["form"] = ([] if 3 <= n <= 5 else [f"considered {n}개 (3~5개여야 함)"]) +         ([] if (cmp.get("recommend") or {}).get("mpn") in mpns else ["recommend.mpn 없음 (parts 중 하나)"])
+    res["form"] = ([] if 3 <= n <= 5 else [f"considered {n}개 (3~5개여야 함)"]) + \
+        [f"considered {c.get('mpn')}: 공식 데이터시트 URL(datasheet) 없음 — 데이터시트 없는 부품은 빼고 다른 부품을 찾는다"
+         for c in cmp.get("considered") or [] if not str(c.get("datasheet") or "").startswith("http")] + \
+        [f"parts {p['mpn']}: 공식 데이터시트 url 없음 (쪽 링크용)" for p in cmp["parts"] if not str(p.get("url") or "").startswith("http")] + \
+        ([] if (cmp.get("recommend") or {}).get("mpn") in mpns else ["recommend.mpn 없음 (parts 중 하나)"])
     res["ok"] = not res["missing_rows"] and not res["counts"].get("fail") and not res["form"]
     (_out(_base_dir(cmp_path) / "verify.json")).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     return res
@@ -330,6 +334,9 @@ def build_html(cmp_path, out) -> str:
 
     href, odir = {}, Path(out).resolve().parent
     for p in cmp["parts"]:
+        if p.get("url"):  # 공식 URL이면 어디서 열어도(앱·휴대폰) 그 쪽이 열린다
+            href[p["mpn"]] = p["url"]
+            continue
         final = sorted(odir.glob(f"*_{p['mpn']}.pdf"))  # 05-Datasheet 확정 사본(<분류>_<제조사>_<주문품번>.pdf)이 있으면 그쪽, _temp는 정리되므로
         pdf = final[0] if final else Path(p.get("pdf") or "")
         pdf = pdf if pdf.is_absolute() else REPO / pdf
@@ -359,7 +366,7 @@ def build_html(cmp_path, out) -> str:
            if rec.get("mpn") else '<p class="mis">⚠ 최종 추천 부품 미기록 (compare.yaml recommend)</p>')
     if cx.get("status") != "done":
         top += f'<p class="mis">⚠ Codex 교차 검증 {H.escape(str(cx.get("status") or "미기록"))}: {H.escape(str(cx.get("note") or ""))}</p>'
-    cons = "".join(f'<tr><td>{H.escape(str(c.get("mpn")))}</td><td>{H.escape(str(c.get("manufacturer") or ""))}</td>'
+    cons = "".join(f'<tr><td><a href="{H.escape(str(c.get("datasheet") or ""))}" target="_blank">{H.escape(str(c.get("mpn")))}</a></td><td>{H.escape(str(c.get("manufacturer") or ""))}</td>'
                    f'<td>{H.escape(str(c.get("reason") or ""))}</td></tr>' for c in cmp.get("considered") or [])
     mis = []
     for i, k in enumerate(order, 1):

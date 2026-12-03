@@ -98,10 +98,10 @@ class PdfFlowTest(unittest.TestCase):
         doc.save(str(self.tmp / "a.pdf"))
         rows = [{"id": "iq", "cells": {"A": {"typ": 2, "max": 4, "unit": "µA", "page": 1, "quote": "Quiescent Current IQ ILOAD = 0mA 2 4"}}},
                 {"id": "vdo", "cells": {"A": {"typ": 310, "max": 530, "unit": "mV", "page": 1, "quote": "Dropout Voltage VDO 310 530"}}}]
-        self.cmp = {"req_id": "R-1", "part_class": "LDO", "parts": [{"mpn": "A", "pdf": str(self.tmp / "a.pdf")}],
+        self.cmp = {"req_id": "R-1", "part_class": "LDO", "parts": [{"mpn": "A", "pdf": str(self.tmp / "a.pdf"), "url": "https://x.example/a.pdf"}],
                     "conditions": {"vin_max": 4.2, "vout": 3.3, "iout_max": 0.5, "ta_max": 40},
                     "recommend": {"mpn": "A", "reason": "IQ 최저"},
-                    "considered": [{"mpn": x, "manufacturer": "m", "reason": "r"} for x in ("A", "B", "C")],
+                    "considered": [{"mpn": x, "manufacturer": "m", "datasheet": f"https://x.example/{x}.pdf", "reason": "r"} for x in ("A", "B", "C")],
                     "codex": {"status": "done"}, "rows": rows}
         self.path = self.tmp / "compare.yaml"
         self.path.write_text(yaml.safe_dump(self.cmp, allow_unicode=True), encoding="utf-8")
@@ -116,9 +116,10 @@ class PdfFlowTest(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertEqual(r["form"], [])
         self.cmp["considered"].pop()
+        self.cmp["considered"][0].pop("datasheet")   # 데이터시트 없는 검토 부품은 안 됨
         self.cmp.pop("recommend")
         self.path.write_text(yaml.safe_dump(self.cmp, allow_unicode=True), encoding="utf-8")
-        self.assertEqual(len(d.verify(self.path)["form"]), 2)
+        self.assertEqual(len(d.verify(self.path)["form"]), 3)
         self.assertTrue((self.tmp / "verify.json").is_file())
 
     def test_diff_unit_conversion(self):
@@ -151,7 +152,7 @@ class PdfFlowTest(unittest.TestCase):
         self.assertIn("Codex: 2 µA (typ) / 5 µA (max)", html)
         self.assertIn("최종 추천: <b>A</b>", html)
         self.assertNotIn("VIN max", html)                                # 조건 표 없음
-        self.assertIn('href="../_temp/R-1/a.pdf#page=1"', html)          # 쪽 → PDF 링크
+        self.assertIn('href="https://x.example/a.pdf#page=1"', html)      # 쪽 → 공식 데이터시트 그 쪽
         self.assertNotIn("검증 기록", html)
 
 

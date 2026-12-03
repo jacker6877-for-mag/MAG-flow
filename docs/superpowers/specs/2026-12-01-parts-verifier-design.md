@@ -253,3 +253,23 @@ conditions:
 - 도구: PyMuPDF(사용자 승인 설치 2026-12-03, `pip install --user pymupdf`). 실행은 `python -P -E`(user site 허용, 현재 폴더 경로 제외).
 
 **구현 순서 (계획에 Task 15~)**: ① `rules/parts-compare.md` 초안(사용자 검토) ② `ds_figure.py` + 시험(네트워크 없이, 작은 PDF 생성해 crop·find·html) ③ 계약 `considered[]`·`approval.note`·`compare` + 검사기 ④ `bus.py answer --note` + 재개 지시문 ⑤ 게시판 비교표 존재 검사 ⑥ `agents.yaml` Bash 패턴 + parts 프롬프트 ⑦ 실측 1회(사용자 승인 후).
+
+### 18.1 비교표 정확성 검증 (사용자 요구 2026-12-03: "비교표는 선정 기준이므로 데이터시트와 정확히 일치해야 한다. 최종 비교표는 검토 필수, Codex 교차 검증")
+
+| # | 항목 | 결정 |
+|---|---|---|
+| Q7 | Codex 교차 검증 | **독립 추출 후 대조** [사용자]. Codex가 Claude 값을 보지 않고 같은 PDF(`_temp/<req_id>/datasheets/`)에서 같은 항목표(`rules/parts-compare.md` + 에이전트 추가 항목)를 따로 채운다. 게시판 하위 요청 `codex.parts_compare`(14장 Codex 동반과 같은 방식, 읽기 전용) |
+| Q8 | 불일치 처리 | **원문 재확인 후 남으면 표시** [사용자]. Claude가 해당 쪽을 다시 읽어 판정(근거 문구 포함). 그래도 갈리면 비교표 칸을 빨간 "불일치"로 두 값·쪽을 모두 보이고, 승인 카드 질문에 "확인 필요 N건" |
+
+**칸 기록 규칙 [내 판단, 정확성 확보용]**
+- 칸마다 `{value, unit, kind: min|typ|max|range, cond(시험 조건), source{file, page, loc(표·그림 번호), quote(원문 문구 그대로)}}`. 데이터시트에 쓰인 그대로 적고 단위 변환·반올림·typ↔max 혼동 금지. 그래프에서 읽은 값은 `read_from_graph: true`(표에 "그래프" 표시).
+- **계산값**(3.3V 유지 하한 = Vout + Vdo max, 접합 온도 = Ta + Pd×θJA, 단가 등)은 에이전트가 쓰지 않는다. 스크립트가 원값 칸을 참조해 계산하고 표에 "계산: 식"으로 표시.
+
+**검증 3단계 (모두 통과해야 HTML 생성, 결과는 비교표 하단 "검증 기록"에 남김)**
+1. **기계 확인** — `ds_figure.py verify`: 칸마다 `quote`가 `file`의 `page` 텍스트에 있는지(공백·하이픈·특수 기호 정규화 후 부분 일치), `value`가 `quote` 안에 있는지. 실패 칸은 "원문 미일치"로 표시하고 에이전트가 고친다. 텍스트 추출이 안 되는 쪽(그림·스캔)은 "기계 확인 불가"로 표시하고 2·3단계 결과로만 판단.
+2. **Codex 독립 추출 대조** — 같은 항목의 Codex 값과 칸마다 비교(값·단위·kind·조건). 다르면 Claude가 원문 재확인(Q8).
+3. **최종 검토** — 에이전트가 HTML을 만들기 전 칸 전체를 다시 훑어(재확인한 칸·계산값 입력·그림이 해당 부품·패키지 변형과 맞는지) 결과 JSON `checks[]`에 `{name: compare-review, result, detail}`. 최종 결정은 사용자가 승인 카드에서 한다.
+- 게시판 검사: `compare_<req_id>.html`과 `compare.yaml`의 검증 기록(1·2단계 결과)이 없으면 승인 카드 거부. Codex가 실패하면 비교표에 "Codex 교차 검증 없음: <사유>"를 크게 표시하고 카드 질문에도 표시(14장 규칙과 같음).
+- 비용: Codex 1회 추가 + 재확인. 정확성 우선 [사용자].
+
+**구현 순서 갱신**: 18장 ①~⑦에 ⑤-1 `ds_figure.py verify` + 시험, ⑤-2 `codex.parts_compare` 주제·Codex 프롬프트(독립 추출, 같은 항목표·같은 칸 형식) + 대조 스크립트(`ds_figure.py diff`) 추가.

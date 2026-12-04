@@ -1,0 +1,221 @@
+{'part': 29, 'assy': 11, 'case': 22, 'pcb': 8} errors: ['PC_Cover_A']
+
+===== case (22) =====
+timeline: [('ExtrudeFeature', 204), ('HoleFeature', 25), ('CircularPatternFeature', 23), ('DeriveFeature', 17), ('MirrorFeature', 17), ('FilletFeature', 16), ('RevolveFeature', 11), ('BaseFeature', 9), ('ChamferFeature', 2), ('SphereFeature', 1), ('PipeFeature', 1), ('CombineFeature', 1)]
+designType: Counter({'parametric': 22})
+fillets 39 common: [(2.0, 19), (1.0, 16), (0.5, 4)]
+chamfers 2 common: [(1.0, 2)]
+extrudes 180 common: [(1.0, 53), (-2.0, 17), (2.0, 12), (-1.0, 11), (-6.0, 5), (-0.3, 4), (-1.1, 4), (3.8, 3), (-1.6, 3), (6.0, 3), (1.6, 3), (13.1, 2)]
+holes: [((2.3, 2, 4.0, 0), 12), ((1.8, 0, 0, 0), 12), ((2.7, 0, 0, 0), 1)]
+sketches: {'count': 233, 'fully': 192, 'dims': 543, 'constraints': 2537}
+materials: [('강철', 24)]
+appearances: [('강철 - 새틴', 19), ('PA 12 - PA 2200 - 120µm - Balance (EOS 3D 프린터로)', 2), ('페인트 - 금속(녹색)', 1), ('Opaque(198,193,188)', 1), ('Opaque(202,209,238)', 1)]
+userParams: []
+renamed features: [('MAG_Node_assembly', 5), ('MAG_Module_Camera_assembly', 4), ('MAG_Dock_assembly', 3), ('MAG_Module_LCD_assembly', 3), ('MAG_Module_Battery_assembly', 2), ('Source Assembly: Magnetic_Guide', 1), ('Source Assembly: Mag_LCD_ver1.0', 1)]
+joints: {'AsBuilt': 0, 'Rigid': 0}
+
+===== part (29) =====
+timeline: [('ExtrudeFeature', 467), ('BaseFeature', 52), ('FilletFeature', 30), ('MirrorFeature', 5), ('ChamferFeature', 5), ('HoleFeature', 5), ('DeriveFeature', 4), ('RectangularPatternFeature', 3), ('ShellFeature', 1), ('CircularPatternFeature', 1), ('RevolveFeature', 1)]
+designType: Counter({'parametric': 28, 'direct': 1})
+fillets 48 common: [(1.0, 22), (10.0, 18), (2.0, 5), (0.5, 3)]
+chamfers 9 common: [(0.2, 8), (1.0, 1)]
+extrudes 448 common: [(5.5, 85), (5.0, 43), (6.0, 23), (1.0, 18), (-1.55, 18), (20.0, 18), (92.0, 16), (42.0, 16), (9.0, 16), (1.55, 12), (8.0, 12), (150.0, 10)]
+shell(in,out): [((1.0, 0), 1)]
+holes: [((1.8, 0, 0, 0), 3), ((2.0, 2, 4.0, 0), 1), ((2.3, 2, 4.0, 0), 1)]
+sketches: {'count': 486, 'fully': 117, 'dims': 315, 'constraints': 1343}
+materials: [('강철', 356)]
+appearances: [('강철 - 새틴', 120), ('Opaque(202,209,238)', 108), ('Opaque(255,207,128)', 69), ('금 - 연마', 18), ('Opaque(255,255,255)', 5), ('Opaque(164,157,153)', 4), ('알루미늄 - 연마', 4), ('Opaque(151,170,174)', 3)]
+userParams: []
+renamed features: [('Mag_LCD_ver1.0', 3), ('Source Assembly: Magnetic_Guide', 1), ('Source Assembly: Mag_LCD_ver1.0', 1), ('Magnetic_Guide', 1)]
+joints: {'AsBuilt': 0, 'Rigid': 0, 'RevoluteJointMotion': 1, 'RigidJointMotion': 6}
+
+===== pcb (8) =====
+timeline: [('ExtrudeFeature', 53), ('DeriveFeature', 6), ('ChamferFeature', 3), ('RectangularPatternFeature', 3), ('FilletFeature', 3), ('RemoveFeature', 1), ('BaseFeature', 1)]
+designType: Counter({'parametric': 8})
+fillets 12 common: [(1.0, 8), (2.0, 4)]
+chamfers 6 common: [(0.2, 6)]
+extrudes 44 common: [(-1.6, 16), (1.6, 7), (7.35, 3), (-1.0, 3), (1.0, 3), (3.8, 3), (0.1, 3), (-3.5, 3), (0.5, 3)]
+sketches: {'count': 66, 'fully': 59, 'dims': 270, 'constraints': 1402}
+materials: [('강철', 56)]
+appearances: [('강철 - 새틴', 25), ('금 - 연마', 18), ('알루미늄 - 연마', 3), ('Tough 2000(Formlabs SLA 3D 프린터 포함)', 3), ('폴리이미드(Kapton)', 3), ('ABS(흰색)', 3), ('페인트 - 금속(녹색)', 1)]
+userParams: []
+renamed features: [('MAG_Module_Battery_assembly', 3), ('RemoveInstance-BC-15-6P380:2', 1), ('MAG_Dock_assembly', 1), ('MAG_Module_Camera_assembly', 1), ('MAG_Module_LCD_assembly', 1)]
+joints: {'AsBuilt': 0, 'Rigid': 0, 'RigidJointMotion': 4}
+
+===== assy (11) =====
+timeline: [('ExtrudeFeature', 670), ('BaseFeature', 123), ('CircularPatternFeature', 58), ('DeriveFeature', 53), ('HoleFeature', 53), ('FilletFeature', 44), ('MirrorFeature', 42), ('RevolveFeature', 36), ('ChamferFeature', 12), ('RectangularPatternFeature', 7), ('RemoveFeature', 4), ('CombineFeature', 3), ('SphereFeature', 3), ('PipeFeature', 3)]
+designType: Counter({'parametric': 11})
+fillets 116 common: [(1.0, 58), (2.0, 46), (0.5, 12)]
+chamfers 20 common: [(0.2, 16), (1.0, 4)]
+extrudes 586 common: [(1.0, 134), (-1.6, 44), (-2.0, 37), (2.0, 36), (-1.0, 30), (1.6, 28), (3.0, 15), (3.8, 13), (0.5, 11), (-0.3, 10), (-6.0, 10), (0.01, 8)]
+holes: [((1.8, 0, 0, 0), 25), ((2.3, 2, 4.0, 0), 25), ((2.7, 0, 0, 0), 3)]
+sketches: {'count': 832, 'fully': 698, 'dims': 2037, 'constraints': 9531}
+materials: [('강철', 678)]
+appearances: [('Opaque(202,209,238)', 242), ('Opaque(255,207,128)', 161), ('강철 - 새틴', 131), ('금 - 연마', 42), ('ABS(흰색)', 11), ('Opaque(255,255,255)', 10), ('폴리이미드(Kapton)', 9), ('알루미늄 - 연마', 8)]
+userParams: []
+renamed features: [('MAG_Node_assembly', 15), ('MAG_Module_Camera_assembly', 14), ('MAG_Dock_assembly', 8), ('MAG_Module_LCD_assembly', 8), ('MAG_Module_Battery_assembly', 8), ('Source Assembly: Magnetic_Guide', 5), ('Source Assembly: Mag_LCD_ver1.0', 5), ('RemoveInstance-BC-15-6P380:2', 2)]
+joints: {'AsBuilt': 0, 'Rigid': 0, 'RevoluteJointMotion': 14, 'RigidJointMotion': 8, 'SliderJointMotion': 2}
+
+[4] Mag_Dock/MAG_Dock_assembly v69 tl=27 comps=54 occ=93 xref=52
+   comps: ['Case_Middle', 'Case_PCB_Top', 'BMQ11-N1A1-2106-A', 'MAG_Dock_assembly', 'Header_Socket_Female_4pin', 'Pogo_Female_2x4pin', 'Internal Gear (114 teeth)', 'MAG_Node_assembly', '0530470210', 'Case_LED_Top', 'Case_Magnetic_Guide', 'spur gear_iso_ISO - Spur gear 0.5M 10T 20PA 2FW ---S10A75H50L0.8N', 'SPH8878LR5H-1', '918-418K2023S40001', 'TYPE16-N1N1-2000-A', '00. Dock_PCB_ver1.0', 'MAG_Node_Main_PCB_assembly', 'MAG_Node_LED_PCB_assembly', 'BC-15-6P380', 'Magsafe-Button', '04-Case_Middle', '01-Case_Bottom', '918-418K2023S40001', '02-Case_Wheel', 'BMQ11-N1A1-2106-A']
+   body Case_Dock_Top 본체5 [88.0, 88.0, 20.0] 26.228 강철
+   body Case_Dock_Bottom 본체1 [85.6, 85.6, 5.8] 14.962 강철
+   body BAT553450 본체1 [40.0, 10.0, 34.0] 13.6 강철
+   body Case_Magnetic_Guide 본체1 (Mag_LCD_ver1.0) [82.6, 82.6, 1.6] 10.827 강철
+
+[8] Mag_Dock/Case_Dock_Bottom v10 tl=26 comps=1 occ=0 xref=0
+   comps: ['Case_Dock_Bottom']
+   body Case_Dock_Bottom 본체1 [85.6, 85.6, 5.8] 14.962 강철
+
+[9] Mag_Dock/Case_Dock_Top v31 tl=53 comps=1 occ=0 xref=0
+   comps: ['Case_Dock_Top']
+   body Case_Dock_Top 본체5 [88.0, 88.0, 20.0] 26.228 강철
+
+[13] Mag_Dock/Case_Magnetic_Guide v25 tl=34 comps=1 occ=0 xref=0
+   comps: ['Case_Magnetic_Guide']
+   body Case_Magnetic_Guide 본체1 (Mag_LCD_ver1.0) [82.6, 82.6, 1.6] 10.827 강철
+   body Case_Magnetic_Guide 본체5 [33.7, 8.0, 7.8] 0.537 강철
+   body Case_Magnetic_Guide 본체1 (Magnetic_Guide) [4.0, 1.8, 4.619] 0.019 강철
+
+[16] Mag_Dock/Magnatic_3x5_assembly v4 tl=4 comps=3 occ=2 xref=2
+   comps: ['Magnetic_3x5', 'Magnatic_3x5_assembly', 'Magnetic_3x5_ring']
+   body Magnetic_3x5 본체2 [5.0, 3.0, 3.0] 0.035 강철
+   body Magnetic_3x5_ring 본체1 [1.0, 5.0, 5.0] 0.012 강철
+
+[20] MAG_Full_Package/Full_Package v11 tl=11 comps=87 occ=150 xref=109
+   comps: ['00. Dock_PCB_ver1.0', 'Full_Package', 'Magnatic_3x5_assembly', 'Case_PCB_Top', 'Internal Gear (114 teeth)', 'Case_Camera_LED_Lense', 'MAG_Dock_assembly', 'Magnetic_3x5_ring', 'BC-15-6P380', 'LCD-Pannel', 'MAG_Camera_PCB_assembly', 'Case_PCB_Bottom', 'MAG_Camera_PCB', 'Header_Socket_Female_4pin', '18650_68mm_2400mAh', 'MAG_Camera_LED_PCB_assembly', 'MAG_Node_Main_PCB', 'Node_V2.1', 'GT-TC034B-H018-L1', 'Header_Socket_Female_4pin', '05-Case_Button', '06-Case_Top', '02-Case_Wheel', 'Top_PCB', 'Pogo_Female_4pin']
+   body Case_Dock_Top 본체5 [88.0, 88.0, 20.0] 26.228 강철
+   body 18650_68mm_2400mAh 본체1 [18.0, 68.0, 18.0] 17.304 강철
+   body LCD-Pannel 본체1 [84.3, 84.3, 2.96] 16.716 강철
+   body 03. Case_PCB_Top 본체1 [88.0, 88.0, 16.6] 15.567 강철
+
+[21] MAG_Module_Battery/MAG_Module_Battery_assembly v55 tl=27 comps=9 occ=14 xref=14
+   comps: ['BC-15-6P380', '01. Case_Battery_Top', 'MAG_Module_Battery_assembly', 'TYPE16-N1N1-2000-A', '02. Case_Battery_Bottom', '01. PCB_Battery', '18650_68mm_2400mAh', 'PCB_Battery_ver1.0', 'Case_Magnetic_Guide']
+   body 18650_68mm_2400mAh 본체1 [18.0, 68.0, 18.0] 17.304 강철
+   body 01. Case_Battery_Top 본체1 [44.0, 88.0, 26.7] 14.079 강철
+   body Case_Magnetic_Guide 본체1 (Mag_LCD_ver1.0) [82.6, 82.6, 1.6] 10.827 강철
+   body 02. Case_Battery_Bottom 본체1 [41.6, 85.6, 5.8] 7.439 강철
+
+[22] MAG_Module_Battery/01. Case_Battery_Top v24 tl=39 comps=1 occ=0 xref=0
+   comps: ['01. Case_Battery_Top']
+   body 01. Case_Battery_Top 본체1 [44.0, 88.0, 26.7] 14.079 강철
+
+[23] MAG_Module_Battery/02. Case_Battery_Bottom v12 tl=14 comps=1 occ=0 xref=0
+   comps: ['02. Case_Battery_Bottom']
+   body 02. Case_Battery_Bottom 본체1 [41.6, 85.6, 5.8] 7.439 강철
+
+[29] MAG_Module_Camera/MAG_Module_Camera_assembly v80 tl=52 comps=15 occ=20 xref=20
+   comps: ['MAG_Camera_LED_PCB_assembly', 'Case_Magnetic_Guide', 'MAG_Camera_PCB', '01. Case_Camera_PCB_Top', 'MAG_Module_Camera_assembly', 'Case_Camera_Button', 'MAG_Camera_LED_PCB', 'Case_Camera_Top', 'Case_Camera_LED_Lense', 'BC-15-6P380', 'Case_Camera_Bottom', 'Case_Camera_PCB_Bottom', 'MAG_Camera_PCB_assembly', 'TYPE16-N1N1-2000-A', 'OV3660']
+   body 01. Case_Camera_PCB_Top 본체1 [44.0, 88.0, 20.3] 12.453 강철
+   body Case_Magnetic_Guide 본체1 (Mag_LCD_ver1.0) [82.6, 82.6, 1.6] 10.827 강철
+   body Case_Camera_PCB_Bottom 본체1 [41.6, 85.6, 5.8] 7.246 강철
+   body MAG_Camera_PCB 본체1 [39.6, 83.6, 1.6] 4.085 강철
+
+[30] MAG_Module_Camera/Case_Camera_PCB_Bottom v4 tl=14 comps=1 occ=0 xref=0
+   comps: ['Case_Camera_PCB_Bottom']
+   body Case_Camera_PCB_Bottom 본체1 [41.6, 85.6, 5.8] 7.246 강철
+
+[31] MAG_Module_Camera/Case_Camera_Button v2 tl=4 comps=1 occ=0 xref=0
+   comps: ['Case_Camera_Button']
+   body Case_Camera_Button 본체1 [22.0, 22.0, 3.0] 1.008 강철
+
+[32] MAG_Module_Camera/Case_Camera_Bottom v13 tl=10 comps=1 occ=0 xref=0
+   comps: ['Case_Camera_Bottom']
+   body Case_Camera_Bottom 본체1 [41.6, 45.45, 2.0] 1.941 강철
+
+[33] MAG_Module_Camera/Case_Camera_Top v18 tl=33 comps=1 occ=0 xref=0
+   comps: ['Case_Camera_Top']
+   body Case_Camera_Top 본체1 [44.0, 47.5, 7.0] 3.141 강철
+
+[34] MAG_Module_Camera/01. Case_Camera_PCB_Top v23 tl=73 comps=1 occ=0 xref=0
+   comps: ['01. Case_Camera_PCB_Top']
+   body 01. Case_Camera_PCB_Top 본체1 [44.0, 88.0, 20.3] 12.453 강철
+
+[35] MAG_Module_Camera/Case_Camera_LED_Lense v9 tl=12 comps=1 occ=0 xref=0
+   comps: ['Case_Camera_LED_Lense']
+   body Case_Camera_LED_Lense 본체1 [31.6, 32.1, 2.2] 0.869 강철
+
+[36] MAG_Module_Camera/MAG_Camera_LED_PCB_assembly v12 tl=6 comps=3 occ=2 xref=2
+   comps: ['MAG_Camera_LED_PCB_assembly', 'MAG_Camera_LED_PCB', 'OV3660']
+   body MAG_Camera_LED_PCB 본체1 [39.6, 35.7, 1.6] 1.951 강철
+   body OV3660 본체1 [9.0, 9.0, 6.4] 0.331 강철
+   body OV3660 본체2 [6.0, 20.0, 0.5] 0.06 강철
+
+[38] MAG_Module_Camera/MAG_Camera_PCB_assembly v17 tl=18 comps=4 occ=6 xref=6
+   comps: ['MAG_Camera_PCB', 'TYPE16-N1N1-2000-A', 'BC-15-6P380', 'MAG_Camera_PCB_assembly']
+   body MAG_Camera_PCB 본체1 [39.6, 83.6, 1.6] 4.085 강철
+   body BC-15-6P380 본체1 [16.5, 4.0, 3.8] 0.137 강철
+   body TYPE16-N1N1-2000-A 본체1 [8.94, 7.35, 4.26] 0.097 강철
+   body BC-15-6P380 본체2 [1.0, 3.96, 3.403] 0.002 강철
+
+[41] MAG_Module_LCD/MAG_Module_LCD_assembly v90 tl=38 comps=14 occ=19 xref=19
+   comps: ['03. Case_PCB_Top', 'PCB_LCD_ver1.0', 'MAG_Module_LCD_assembly', 'Case_Magnetic_Guide', 'Magnatic_3x5_assembly', '02. Case_Pannel_Bottom', 'LCD-Pannel', 'Magnetic_3x5', 'BC-15-6P380', '01. Case_Pannel_Top', 'Magnetic_3x5_ring', 'TYPE16-N1N1-2000-A', 'Magnetic_5x3', '04. Case_PCB_Bottom']
+   body LCD-Pannel 본체1 [84.3, 84.3, 2.96] 16.716 강철
+   body 03. Case_PCB_Top 본체1 [88.0, 88.0, 16.6] 15.567 강철
+   body 04. Case_PCB_Bottom 본체1 [85.6, 85.6, 5.9] 14.699 강철
+   body 02. Case_Pannel_Bottom 본체1 [88.0, 83.325, 6.7] 14.377 강철
+
+[42] MAG_Module_LCD/01. Case_Pannel_Top v11 tl=33 comps=1 occ=0 xref=0
+   comps: ['01. Case_Pannel_Top']
+   body 01. Case_Pannel_Top 본체2 [88.0, 88.0, 10.4] 4.664 강철
+
+[43] MAG_Module_LCD/02. Case_Pannel_Bottom v14 tl=21 comps=1 occ=0 xref=0
+   comps: ['02. Case_Pannel_Bottom']
+   body 02. Case_Pannel_Bottom 본체1 [88.0, 83.325, 6.7] 14.377 강철
+
+[44] MAG_Module_LCD/04. Case_PCB_Bottom v8 tl=18 comps=1 occ=0 xref=0
+   comps: ['04. Case_PCB_Bottom']
+   body 04. Case_PCB_Bottom 본체1 [85.6, 85.6, 5.9] 14.699 강철
+
+[45] MAG_Module_LCD/03. Case_PCB_Top v38 tl=67 comps=1 occ=0 xref=0
+   comps: ['03. Case_PCB_Top']
+   body 03. Case_PCB_Top 본체1 [88.0, 88.0, 16.6] 15.567 강철
+
+[48] MAG_Node/MAG_Node_assembly v85 tl=31 comps=47 occ=78 xref=37
+   comps: ['BAT553450', '02-Case_Wheel', 'spur gear_iso_ISO - Spur gear 0.5M 10T 20PA 2FW ---S10A75H50L0.8N', 'Top_PCB', 'Header_Socket_Female_4pin', '05-Case_Button', 'Pogo_Female_4pin', '03-Case_Battery', 'SK6812_MINI_RGBW', 'Bottom_PCB', 'GT-TC034B-H018-L1', '06-Case_Top', '918-418K2023S40001', 'MAG_Node_LED_PCB_assembly', 'MAG_Node_assembly', 'Node_V2.1', 'Pogo_Female_2x4pin', 'Internal Gear (114 teeth)', 'MAG_Node_Main_PCB_assembly', 'Header_Socket_Female_4pin', 'Case_PCB_Top', 'Header_Male_14mm_4pin', '07-Case_Magsafe', 'ESP32-S3-WROOM-1-N8', 'Speaker-LED_PCB']
+   body BAT553450 본체1 [40.0, 10.0, 34.0] 13.6 강철
+   body Case_LED_Top 본체1 [63.0, 63.0, 15.4] 9.258 강철
+   body 01-Case_Bottom 본체1 [63.0, 63.0, 14.4] 8.736 강철
+   body Case_PCB_Top 본체1 [63.0, 63.0, 22.4] 8.412 강철
+
+[49] MAG_Node/spur gear_iso_ISO - Spur gear 0.5M 10T 20PA 2FW ---S10A75H50L0.8N v1 tl=1 comps=1 occ=0 xref=0
+   comps: ['spur gear_iso_ISO - Spur gear 0.5M 10T 20PA 2FW ---S10A75H50L0.8N']
+   body spur gear_iso_ISO - Spur gear 0.5M 10T 20PA 2FW ---S10A75H50L0.8N 본체1 [2.0, 5.742, 6.0] 0.035 강철
+
+[50] MAG_Node/Case_LED_Top v7 tl=8 comps=1 occ=0 xref=0
+   comps: ['Case_LED_Top']
+   body Case_LED_Top 본체1 [63.0, 63.0, 15.4] 9.258 강철
+
+[51] MAG_Node/Case_Button_Bridge v7 tl=9 comps=1 occ=0 xref=0
+   comps: ['Case_Button_Bridge']
+   body Case_Button_Bridge 본체1 [60.8, 60.8, 7.4] 2.783 강철
+
+[52] MAG_Node/Case_PCB_Top v22 tl=70 comps=1 occ=0 xref=0
+   comps: ['Case_PCB_Top']
+   body Case_PCB_Top 본체1 [63.0, 63.0, 22.4] 8.412 강철
+
+[53] MAG_Node/Case_PCB_Bottom v19 tl=25 comps=1 occ=0 xref=0
+   comps: ['Case_PCB_Bottom']
+   body Case_PCB_Bottom 본체1 [60.6, 60.6, 4.1] 5.718 강철
+
+[54] MAG_Node/Case_Middle v18 tl=10 comps=1 occ=0 xref=0
+   comps: ['Case_Middle']
+   body Case_Middle 본체1 [63.0, 63.0, 13.4] 5.058 강철
+
+[55] MAG_Node/Case_Node_PCB_Bottom v1 tl=0 comps=2 occ=1 xref=0
+   comps: ['07-Case_Magsafe', 'Case_Node_PCB_Bottom']
+   body 07-Case_Magsafe 본체1 [60.6, 60.6, 4.1] 5.726 강철
+
+[60] MAG_Node/MAG_Node_Main_PCB_assembly v7 tl=31 comps=8 occ=9 xref=9
+   comps: ['Header_Socket_Female_4pin', '918-418K2023S40001', 'ESP32-S3-WROOM-1-N8', '0530470210', 'Pogo_Female_2x4pin', 'SPH8878LR5H-1', 'MAG_Node_Main_PCB', 'MAG_Node_Main_PCB_assembly']
+   body MAG_Node_Main_PCB 본체1 [60.6, 53.033, 1.6] 4.254 강철
+   body ESP32-S3-WROOM-1-N8 본체45 [18.0, 0.8, 25.5] 0.352 강철
+   body Header_Socket_Female_4pin 본체1 [10.16, 11.5, 2.54] 0.198 강철
+   body Pogo_Female_2x4pin 본체1 [10.16, 5.1, 5.01] 0.15 강철
+
+[67] MAG_Node/MAG_Node_LED_PCB_assembly v9 tl=66 comps=7 occ=20 xref=20
+   comps: ['MAG_Node_LED_PCB', 'GT-TC034B-H018-L1', 'spur gear_iso_ISO - Spur gear 0.5M 10T 20PA 2FW ---S10A75H50L0.8N', 'Header_Male_14mm_4pin', 'SK6812_MINI_RGBW', 'MAG_Node_LED_PCB_assembly', 'BMQ11-N1A1-2106-A']
+   body MAG_Node_LED_PCB 본체1 [56.0, 56.0, 1.6] 1.879 강철
+   body Header_Male_14mm_4pin 본체1 [10.16, 22.0, 2.54] 0.09 강철
+   body BMQ11-N1A1-2106-A 본체1 [6.4, 2.86, 4.9] 0.048 강철
+   body spur gear_iso_ISO - Spur gear 0.5M 10T 20PA 2FW ---S10A75H50L0.8N 본체1 [2.0, 5.742, 6.0] 0.035 강철

@@ -10,6 +10,11 @@ import ezdxf
 import yaml
 from ezdxf import bbox as dxfbbox
 
+try:
+    from scripts.mech_dxf import place_point
+except ImportError:  # python scripts/check_interface.py 로 직접 실행
+    from mech_dxf import place_point
+
 TOL = 0.01  # yaml↔DXF 좌표 허용 오차(mm)
 
 
@@ -89,15 +94,9 @@ def _part_box(path):
 
 
 def _placed_box(box, part):
-    """side=bottom이면 x 반전 → rot(CCW) → (x, y) 이동. 임의 각도는 변환 상자의 외접 사각형(보수적)."""
+    """부품 상자 네 모서리를 place_point로 변환한 외접 사각형(임의 각도에선 보수적)."""
     x0, y0, x1, y1 = box
-    t = math.radians(part.get("rot", 0))
-    c, s = math.cos(t), math.sin(t)
-    out = []
-    for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
-        if part.get("side", "top") == "bottom":
-            px = -px
-        out.append((px * c - py * s + part["x"], px * s + py * c + part["y"]))
+    out = [place_point(px, py, part) for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
     xs, ys = [p[0] for p in out], [p[1] for p in out]
     return min(xs), min(ys), max(xs), max(ys)
 

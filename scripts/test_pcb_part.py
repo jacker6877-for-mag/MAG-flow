@@ -1,0 +1,111 @@
+import copy
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+import ezdxf
+import yaml
+
+from scripts import check_pcb_part as cpp
+from scripts import mech_dxf
+
+FIX = Path(__file__).parent / "fixtures" / "pcb_part" / "TYPE-C-31-M-12.dims.yaml"
+LAYERS = {"BODY", "PADS", "CENTER", "PIN1", "HOLES"}
+
+
+def dims():
+    return yaml.safe_load(FIX.read_text(encoding="utf-8"))
+
+
+def pad_centers(path):
+    """PADS 레이어 LWPOLYLINE 중심(꼭짓점 평균) 목록, 파일 순서."""
+    out = []
+    for e in ezdxf.readfile(path).modelspace():
+        if e.dxftype() == "LWPOLYLINE" and e.dxf.layer == "PADS":
+            v = [p[:2] for p in e.get_points()]
+            out.append((sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)))
+    return out
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.t = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def use_lib(self):
+        self.addCleanup(setattr, cpp, "LIB", cpp.LIB)
+        cpp.LIB = self.t / "lib"
+
+    def test_ok(self):
+        mech_dxf.part_dxf(dims(), self.t / "p.dxf")
+        self.assertEqual(cpp.check(dims(), self.t / "p.dxf"), [])
+        self.assertEqual({e.dxf.layer for e in ezdxf.readfile(self.t / "p.dxf").modelspace()}, LAYERS)
+
+    def test_missing_page(self):
+        d = dims()
+        del d["pads"][0]["p"]
+        self.assertIn("pads[A1]: 출처 쪽 없음", cpp.check(d, None))
+
+    def test_center_off(self):
+        d = dims()
+        for p in d["pads"]:
+            p["x"] += 0.1
+        self.assertIn("패드 패턴 중심이 원점 아님 (0.100, 0.000)", cpp.check(d, None))
+
+    def test_pin1_unknown(self):
+        d = dims()
+        d["pin1"] = "Z9"
+        self.assertIn("pin1 Z9 패드 없음", cpp.check(d, None))
+
+    def test_library_rejects_bad(self):
+        self.use_lib()
+        good, bad = dims(), dims()
+        del bad["pads"][0]["p"]
+        for mpn, d in (("GOOD", good), ("BAD", bad)):
+            d["mpn"] = mpn
+            f = cpp.LIB / mpn
+            f.mkdir(parents=True)
+            mech_dxf.part_dxf(d, f / f"{mpn}.dxf")
+            (f / f"{mpn}.step").write_text("x")
+            (f / f"{mpn}.dims.yaml").write_text(yaml.safe_dump(d), encoding="utf-8")
+        self.assertIsNone(cpp.find_library("BAD"))
+        self.assertEqual(cpp.find_library("GOOD"), cpp.LIB / "GOOD")
+
+    def test_register(self):
+        self.use_lib()
+        src = self.t / "src"
+        src.mkdir()
+        d = dims()
+        mech_dxf.part_dxf(d, src / f"{d['mpn']}.dxf")
+        (src / f"{d['mpn']}.step").write_text("x")
+        (src / f"{d['mpn']}.dims.yaml").write_text(yaml.safe_dump(d), encoding="utf-8")
+        self.assertEqual(cpp.register(d["mpn"], src), cpp.LIB / d["mpn"])
+        self.assertEqual(cpp.find_library(d["mpn"]), cpp.LIB / d["mpn"])
+
+    def test_placement_rot_bottom(self):
+        d = dims()
+        mech_dxf.part_dxf(d, self.t / "j1.dxf")
+        part = {"ref": "J1", "x": 10.0, "y": 5.0, "rot": 90, "side": "bottom", "dxf": "j1.dxf"}
+        mech_dxf.placement_dxf({"fixed_parts": [part]}, self.t, self.t / "pl.dxf")
+        px, py = -d["pads"][0]["x"], d["pads"][0]["y"]  # bottom: x 반전 후 90° CCW
+        want = (10.0 - py, 5.0 + px)
+        got = pad_centers(self.t / "pl.dxf")[0]
+        self.assertAlmostEqual(got[0], want[0], delta=0.005)
+        self.assertAlmostEqual(got[1], want[1], delta=0.005)
+        pts = [tuple(e.dxf.location)[:2] for e in ezdxf.readfile(self.t / "pl.dxf").modelspace()
+               if e.dxftype() == "POINT" and e.dxf.layer == "CENTER"]
+        self.assertEqual(pts, [(10.0, 5.0)])
+
+    def test_outline_dxf_passes_check_interface(self):
+        from scripts import check_interface as ci
+        from scripts.test_check_interface import outline
+        mech_dxf.outline_dxf({"outline": outline()}, self.t / "o.dxf")
+        pts = ci._dxf_points(ezdxf.readfile(self.t / "o.dxf"))
+        ends = [p for s in outline() for p in ci._ends(s)]
+        self.assertLess(max(ci._max_nearest(ends, pts), ci._max_nearest(pts, ends)), 0.001)
+
+
+if __name__ == "__main__":
+    unittest.main()

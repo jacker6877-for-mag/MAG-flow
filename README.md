@@ -36,7 +36,7 @@
 | 기구 콘셉트 (Fusion 360 STEP) | 완료 | `scripts/fusion/` |
 | **Agent Bus** (요청 게시판) | 완료 | `scripts/bus*.py`, `shared/bus/` |
 | **토큰 절감** (색인·요약·실행 설정) | 완료, 측정·승인 반영 | 설계 13장, `shared/bus/agents.yaml` |
-| **부품 검증 에이전트 (parts)** | 구현 완료, 실측 보정 중 | `.claude/agents/parts.md`, 아래 절 |
+| **부품 검증 에이전트 (parts)** | 구현 완료, 실측 5차 완료 (승인·비교표·사양 요약) | `.claude/agents/parts.md`, 아래 절 |
 | 회로·기구·BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
 | 메인 감독 에이전트 | 마지막 | — |
 
@@ -103,19 +103,24 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
   - 값이 서로 다르면 원본을 다시 읽고, 못 정하면 `unresolved`로 남긴다.
   - Codex를 못 쓰면 Claude 후보만으로 진행하고 그 사실을 표시한다. 부모 요청이 끝나면 남은 Codex 작업은 취소한다.
 - **승인**: 핵심 부품(MCU·전원 IC·커넥터·센서·보호 소자 등)은 사용자 승인 카드로 묻는다. 질문 하나에 복수 선택이고, 순위대로 보여 준다. 그 밖의 부품은 에이전트 판정이 곧 승인이다. 이전 프로젝트에서 승인된 부품도 추천 보기에 넣는다.
-- **게시판이 해 주는 일**:
-  - 승인된 부품의 데이터시트 PDF를 `05-Datasheet/<제조사>_<MPN>.pdf`로 내려받는다(http/https만, 경로 탈출 차단, 게시판 잠금 밖에서).
+- **승인 비교표** (설계 18장, 규칙 [`rules/parts-compare.md`](rules/parts-compare.md), 도구 `scripts/ds_figure.py`):
+  - parts가 후보 비교 내용을 `compare.yaml`로 쓰면, 스크립트가 데이터시트 원문과 값을 기계로 대조(`verify`)한다. Codex가 같은 데이터시트에서 값을 독립 추출(`codex.parts_compare`)하고, 두 값을 비교(`diff`)한다. 한쪽 숫자 집합이 다른 쪽을 포함하면 같은 값으로 본다.
+  - 결과는 `05-Datasheet/compare_<req_id>.html` 한 장이다. 최상단에 최종 추천 부품이 있고, 검토한 부품 3~5개(이름·제조사·사유, 공식 데이터시트 필수)가 이어진다. 비교표 항목·조건은 데이터시트 영어 원문을 그대로 쓴다. 패키지는 L/W/H(mm)와 도면을 함께, 전형 회로는 외부 부품과 함께 보여 준다. 단가는 시제품 5개·양산 100개 기준이다.
+  - 쪽 번호를 누르면 로컬 PDF의 그 쪽이 열린다. 폰에서는 옆의 `web` 링크로 공식 데이터시트의 그 쪽이 열린다.
+  - Codex와 값이 다른 칸만 "불일치"로 표시하고, 누르면 문서 맨 아래 불일치 사유로 이동한다.
+  - 승인 카드에서 부품마다 용도 메모를 남길 수 있다(`bus.py answer ... --note`).
+- **게시판이 해 주는 일** (요청이 done일 때):
+  - 승인된 부품의 데이터시트 PDF를 `05-Datasheet/<분류>_<제조사>_<주문품번>.pdf`로 내려받는다(http/https만, 경로 탈출 차단, 게시판 잠금 밖에서). 공식 링크가 실패하면 사본으로 대체한다.
+  - 수량별 단가를 계산해 `parts_cost_<req_id>.yaml`을 쓴다(`scripts/parts_cost.py`).
+  - **사양 요약** (설계 18.2): 승인 부품마다 `05-Datasheet/specs/<주문품번>.yaml`을 쓴다. 검증된 비교표에서 만든 파일로, 항목당 한 줄(`값 | 조건 | p.쪽`), 부품당 약 24줄이다. 다른 에이전트는 데이터시트나 비교표 대신 이 파일을 먼저 읽어 토큰을 아낀다.
   - KiCad 풋프린트 이름 목록 `shared/kicad/footprints.txt`(15,428개)를 만들어 둔다.
 - **무인 실행 권한**: 게시판은 `--setting-sources project,local`로 실행하므로 사용자 전역 권한 규칙이 빠진다. 그래서 `agents.yaml`의 `allowed_tools`로 에이전트별 허용 목록을 준다(parts: WebSearch·WebFetch).
 
 실측 ([`docs/evaluations/2026-12-01_parts-agent-run.md`](docs/evaluations/2026-12-01_parts-agent-run.md), 2026-12-01):
 - **I2S 앰프**: 완료. Claude와 Codex가 함께 MAX98357A를 1순위로 골랐고, 값 충돌 2건은 `unresolved`로 남겼다.
 - **3.3V LDO**: "Li-Po 최저 3.0V에서는 어떤 LDO도 3.3V를 유지할 수 없다"를 스스로 짚었다.
-- **남은 보정**:
-  - 가격·엘레파츠 미확인 값을 검사기가 받도록 고친다.
-  - 재개 실행 비용 집계를 확인한다.
-  - LCSC 가격 조회 방법을 정한다.
-  - 승인 카드 흐름은 아직 실측하지 않았다.
+- **5차 (2026-12-03~04, ESP32-S3용 3.3V LDO)**: 비교표 자동화가 끝까지 동작했다. 원문 대조 30칸 통과, Codex 대조 불일치 0건. 사용자가 비교표를 4번 피드백해 형식을 확정했고, RT9080-33GJ5(5V 상시 전원용)와 TLV75533PDBVR(배터리 전원용)을 승인했다. 비용 6.25 USD(Codex 제외).
+- **남은 보정**: 승인 뒤 재개 비용(2.17 USD)이 큰 원인 확인. 다른 에이전트를 만들 때 `specs/*.yaml`을 먼저 읽는 규칙 추가.
 
 ## 폴더
 
@@ -123,13 +128,13 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 |---|---|
 | `CLAUDE.md` | 에이전트 공통 규칙 (규칙 우선순위, 작업 원칙, 프로젝트 폴더 트리) |
 | `docs/` | `HANDOFF.md`(진행 상황), `architecture.md`(v0.5), `superpowers/specs·plans`(설계·구현 계획), `evaluations/`(평가·측정) |
-| `rules/` | L2 Soft 규칙, 부품 판정 기준(`parts-criteria.md`) |
+| `rules/` | L2 Soft 규칙, 부품 판정 기준(`parts-criteria.md`), 비교표 항목(`parts-compare.md`) |
 | `.claude/agents/` | 하위 에이전트 정의 (`parts.md`) |
 | `schemas/` | 에이전트 결과 JSON 스키마 |
 | `shared/bus/` | 게시판 등록부(topics·artifacts·pipeline·agents), 요청 스키마, 설명서 |
 | `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`) |
 | `shared/kicad/` | KiCad 풋프린트 이름 목록 |
-| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `kicad_footprints.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
+| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `parts_cost.py`, `ds_figure.py`(비교표·사양 요약), `kicad_footprints.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
 | `.claude/skills/` | `/requirements-interview` |
 | `templates/` | 프로젝트 템플릿 |
 
@@ -138,7 +143,8 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 ## 시험
 
 ```
-python scripts/test_bus.py                  # Agent Bus·parts 189개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
+python scripts/test_bus.py                  # Agent Bus·parts 206개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
+python scripts/test_ds_figure.py            # 비교표·사양 요약 12개
 python scripts/test_check_spec_contract.py  # 전달 계약 검사
 python scripts/test_check_parts_verified.py # 부품 결과 검사기
 python scripts/measure_baseline.py --dry-run  # 측정 명령만 출력 (실제 호출은 --run, 비용 발생)

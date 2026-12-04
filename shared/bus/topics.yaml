@@ -17,10 +17,22 @@ topics:
     owner: codex
     needs: [compare]
     returns: codex_compare_yaml
-  mech.outline:            # PCB 외곽·고정 구멍·외부 노출 부품 위치
+  mech.interface:          # 기구↔PCB 계약(외곽·고정 구멍·고정 부품 위치) 작성
     owner: mech
     needs: [spec]
-    returns: dxf
+    returns: interface_yaml
+  mech.detail:             # 케이스 상세 설계 (STEP)
+    owner: mech
+    needs: [spec, interface]
+    returns: case_step
+  mech.fit:                # PCB STEP과 케이스 맞춤(간섭·틈·벽·볼트) 검사
+    owner: mech
+    needs: [interface, pcb_step]
+    returns: fit_report
+  mech.revise:             # 케이스 수정
+    owner: mech
+    needs: [case_step]
+    returns: case_step
   sch.netlist:
     owner: sch-pcb
     needs: [spec, interface]

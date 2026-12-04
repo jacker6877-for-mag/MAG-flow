@@ -1,3 +1,5 @@
 interface.yaml: {writer: mech}      # 기구↔PCB 계약. 외곽·고정구멍·노출부품 위치가 기구 쪽 결정
 pinmap.yaml:    {writer: sch-pcb}   # 핀맵 동결 게이트 전까지만 변경 (PCB-S07)
 spec.yaml:      {writer: requirements}
+placement.dxf:   {writer: mech}      # 배치 DXF (mech_dxf.py가 interface.yaml에서 생성)
+fit_report.json: {writer: mech}      # 맞춤 검사 결과 (mech.fit)

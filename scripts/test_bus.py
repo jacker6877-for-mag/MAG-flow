@@ -59,6 +59,21 @@ class RegistryTest(unittest.TestCase):
             self.assertTrue(ready, "순환")
             done.update(ready)
 
+    def test_mech_topics(self):
+        t = self.reg["topics"]
+        self.assertNotIn("mech.outline", t)
+        for name, needs, ret in (("interface", ["spec"], "interface_yaml"),
+                                 ("detail", ["spec", "interface"], "case_step"),
+                                 ("fit", ["interface", "pcb_step"], "fit_report"),
+                                 ("revise", ["case_step"], "case_step")):
+            self.assertEqual(t[f"mech.{name}"], {"owner": "mech", "needs": needs, "returns": ret})
+        st = self.reg["stages"]
+        self.assertEqual(st["mech_fit"], {"owner": "mech", "needs": ["kicad_pcb", "case_step"], "gives": ["fit_report"]})
+        self.assertEqual(st["gate_pinmap"]["needs"], ["pinmap", "fit_report"])
+        self.assertEqual(self.reg["artifacts"]["placement.dxf"], {"writer": "mech"})
+        self.assertEqual(self.reg["artifacts"]["fit_report.json"], {"writer": "mech"})
+        self.assertIn("Bash(python scripts/fusion/measure.py:*)", self.reg["agents"]["mech"]["allowed_tools"])
+
     def test_stage_topics(self):
         t = self.reg["topics"]
         self.assertEqual(t["stage.schematic"]["owner"], "sch-pcb")
@@ -380,9 +395,9 @@ class PostTest(unittest.TestCase):
         self.assertEqual(req["missing"][0]["why"], "읽기 실패")
 
     def test_no_owner_unhandled(self):
-        req, _ = self.post("mech.outline", [self.SPEC])
+        req, _ = self.post("mech.interface", [self.SPEC])
         self.assertEqual(req["status"], "unhandled")
-        self.assertEqual(req["card"]["question"], "`mech.outline` 요청을 받을 에이전트가 없습니다")
+        self.assertEqual(req["card"]["question"], "`mech.interface` 요청을 받을 에이전트가 없습니다")
         self.assertEqual(req["card"]["options"], ["파일을 직접 지정", "이 값 없이 진행(해당 항목 보류)", "취소"])
         self.assertEqual(self.where(req), ["03-Waiting"])
 
@@ -857,7 +872,7 @@ class TickTest(BusTestBase):
         self.assertTrue((bus_core.bus_dir(self.p) / "index" / f"{sha}.json").exists())
 
     def _parent_with_unhandled(self):
-        self.script({"sch.netlist": [self.waiting_on("mech.outline"), {"status": "done"}]})
+        self.script({"sch.netlist": [self.waiting_on("mech.interface"), {"status": "done"}]})
         parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
         self.run_idle()
         [child] = self.children(parent)
@@ -884,7 +899,7 @@ class TickTest(BusTestBase):
         self.assertTrue(bus_core.is_closed(got))
         self.run_idle()
         self.assertEqual(self.get(parent)["resumes"], 1)
-        self.assertIn(f"{child['req_id']} mech.outline unhandled", self.messages()[-1])
+        self.assertIn(f"{child['req_id']} mech.interface unhandled", self.messages()[-1])
 
     def test_unhandled_cancel(self):
         parent, child = self._parent_with_unhandled()
@@ -1325,6 +1340,7 @@ class PipelineTest(unittest.TestCase):
 
     def test_gate_rerun_clears_review(self):
         self.provide("pinmap")
+        self.provide("fit_report")
         self.pl.pass_gate(self.p, "gate_pinmap")
         self.assertNotIn("gate_pinmap", self.ready())
         self.provide("pinmap", "v2\n")
@@ -1387,6 +1403,7 @@ class PipelineTest(unittest.TestCase):
 
     def test_stale_gate_needs_recheck(self):
         self.provide("pinmap")
+        self.provide("fit_report")
         req = self.start("gate_pinmap")
         self.provide("pinmap", "v2\n")
         self.assertTrue(bus_core.load(self.p, req["req_id"])["stale"])
@@ -1437,7 +1454,7 @@ class CliTest(unittest.TestCase):
         for rel in ("00-Spec/spec.yaml", "01-Case/03-PCB/outline.dxf"):
             (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.p / rel).write_text("x\n", encoding="utf-8")
-        wait = {"status": "waiting", "requests": [{"topic": "mech.outline", "goal": "x",
+        wait = {"status": "waiting", "requests": [{"topic": "mech.interface", "goal": "x",
                 "inputs": [{"kind": "spec", "path": "00-Spec/spec.yaml"}]}]}
         (self.p / "fake_script.json").write_text(json.dumps(
             {"sch.netlist": [wait, {"status": "done"}]}, ensure_ascii=False), encoding="utf-8")
@@ -1464,7 +1481,7 @@ class CliTest(unittest.TestCase):
 
     def test_cli_answer_numbers(self):
         self.post_and_run()
-        child = next(r for r in bus_core.list_requests(self.p) if r["topic"] == "mech.outline")
+        child = next(r for r in bus_core.list_requests(self.p) if r["topic"] == "mech.interface")
         r = self.bus("answer", child["req_id"], "9")
         self.assertEqual(r.returncode, 2)
         self.assertIn("선택지 밖", r.stderr)

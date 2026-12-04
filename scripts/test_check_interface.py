@@ -1,9 +1,12 @@
 import copy
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import ezdxf
+import yaml
 
 from scripts import check_interface as ci
 
@@ -105,15 +108,53 @@ class T(unittest.TestCase):
 
     def test_multi_board_mate(self):
         b = self.iface["boards"][0]
+        b["fixed_parts"][0]["ref"] = "J2"
         b["fixed_parts"][0]["mate"] = "J5"
         sub = copy.deepcopy(b)
         sub["id"], sub["fixed_parts"] = "sub", []
         sub["placement_dxf"] = "placement.dxf"
         self.iface["boards"].append(sub)
-        self.assertIn("main/fixed_parts[J1]: mate J5 없음", self.run_check()[0])
+        self.assertIn("main/fixed_parts[J2]: mate J5 없음", self.run_check()[0])
         sub["fixed_parts"] = [{"ref": "J5", "x": 24, "y": 3, "dxf": "j1.dxf"}]
         write_placement(self.root / "placement.dxf", [(24, 3), (35, 25)])
         self.assertEqual(self.run_check()[0], [])
+
+    def test_placed_box(self):
+        box = (1, 0, 11, 2)  # 비대칭: 거울·회전 순서가 결과를 바꾼다
+        for side, rot, want in [("top", 0, (21, 5, 31, 7)), ("top", 90, (18, 6, 20, 16)),
+                                ("bottom", 0, (9, 5, 19, 7)), ("bottom", 90, (18, -6, 20, 4))]:
+            got = ci._placed_box(box, {"x": 20, "y": 5, "side": side, "rot": rot})
+            self.assertEqual([round(v, 6) for v in got], list(want), (side, rot))
+
+    def test_bottom_rot90_overlap(self):
+        d = ezdxf.new()
+        d.modelspace().add_lwpolyline([(1, 0), (11, 0), (11, 2), (1, 2)], close=True, dxfattribs={"layer": "BODY"})
+        d.saveas(self.root / "bar.dxf")
+        rect_dxf(self.root / "sq.dxf", 2, 2)
+        mk = lambda ref, f, x, y, **k: {"ref": ref, "x": x, "y": y, "side": "bottom", "dxf": f, "rot": 0, **k}
+        # 올바른 변환: A = (18,-6,20,4). B(19,-4)는 겹침, C(21,11)는 (반대 순서 변환이면 겹칠 위치) 안 겹침
+        self.iface["boards"][0]["fixed_parts"] = [mk("A", "bar.dxf", 20, 5, rot=90), mk("B", "sq.dxf", 19, -4),
+                                                  mk("C", "sq.dxf", 21, 11)]
+        e = self.run_check()[0]
+        self.assertIn("main/fixed_parts: A↔B 겹침", e)
+        self.assertNotIn("main/fixed_parts: A↔C 겹침", e)
+
+    def test_side_default_top(self):
+        self.iface["boards"][0]["fixed_parts"] = [
+            {"ref": "A", "x": 24, "y": 3, "dxf": "j1.dxf"}, {"ref": "B", "x": 28, "y": 3, "dxf": "u1.dxf", "side": "top"}]
+        self.assertIn("main/fixed_parts: A↔B 겹침", self.run_check()[0])
+
+    def test_cli(self):
+        (self.root / "00-Spec").mkdir()
+        (self.root / "01-Case").mkdir()
+        f = self.root / "01-Case" / "interface.yaml"
+        run = lambda: subprocess.run([sys.executable, "scripts/check_interface.py", str(f)],
+                                     capture_output=True, text=True).returncode
+        f.write_text(yaml.safe_dump(self.iface), encoding="utf-8")
+        self.assertEqual(run(), 0)
+        self.iface["boards"][0]["mounting_holes"][0]["x"] = -1
+        f.write_text(yaml.safe_dump(self.iface), encoding="utf-8")
+        self.assertEqual(run(), 1)
 
 
 if __name__ == "__main__":

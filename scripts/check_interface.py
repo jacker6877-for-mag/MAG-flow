@@ -95,7 +95,7 @@ def _placed_box(box, part):
     c, s = math.cos(t), math.sin(t)
     out = []
     for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
-        if part.get("side") == "bottom":
+        if part.get("side", "top") == "bottom":
             px = -px
         out.append((px * c - py * s + part["x"], px * s + py * c + part["y"]))
     xs, ys = [p[0] for p in out], [p[1] for p in out]
@@ -151,7 +151,7 @@ def _check_board(b, root, other_refs, errs, warns):
             err(f"fixed_parts[{p['ref']}]", f"mate {p['mate']} 없음")
     for i, p in enumerate(parts):
         for q in parts[i + 1:]:
-            if p.get("side") == q.get("side") and p["ref"] in boxes and q["ref"] in boxes \
+            if p.get("side", "top") == q.get("side", "top") and p["ref"] in boxes and q["ref"] in boxes \
                     and _overlap(boxes[p["ref"]], boxes[q["ref"]]):
                 err("fixed_parts", f"{p['ref']}↔{q['ref']} 겹침")
 
@@ -174,11 +174,18 @@ def check(iface, root):
     return errs, warns
 
 
+def default_root(yaml_path):
+    """yaml의 조상(자기 폴더 포함) 중 00-Spec이 있는 첫 폴더, 없으면 yaml 폴더."""
+    d = Path(yaml_path).resolve().parent
+    return next((a for a in [d, *d.parents] if (a / "00-Spec").is_dir()), d)
+
+
 if __name__ == "__main__":
-    a = sys.argv[1:]
-    if not a:
-        sys.exit(__doc__)
-    root = Path(a[a.index("--root") + 1]) if "--root" in a else Path(a[0]).resolve().parent
-    e, w = check(load(a[0]), root)
-    print("\n".join([f"오류: {m}" for m in e] + [f"경고: {m}" for m in w]) or "통과")
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("yaml")
+    ap.add_argument("--root")
+    a = ap.parse_args()
+    e, w = check(load(a.yaml), Path(a.root) if a.root else default_root(a.yaml))
+    print(chr(10).join([f"오류: {m}" for m in e] + [f"경고: {m}" for m in w]) or "통과")
     sys.exit(1 if e else 0)

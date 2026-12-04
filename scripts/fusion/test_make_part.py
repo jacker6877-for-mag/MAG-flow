@@ -25,7 +25,7 @@ class MakePartTest(unittest.TestCase):
             want = make_part.expected_bbox(yaml.safe_load(FIX.read_text(encoding="utf-8")))
             for gr, wr in zip(got, want):
                 for g, w in zip(gr, wr):
-                    self.assertAlmostEqual(g, w, delta=make_part.TOL)
+                    self.assertAlmostEqual(g, w, delta=0.01)
             self.assertTrue(out.exists())
 
 

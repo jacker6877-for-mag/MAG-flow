@@ -166,7 +166,11 @@ def run_script(src):
     res, _ = fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": src}}},
                       sid=fmcp.session(), timeout=CALL_S)
     text = reply_text(res)
-    if res["result"].get("isError"):
+    try:
+        failed = json.loads(chr(10).join(c.get("text", "") for c in res["result"]["content"])).get("success") is False
+    except (ValueError, AttributeError):
+        failed = False
+    if res["result"].get("isError") or failed:
         raise RuntimeError(text[:3000])
     return text
 

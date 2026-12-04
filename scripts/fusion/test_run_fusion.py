@@ -17,6 +17,20 @@ def reply(docs):
     return {"result": {"content": [{"type": "text", "text": json.dumps({"message": "log [x]\nHWDOCS:" + json.dumps(docs) + "\n[end]", "success": True})}]}}, "sid"
 
 
+class RunScriptTest(unittest.TestCase):
+    def run_with(self, payload):
+        res = {"result": {"content": [{"type": "text", "text": json.dumps(payload)}]}}
+        with mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", return_value=(res, "sid")):
+            return run_fusion.run_script("x")
+
+    def test_success_returns_message(self):
+        self.assertEqual(self.run_with({"message": "BBOX:1", "success": True}), "BBOX:1")
+
+    def test_success_false_raises(self):
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            self.run_with({"message": "boom", "success": False})
+
+
 class GuardTest(unittest.TestCase):
     def guard_with(self, docs):
         with mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", return_value=reply(docs)):

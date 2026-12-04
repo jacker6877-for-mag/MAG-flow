@@ -34,38 +34,51 @@ def _tcyl(x, y, z0, z1, d):
 
 def _rib(comp, f):
     z0, z1 = f["z"]
-    sk = comp.sketches.add(comp.xYConstructionPlane)
+    pl = comp.constructionPlanes.createInput()
+    pl.setByOffset(comp.xYConstructionPlane, adsk.core.ValueInput.createByReal(z0 / 10))
+    sk = comp.sketches.add(comp.constructionPlanes.add(pl))
     sk.name = "CASE_rib"
     P = adsk.core.Point3D.create
     for pts in (f["outer"], f["inner"]):
         for i, p in enumerate(pts):
             q = pts[(i + 1) % len(pts)]
             sk.sketchCurves.sketchLines.addByTwoPoints(P(p[0] / 10, p[1] / 10, 0), P(q[0] / 10, q[1] / 10, 0))
-    ring = [pr for pr in sk.profiles if pr.profileLoops.count == 2]
+    ring = [pr for pr in sk.profiles if pr.profileLoops.count == 2]  # 링 = 바깥·안쪽 두 루프를 가진 유일한 프로파일
+    if len(ring) != 1:
+        raise RuntimeError("리브 링 프로파일이 정확히 1개가 아님: %d" % len(ring))
     ext = comp.features.extrudeFeatures
     ins = ext.createInput(ring[0], adsk.fusion.FeatureOperations.JoinFeatureOperation)
     ins.setDistanceExtent(False, adsk.core.ValueInput.createByReal((z1 - z0) / 10))
     ext.add(ins)
 
 
-def apply_features(comp, features):
-    """boss: 원기둥 합치기 + Ø hole 구멍 컷. opening: 벽 관통 컷(face ±x/±y는 at 좌표 ±2mm, top은 at 위 5mm). pcb_rib: 외곽 오프셋 링 돌출. pocket: 상자 컷."""
-    for f in features:
+def apply_features(comp, features, floor_z, wall=1.0):
+    """features: scripts/case_features.case_features 결과(케이스 좌표 mm). 적용 순서는 목록 순서와 무관하게
+    boss → pcb_rib → opening → pocket (컷을 마지막에).
+    floor_z: 케이스 바닥 윗면 z. 보스는 floor_z부터 PCB 아래면(boss.z_top)까지.
+    wall: 케이스 벽 두께 (기본 1.0, MECH-S04). 개구부 컷 깊이 = (외곽에서 벽 안쪽면까지 opening.depth) + wall + 1.0.
+    boss: 원기둥 합치기 + Ø hole 구멍 컷. pcb_rib: 외곽 오프셋 링을 [z0,z1]에 돌출. pocket: 상자 컷."""
+    order = {"boss": 0, "pcb_rib": 1, "opening": 2, "pocket": 3}
+    for f in sorted(features, key=lambda f: order[f["kind"]]):
         k = f["kind"]
         if k == "boss":
-            z0, z1 = f["z"]
-            _join(comp, _tcyl(f["x"], f["y"], z0, z1, f["od"]))
-            _cut(comp, _tcyl(f["x"], f["y"], z0, z1, f["hole"]))
+            _join(comp, _tcyl(f["x"], f["y"], floor_z, f["z_top"], f["od"]))
+            _cut(comp, _tcyl(f["x"], f["y"], floor_z, f["z_top"], f["hole"]))
         elif k == "opening":
             u0, v0, u1, v1 = f["rect"]
             a = f["at"]
+            reach = f["depth"] + wall + 1.0  # shortcut: +1.0 여유는 벽 바깥면 위치를 몰라서 둔 값, 벽 바깥면 z/좌표를 받으면 제거
             fc = f["face"]
-            if fc in ("+x", "-x"):
-                _cut(comp, _tbox(a - 2, u0, v0, a + 2, u1, v1))
-            elif fc in ("+y", "-y"):
-                _cut(comp, _tbox(u0, a - 2, v0, u1, a + 2, v1))
+            if fc == "+x":
+                _cut(comp, _tbox(a, u0, v0, a + reach, u1, v1))
+            elif fc == "-x":
+                _cut(comp, _tbox(a - reach, u0, v0, a, u1, v1))
+            elif fc == "+y":
+                _cut(comp, _tbox(u0, a, v0, u1, a + reach, v1))
+            elif fc == "-y":
+                _cut(comp, _tbox(u0, a - reach, v0, u1, a, v1))
             else:
-                _cut(comp, _tbox(u0, v0, a, u1, v1, a + 5))
+                _cut(comp, _tbox(u0, v0, a, u1, v1, a + wall + 1.0))  # shortcut: top 벽은 부품 윗면 바로 위에 있다고 가정
         elif k == "pcb_rib":
             _rib(comp, f)
         elif k == "pocket":

@@ -72,6 +72,8 @@ class T(unittest.TestCase):
         self.assertAlmostEqual(ob["rect"][0] - oa["rect"][0], 5)
         self.assertAlmostEqual(ob["rect"][2] - oa["rect"][2], 5)
         self.assertEqual(oa["rect"][1::2], ob["rect"][1::2])
+        for k in ("face", "ref", "at", "depth"):
+            self.assertEqual(oa[k], ob[k])
         self.assertEqual([x for x in a if x["kind"] != "opening"], [x for x in b if x["kind"] != "opening"])
 
     def test_pocket_and_missing_dims(self):
@@ -82,3 +84,38 @@ class T(unittest.TestCase):
         self.iface["boards"][0]["fixed_parts"][0]["dxf"] = "nope.dxf"
         with self.assertRaisesRegex(Exception, "J1"):
             self.feats()
+
+    def test_pose_rot_z_90(self):
+        b = self.iface["boards"][0]
+        base = self.of("boss")
+        b["pose"]["rot_deg"] = [0, 0, 90]
+        for a, r in zip(base, self.of("boss")):
+            self.assertAlmostEqual(r["x"], -a["y"])
+            self.assertAlmostEqual(r["y"], a["x"])
+        (o,) = self.of("opening")
+        self.assertEqual(o["face"], "+x")  # -y 가 90° 돌아 +x
+
+    def test_bottom_part_opening_below_pcb(self):
+        self.iface["boards"][0]["fixed_parts"][0]["side"] = "bottom"
+        (o,) = self.of("opening")
+        self.assertEqual(o["face"], "-y")
+        self.assertAlmostEqual(o["rect"][1], -1.6 - 3.2 - 0.2)
+        self.assertAlmostEqual(o["rect"][3], -1.6 + 0.2)
+
+    def test_order_and_rib_fields(self):
+        f = self.feats()
+        self.assertEqual([x["kind"] for x in f], ["boss"] * 4 + ["pcb_rib", "opening"])
+        (r,) = self.of("pcb_rib", f)
+        self.assertEqual((r["width"], r["rule"], r["z"]), (1.0, "MECH-S07/S04", [-1.6, 0]))
+
+    def test_concave_rib_ok_and_tiny_notch_raises(self):
+        L = [[0, 0], [40, 0], [40, 20], [20, 20], [20, 40], [0, 40]]
+        b = self.iface["boards"][0]
+        b["outline"] = [{"line": [L[i], L[(i + 1) % 6]]} for i in range(6)]
+        b["mounting_holes"], b["fixed_parts"] = [], []
+        (r,) = self.of("pcb_rib")
+        self.assertEqual(len(r["outer"]), 6)
+        import math
+        notch = [(0, 0), (4.5, 0)] + [(5 - 0.5 * math.cos(math.radians(a)), 0.5 * math.sin(math.radians(a))) for a in range(0, 181, 30)] + [(10, 0), (10, 10), (0, 10)]
+        with self.assertRaisesRegex(ValueError, "외곽 오프셋 자기교차"):
+            cf._offset_poly(notch, 1.0)

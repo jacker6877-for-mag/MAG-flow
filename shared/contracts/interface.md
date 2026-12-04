@@ -35,3 +35,13 @@ boards:                      # 보드 목록 (1장이면 하나)
 | placement_dxf | 예 | 각 부품 (x, y)에 가장 가까운 CENTER 점과 차이 ≤ 0.01 |
 
 부품 DXF 레이어: `BODY`, `PADS`, `CENTER`, `PIN1`, `HOLES`. 부품 원점 = 패드 패턴 중심, Z=0 = PCB 윗면.
+
+## 케이스 형상 항목 (`scripts/case_features.py` → `scripts/fusion/case_lib.py`)
+케이스 좌표계(보드 `pose` 적용), 단위 mm. 목록은 boss → pcb_rib → opening → pocket 순서이고 `apply_features(comp, features, floor_z, wall=1.0)`도 이 순서로 적용한다 (`floor_z` = 케이스 바닥 윗면 z).
+| kind | 필드 |
+|---|---|
+| boss | board, x, y, od(=1.8+2×1.0), hole(1.8), `z_top`(PCB 아래면 z; 아래쪽은 `floor_z`), rule MECH-S15 |
+| pcb_rib | board, offset(0.2), `z`[PCB 아래면, PCB 윗면], `inner`·`outer`(외곽 오프셋 다각형, 볼록·단순 오목만; 오프셋이 자기교차하면 ValueError), `width`(1.0, MECH-S04), rule MECH-S07/S04 |
+| opening | board, ref, face(+x/-x/+y/-y/top), rect[u0,v0,u1,v1](부품 BODY 투영 + gap), `at`(변 위치 좌표: 면 법선축 값, top이면 부품 윗면 z), `depth`(외곽~벽 안쪽면 = 틈+리브 폭, top은 0), gap, rule MECH-S07 |
+| pocket | board, ref, box[[x0,y0,z0],[x1,y1,z1]], gap |
+부품 높이는 부품 `dxf`와 같은 경로의 `.dims.yaml`에서 읽는다 (없으면 오류). bottom 부품의 dims z는 PCB면에서 멀어지는 높이(양수).

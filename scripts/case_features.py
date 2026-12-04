@@ -16,9 +16,9 @@ except ImportError:
 GAP = 0.2          # MECH-S07 노출 부품 개구부 한쪽 틈
 WALL = 1.0         # MECH-S04
 HOLE = 1.8         # MECH-S15 자가탭 하혈
-BOSS_H = 3.0       # 보스 높이(PCB 아래면 기준, 1단계 고정값)
+ORDER = {"boss": 0, "pcb_rib": 1, "opening": 2, "pocket": 3}
 NEAR = 1.0         # 외곽 변 근접 판정 거리
-RIB_W = 0.8
+RIB_W = WALL       # 리브 폭 = 벽 최소 두께 (MECH-S04 ≥ 1.0)
 
 
 def _box(it):
@@ -37,18 +37,38 @@ def _dims(part, root):
     return yaml.safe_load(p.read_text(encoding="utf-8"))
 
 
+def _cross(o, a, b):
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def _segs_cross(p, q, r, t):
+    return _cross(p, q, r) * _cross(p, q, t) < 0 and _cross(r, t, p) * _cross(r, t, q) < 0
+
+
 def _offset_poly(poly, d):
-    """꼭짓점별 마이터 오프셋(볼록 외곽 가정, d>0 = 바깥). 오목 외곽은 1단계 미지원."""
+    """꼭짓점별 마이터 오프셋(d>0 = 바깥). 변이 뒤집히거나 결과가 자기교차하면 ValueError."""
     n, out = len(poly), []
     area = sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1] for i in range(n))
     s = 1 if area > 0 else -1  # CCW면 오른쪽 법선이 바깥
+    unit = lambda a, b: ((b[1] - a[1]) * s / (math.dist(a, b) or 1), -(b[0] - a[0]) * s / (math.dist(a, b) or 1))
     for i in range(n):
-        (ax, ay), (bx, by), (cx, cy) = poly[i - 1], poly[i], poly[(i + 1) % n]
-        nx = [(by - ay), -(bx - ax)], [(cy - by), -(cx - bx)]
-        nx = [(v[0] * s / (math.hypot(*v) or 1), v[1] * s / (math.hypot(*v) or 1)) for v in nx]
-        m = (nx[0][0] + nx[1][0], nx[0][1] + nx[1][1])
-        k = d / max(0.2, (m[0] * nx[0][0] + m[1] * nx[0][1]) / 1.0) if math.hypot(*m) else d
-        out.append((bx + m[0] * k, by + m[1] * k))
+        a, b, c = poly[i - 1], poly[i], poly[(i + 1) % n]
+        n0, n1 = unit(a, b), unit(b, c)
+        m = (n0[0] + n1[0], n0[1] + n1[1])
+        dot = m[0] * n0[0] + m[1] * n0[1]  # = 1 + n0·n1, 되돌아가는 꼭짓점이면 0
+        if dot < 1e-6:
+            raise ValueError(f"외곽 오프셋 자기교차: 꼭짓점 {i}에서 방향이 되돌아감")
+        out.append((b[0] + m[0] * d / dot, b[1] + m[1] * d / dot))
+    for i in range(n):
+        o0, o1, p0, p1 = out[i], out[(i + 1) % n], poly[i], poly[(i + 1) % n]
+        if math.dist(p0, p1) > 1e-9 and (o1[0] - o0[0]) * (p1[0] - p0[0]) + (o1[1] - o0[1]) * (p1[1] - p0[1]) <= 0:
+            raise ValueError(f"외곽 오프셋 자기교차: 변 {i}이 오프셋 {d}mm보다 짧아 뒤집힘")
+    for i in range(n):
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            if _segs_cross(out[i], out[(i + 1) % n], out[j], out[(j + 1) % n]):
+                raise ValueError(f"외곽 오프셋 자기교차: 변 {i}와 {j}")
     return out
 
 
@@ -87,7 +107,7 @@ def case_features(iface, root):
         for h in b.get("mounting_holes") or []:
             x, y = tf(h["x"], h["y"])
             out.append({"kind": "boss", "board": bid, "x": x, "y": y, "od": HOLE + 2 * WALL, "hole": HOLE,
-                        "z": [zb - BOSS_H, zb], "rule": "MECH-S15"})
+                        "z_top": zb, "rule": "MECH-S15"})
         for part in b.get("fixed_parts") or []:
             bodies = [_box(i) for i in _dims(part, root).get("body") or []]
             if not bodies:
@@ -107,14 +127,16 @@ def case_features(iface, root):
                 else:
                     face, u0, u1, at = ("+y" if ny > 0 else "-y"), x0, x1, hit[2][1]
                 out.append({"kind": "opening", "board": bid, "ref": part["ref"], "face": face,
-                            "rect": [u0 - g, z0 - g, u1 + g, z1 + g], "at": at, "gap": g, "rule": "MECH-S07"})
+                            "rect": [u0 - g, z0 - g, u1 + g, z1 + g], "at": at, "depth": GAP + RIB_W, "gap": g, "rule": "MECH-S07"})
             elif part.get("expose") == "top":
                 out.append({"kind": "opening", "board": bid, "ref": part["ref"], "face": "top",
-                            "rect": [x0 - g, y0 - g, x1 + g, y1 + g], "at": z1, "gap": g, "rule": "MECH-S07"})
+                            "rect": [x0 - g, y0 - g, x1 + g, y1 + g], "at": z1, "depth": 0.0, "gap": g, "rule": "MECH-S07"})
             lim = b["max_height_bottom_mm" if bot else "max_height_top_mm"]
             if hz1 > lim:
                 out.append({"kind": "pocket", "board": bid, "ref": part["ref"],
                             "box": [[x0 - g, y0 - g, z0 - g], [x1 + g, y1 + g, z1 + g]], "gap": g})
         out.append({"kind": "pcb_rib", "board": bid, "offset": GAP, "z": [zb, o[2]],
-                    "inner": _offset_poly(poly, GAP), "outer": _offset_poly(poly, GAP + RIB_W), "rule": "MECH-S07"})
-    return out
+                    "inner": _offset_poly(poly, GAP), "outer": _offset_poly(poly, GAP + RIB_W), "width": RIB_W,
+                    "rule": "MECH-S07/S04"})
+    # 적용 순서(case_lib 전제): 합치기(boss, pcb_rib) → 컷(opening, pocket). 리브가 개구부를 다시 메우지 않게
+    return sorted(out, key=lambda f: ORDER[f["kind"]])

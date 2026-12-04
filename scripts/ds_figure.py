@@ -306,7 +306,11 @@ def _cell_html(c, st, base, mis_no, href=None, brief=False):
         if c.get("read_from_graph"):
             body += ' <span class="warn">(from graph)</span>'
     pg = c.get("page")
-    link = f'<a href="{H.escape(href)}#page={pg}" target="_blank">p.{pg}</a>' if pg and href else f"p.{pg}"
+    local, web = href or (None, None)  # PC는 로컬 PDF, 폰은 web 링크
+    link = f'<a href="{H.escape(local)}#page={pg}" target="_blank">p.{pg}</a>' if local else f"p.{pg}"
+    if web:
+        link += f' <a class="web" href="{H.escape(web)}#page={pg}" target="_blank">web</a>'
+
     src = f'<br><small>{link} {H.escape(str(c.get("loc") or ""))}</small>' if pg and not brief else ""
     flag = {"no_text": ' <span class="warn">text not checkable</span>', "fail": ' <span class="bad">quote mismatch</span>'}.get(st, "")
     if mis_no:
@@ -338,7 +342,7 @@ def build_html(cmp_path, out) -> str:
         final = sorted(odir.glob(f"*_{p['mpn']}.pdf"))
         pdf = final[0] if final else Path(p.get("pdf") or "")
         pdf = pdf if pdf.is_absolute() else REPO / pdf
-        href[p["mpn"]] = pdf.resolve().as_uri() if pdf.is_file() else p.get("url")
+        href[p["mpn"]] = (pdf.resolve().as_uri() if pdf.is_file() else None, p.get("url"))
 
     def cell(rid, m, brief=False):
         k = f"{rid}|{m}"
@@ -380,7 +384,7 @@ def build_html(cmp_path, out) -> str:
 th,td{{border:1px solid #bbb;padding:6px 8px;vertical-align:top;font-size:14px}}th{{background:#f3f3f3;text-align:left}}
 td img{{width:100%;height:auto}}td{{width:{100 // (len(mpns) + 1)}%}}small{{color:#555}}.bad{{color:#c00;font-weight:bold}}.warn{{color:#a60}}
 .mis{{color:#c00;font-weight:bold}}.rec{{font-size:18px;background:#e8f4ea;border-left:5px solid #2a7;padding:10px 14px}}
-.mlist{{list-style:none;padding:0}}.mlist li{{margin:8px 0;padding:6px 10px;background:#fdf0f0}}</style>
+.mlist{{list-style:none;padding:0}}a.web{{font-size:11px;color:#777}}.mlist li{{margin:8px 0;padding:6px 10px;background:#fdf0f0}}</style>
 <h2>{H.escape(str(cmp.get('title') or '부품 비교'))} — {H.escape(str(cmp.get('req_id')))}</h2>{top}
 <h3>검토한 부품</h3><table><tr><th>부품명</th><th>제조사</th><th>사유</th></tr>{cons}</table>
 <h3>비교표</h3><table><tr><th>Item</th>{''.join(f"<th>{H.escape(m)}</th>" for m in mpns)}</tr>{''.join(body)}</table>

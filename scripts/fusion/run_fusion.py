@@ -79,6 +79,16 @@ def is_foreign(d):
     return not d["agent"] and (d["saved"] or d["modified"])
 
 
+def reply_text(res):
+    """MCP 응답 content의 text를 합친다. 실제 Fusion은 {"message": <print 출력>, "success": ..} JSON으로 감싸 돌려주므로 message를 꺼낸다 (2026-12-05 실측)."""
+    text = chr(10).join(c.get("text", "") for c in res["result"]["content"])
+    try:
+        msg = json.loads(text).get("message")
+    except (ValueError, AttributeError):
+        return text
+    return msg if isinstance(msg, str) else text
+
+
 def parse_docs(text):
     """`HWDOCS:` 접두 줄만 해석한다. 없거나 깨졌으면 None(알 수 없음)."""
     for line in text.splitlines():
@@ -95,7 +105,7 @@ def foreign_docs():
     try:
         res, _ = fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": LIST_DOCS}}},
                           sid=fmcp.session(), timeout=30)
-        return parse_docs("\n".join(c.get("text", "") for c in res["result"]["content"]))
+        return parse_docs(reply_text(res))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -149,6 +159,16 @@ def ensure_fusion(restarted=False):
     launch_fusion()
     if not wait_mcp(WAIT_S):
         sys.exit("Fusion MCP 연결 실패: Fusion에서 MCP 애드인이 켜져 있는지(자동 시작) 확인 필요")
+
+
+def run_script(src):
+    """Fusion 스크립트 한 번 실행하고 print 출력 텍스트를 돌려준다. 스크립트 오류면 RuntimeError."""
+    res, _ = fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": src}}},
+                      sid=fmcp.session(), timeout=CALL_S)
+    text = reply_text(res)
+    if res["result"].get("isError"):
+        raise RuntimeError(text[:3000])
+    return text
 
 
 def main(script, params, concept, mode, out, history=False):

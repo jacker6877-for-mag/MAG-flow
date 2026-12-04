@@ -14,7 +14,7 @@ def d(name="Untitled", agent=False, saved=False, modified=False):
 
 
 def reply(docs):
-    return {"result": {"content": [{"type": "text", "text": "log [x]\nHWDOCS:" + json.dumps(docs) + "\n[end]"}]}}, "sid"
+    return {"result": {"content": [{"type": "text", "text": json.dumps({"message": "log [x]\nHWDOCS:" + json.dumps(docs) + "\n[end]", "success": True})}]}}, "sid"
 
 
 class GuardTest(unittest.TestCase):

@@ -143,10 +143,12 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 ## 시험
 
 ```
+# 의존성: pyyaml, ezdxf (pip install ezdxf)
 python scripts/test_bus.py                  # Agent Bus·parts 206개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
 python scripts/test_ds_figure.py            # 비교표·사양 요약 12개
 python scripts/test_check_spec_contract.py  # 전달 계약 검사
 python scripts/test_check_parts_verified.py # 부품 결과 검사기
+python -m unittest scripts.test_check_interface  # 기구 interface.yaml 검사
 python scripts/measure_baseline.py --dry-run  # 측정 명령만 출력 (실제 호출은 --run, 비용 발생)
 ```
 

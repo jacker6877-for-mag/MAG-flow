@@ -31,7 +31,7 @@ boards:                      # 보드 목록 (1장이면 하나)
 | outline | 예 | 이어지는 선분 끝점 간격 ≤ 0.01 (닫힘) |
 | dxf | 예 | 파일 존재, yaml 끝점과 DXF 끝점의 최근접 거리 ≤ 0.01 (양방향) |
 | mounting_holes | 아니오 | 중심이 외곽 안. MECH-S11(L2 경고): 가장 가까운 외곽 변에서 5mm 이내 + 보드 중앙 1/3 영역 밖 |
-| fixed_parts | 아니오 | `dxf` 존재. 같은 면 부품끼리 BODY·PADS 바운딩 박스 겹침 금지 (bottom은 x 반전 → rot → 이동). `mate`는 다른 보드에 있어야 함 |
+| fixed_parts | 아니오 | `expose`(선택, `top`): 외곽 변 근처가 아니어도 케이스 윗면에 개구부를 낸다 (`case_features.py`). `dxf` 존재. 같은 면 부품끼리 BODY·PADS 바운딩 박스 겹침 금지 (bottom은 x 반전 → rot → 이동). `mate`는 다른 보드에 있어야 함 |
 | placement_dxf | 예 | 각 부품 (x, y)에 가장 가까운 CENTER 점과 차이 ≤ 0.01 |
 
 부품 DXF 레이어: `BODY`, `PADS`, `CENTER`, `PIN1`, `HOLES`. 부품 원점 = 패드 패턴 중심, Z=0 = PCB 윗면.

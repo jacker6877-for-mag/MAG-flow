@@ -70,18 +70,32 @@ def kill_fusion():
 LIST_DOCS = """import adsk.core, json
 def run(_context):
     ds = adsk.core.Application.get().documents
-    print(json.dumps([{"name": ds.item(i).name, "agent": ds.item(i).attributes.itemByName("hw-agent", "owner") is not None} for i in range(ds.count)]))
+    print("HWDOCS:" + json.dumps([{"name": d.name, "agent": d.attributes.itemByName("hw-agent", "owner") is not None, "saved": bool(d.isSaved), "modified": bool(d.isModified)} for d in (ds.item(i) for i in range(ds.count))]))
 """
 
 
+def is_foreign(d):
+    """에이전트 소유 표시가 없고, 저장된 적이 있거나 수정된 문서만 사용자 문서 (갓 실행된 빈 Untitled는 지킬 작업이 없음)."""
+    return not d["agent"] and (d["saved"] or d["modified"])
+
+
+def parse_docs(text):
+    """`HWDOCS:` 접두 줄만 해석한다. 없거나 깨졌으면 None(알 수 없음)."""
+    for line in text.splitlines():
+        if line.startswith("HWDOCS:"):
+            try:
+                return [d["name"] for d in json.loads(line[7:]) if is_foreign(d)]
+            except (ValueError, KeyError, TypeError):
+                return None
+    return None
+
+
 def foreign_docs():
-    """열린 문서 중 에이전트 소유 표시(hw-agent/owner)가 없는 문서 이름. 확인 못 하면 None(알 수 없음)."""
+    """사용자 문서 이름 목록. 확인 못 하면 None(알 수 없음)."""
     try:
         res, _ = fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": LIST_DOCS}}},
                           sid=fmcp.session(), timeout=30)
-        text = "".join(c.get("text", "") for c in res["result"]["content"])
-        docs = json.loads(text[text.index("["):text.rindex("]") + 1])
-        return [d["name"] for d in docs if not d["agent"]]
+        return parse_docs("\n".join(c.get("text", "") for c in res["result"]["content"]))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 

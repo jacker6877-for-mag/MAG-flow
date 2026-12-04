@@ -10,7 +10,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).parent))
 import run_fusion  # noqa: E402
 
-TOL = 0.01
+TOL = 0.015  # Fusion boundingBox는 각 면에 0.01mm 여유를 더해 돌려줌(실측 2026-12-05)
 
 
 def expected_bbox(dims):

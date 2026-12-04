@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 TREE = {
-    "00-Spec": ["01-Concept"],
+    "00-Spec": ["01-Concept", "02-Input"],
     "01-Case": ["01-Backup", "02-STEP", "03-PCB", "04-Components", "05-Parts"],
     "02-PCB": ["01-Backup", "02-견적", "03-BOM", "04-Project", "05-Datasheet",
                "06-JLCPCB 전달자료", "07-Reference"],
@@ -17,15 +17,18 @@ TREE = {
     "99-Agent": [],
 }
 # 관리용 폴더 (CLAUDE.md '작업 파일 관리'): 작업 폴더마다 _archive(완료 작업 zip), 프로젝트에 _trash(삭제 대신 이동)
+EXTRA = ["01-Case/03-PCB/parts"]  # 03-PCB 아래 하위 폴더 (부품 STEP·DXF)
+PROJECTS = Path(__file__).resolve().parent.parent / "projects"
 ARCHIVE_IN = ["00-Spec", "01-Case", "02-PCB", "03-Firmware", "04-Application"]
 
 
 def main(name: str) -> None:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
         sys.exit(f"프로젝트명은 영문 소문자·숫자·하이픈만: {name!r}")
-    root = Path(__file__).resolve().parent.parent / "projects" / name
+    root = PROJECTS / name
     made = []
     paths = [p for top, subs in TREE.items() for p in [root / top] + [root / top / s for s in subs]]
+    paths += [root / e for e in EXTRA]
     paths += [root / t / "_archive" for t in ARCHIVE_IN] + [root / "_trash"]
     for p in paths:
         if not p.exists():

@@ -44,12 +44,14 @@
 ```
 <프로젝트명>/
 ├─ 00-Spec/            요구사항 에이전트: spec.yaml, spec.md
-│  └─ 01-Concept/      기구 콘셉트 3안 이미지 (요구사항 단계, 확정 형상 아님)
+│  ├─ 01-Concept/      기구 콘셉트 3안 이미지 (요구사항 단계, 확정 형상 아님)
+│  └─ 02-Input/        사용자가 준 기존 기구 설계·PCB 부품 배치 파일 (있을 때만)
 ├─ 01-Case/            기구 설계 에이전트 (Fusion 360 작업 공간)
 │  ├─ 01-Backup/       수정 전 백업. YYMMDD_Case.zip 형식, Zip으로만 저장
 │  ├─ 02-STEP/         생성되는 STEP 파일 전부
 │  ├─ 03-PCB/          PCB STEP, PCB 외곽 DXF, 부품 배치 DXF, PCB에 쓰인 부품(USB, ESP32 등).
 │  │                   PCB는 실장 부품을 포함한 Assembly 파일로 관리
+│  │                   └ parts/   주요 부품 STEP·DXF·dims.yaml (공용 라이브러리 shared/mech/parts/에서 복사)
 │  ├─ 04-Components/   기구를 제외한 나머지 기구 부품 (볼트, 너트 등)
 │  └─ 05-Parts/        제작할 기구 파일, 최종 Assembly 파일
 ├─ 02-PCB/             회로·PCB 설계 에이전트 (KiCad 작업 공간)

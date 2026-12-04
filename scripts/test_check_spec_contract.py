@@ -50,4 +50,6 @@ assert any(e["path"] == "certification.standards" for e in mut(lambda s: s["cert
 assert any(e["path"] == "verification.calibration" for e in c.check(spec, con)["route"]), "센서 있으면 교정 route"
 assert not any(e["path"] == "verification.calibration" for e in mut(lambda s: s["sensors"].update(list=["없음"]))["route"]), "센서 없으면 교정 검사 안 함"
 assert any(e["path"] == "production.parts_policy" for e in mut(lambda s: s["production"].pop("parts_policy"))["block"])
-print("ok 15/15")
+# mechanical.inputs (사용자 보유 기구·배치 파일, D12)는 없으면 mech로 route
+assert any(e["path"] == "mechanical.inputs" and e["owner"] == "mech" for e in mut(lambda s: s["mechanical"].pop("inputs", None))["route"])
+print("ok 16/16")

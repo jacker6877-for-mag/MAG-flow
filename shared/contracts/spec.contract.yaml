@@ -71,6 +71,7 @@ fields:
   - {path: mechanical.manufacturing.method, on_missing: route, owner: mech}
   - {path: mechanical.service,   on_missing: route, owner: mech}
   - {path: mechanical.appearance, on_missing: route, owner: mech}   # 색상·로고·라벨·포장
+  - {path: mechanical.inputs,    on_missing: route, owner: mech}   # 사용자 보유 기구·PCB 배치 파일 경로·종류·원점 (D12). 없음은 [없음]
 
   # --- 펌웨어 ---
   - {path: firmware.features,  on_missing: route, owner: fw}

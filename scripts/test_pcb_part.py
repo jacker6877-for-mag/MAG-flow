@@ -73,6 +73,48 @@ class T(unittest.TestCase):
         self.assertIsNone(cpp.find_library("BAD"))
         self.assertEqual(cpp.find_library("GOOD"), cpp.LIB / "GOOD")
 
+    def test_missing_field_no_exception(self):
+        d = dims()
+        del d["pads"][0]["x"]
+        self.assertIn("pads[A1]: 필드 없음 x", cpp.check(d, None))
+        del d["pads"][1]["name"]
+        self.assertIn("pads[1]: 필드 없음 name", cpp.check(d, None))
+        self.assertEqual(cpp.check([], None), ["dims 형식 오류 (매핑 아님)"])
+
+    def test_corrupt_yaml_library(self):
+        self.use_lib()
+        f = cpp.LIB / "X"
+        f.mkdir(parents=True)
+        mech_dxf.part_dxf(dims(), f / "X.dxf")
+        (f / "X.step").write_text("x")
+        (f / "X.dims.yaml").write_text("a: [unclosed", encoding="utf-8")
+        self.assertIsNone(cpp.find_library("X"))
+        (f / "X.dims.yaml").write_text("- 1", encoding="utf-8")
+        self.assertIsNone(cpp.find_library("X"))
+
+    def test_hole_mismatch(self):
+        d = dims()
+        mech_dxf.part_dxf(d, self.t / "p.dxf")
+        d["holes"][0]["x"] += 0.1
+        self.assertIn("holes[0]: dxf와 좌표 불일치", cpp.check(d, self.t / "p.dxf"))
+
+    def test_register_overwrite_to_trash(self):
+        self.use_lib()
+        src = self.t / "src"
+        src.mkdir()
+        d = dims()
+        mech_dxf.part_dxf(d, src / f"{d['mpn']}.dxf")
+        (src / f"{d['mpn']}.step").write_text("new")
+        (src / f"{d['mpn']}.dims.yaml").write_text(yaml.safe_dump(d), encoding="utf-8")
+        dst = cpp.register(d["mpn"], src)
+        (dst / f"{d['mpn']}.step").write_text("old")
+        cpp.register(d["mpn"], src)
+        self.assertEqual((dst / f"{d['mpn']}.step").read_text(), "new")
+        olds = list((cpp.LIB / "_trash").glob(f"{d['mpn']}_*"))
+        self.assertEqual(len(olds), 1)
+        self.assertEqual((olds[0] / f"{d['mpn']}.step").read_text(), "old")
+        self.assertEqual(cpp.register(d["mpn"], dst), dst)  # 자기 자신 -> 복사 없음
+
     def test_register(self):
         self.use_lib()
         src = self.t / "src"

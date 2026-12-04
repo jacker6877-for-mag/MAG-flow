@@ -2,6 +2,7 @@
 사용: python scripts/check_pcb_part.py <dims.yaml> [<part.dxf>]   종료 코드: 0 = 통과, 1 = 오류
 """
 import shutil
+from datetime import datetime
 import sys
 from pathlib import Path
 
@@ -26,11 +27,37 @@ def _pad_centers_dxf(dxf):
     return out
 
 
+def _holes_dxf(dxf):
+    return [tuple(e.dxf.center)[:2] for e in ezdxf.readfile(dxf).modelspace()
+            if e.dxftype() == "CIRCLE" and e.dxf.layer == "HOLES"]
+
+
+def _fields(dims):
+    """필수 필드 검사. 형식이 틀리면 오류 목록, 맞으면 []."""
+    if not isinstance(dims, dict):
+        return ["dims 형식 오류 (매핑 아님)"]
+    errs = [f"{k} 없음" for k in ("mpn", "datasheet") if not dims.get(k)]
+    need = {"body": (), "pads": ("name", "x", "y", "w", "h"), "holes": ("x", "y", "dia")}
+    for sec, keys in need.items():
+        items = dims.get(sec) or []
+        if not isinstance(items, list):
+            errs.append(f"{sec}: 목록 아님")
+            continue
+        for i, it in enumerate(items):
+            if not isinstance(it, dict):
+                errs.append(f"{sec}[{i}]: 형식 오류")
+                continue
+            label = it.get("name", i) if sec == "pads" else i
+            miss = [k for k in keys if k not in it]
+            if sec == "body" and not ({"box", "cyl"} & it.keys()):
+                miss = ["box|cyl"]
+            errs += [f"{sec}[{label}]: 필드 없음 {k}" for k in miss]
+    return errs
+
+
 def check(dims, dxf=None):
-    errs = []
-    for k in ("mpn", "datasheet"):
-        if not dims.get(k):
-            errs.append(f"{k} 없음")
+    if errs := _fields(dims):
+        return errs
     pads = dims.get("pads") or []
     for i, b in enumerate(dims.get("body") or []):
         if not b.get("p"):
@@ -52,13 +79,19 @@ def check(dims, dxf=None):
     if dxf is not None:
         if not Path(dxf).is_file():
             return errs + ["dxf 파일 없음"]
+        holes = dims.get("holes") or []
         ents = {e.dxf.layer for e in ezdxf.readfile(dxf).modelspace()}
-        if missing := set(mech_dxf.LAYERS) - {"HOLES"} - ents:
+        if missing := (set(mech_dxf.LAYERS) - ({"HOLES"} if not holes else set()) - ents):
             errs.append(f"dxf 레이어 없음: {sorted(missing)}")
+        near = lambda x, y, pts: any(abs(x - g[0]) <= TOL and abs(y - g[1]) <= TOL for g in pts)
         got = _pad_centers_dxf(dxf)
         for p in pads:
-            if not any(abs(p["x"] - g[0]) <= TOL and abs(p["y"] - g[1]) <= TOL for g in got):
+            if not near(p["x"], p["y"], got):
                 errs.append(f"pads[{p['name']}]: dxf와 좌표 불일치")
+        got = _holes_dxf(dxf)
+        for i, h in enumerate(holes):
+            if not near(h["x"], h["y"], got):
+                errs.append(f"holes[{i}]: dxf와 좌표 불일치")
     return errs
 
 
@@ -70,7 +103,10 @@ def _valid(mpn, folder):
     step, dxf, dy = _files(mpn, folder)
     if not all(f.is_file() for f in (step, dxf, dy)):
         return False
-    return not check(yaml.safe_load(dy.read_text(encoding="utf-8")), dxf)
+    try:
+        return not check(yaml.safe_load(dy.read_text(encoding="utf-8")), dxf)
+    except (yaml.YAMLError, ezdxf.DXFError, OSError, KeyError, TypeError, AttributeError, ValueError, IndexError):
+        return False
 
 
 def find_library(mpn):
@@ -84,6 +120,12 @@ def register(mpn, src_dir):
     if not _valid(mpn, src_dir):
         raise ValueError(f"{mpn}: 세 파일이 없거나 검사 실패")
     dst = LIB / mpn
+    if Path(src_dir).resolve() == dst.resolve():
+        return dst
+    if dst.exists():  # 덮어쓰기 전 백업: 삭제 대신 _trash로 이동
+        trash = LIB / "_trash"
+        trash.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(dst), str(trash / f"{mpn}_{datetime.now():%y%m%d-%H%M%S}"))
     dst.mkdir(parents=True, exist_ok=True)
     for f in _files(mpn, src_dir):
         shutil.copy2(f, dst / f.name)

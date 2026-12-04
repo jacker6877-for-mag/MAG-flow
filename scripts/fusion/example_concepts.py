@@ -8,6 +8,8 @@ import math
 import adsk.core
 import adsk.fusion
 
+# __LIB:agent_doc__
+
 PARAMS = r"__PARAMS__"
 CONCEPT = "__CONCEPT__"   # A | B | C2a
 MODE = "__MODE__"         # build | explode
@@ -114,7 +116,7 @@ YELLOW = ["플라스틱 - 반투명 광택(노란색)", "Plastic - Translucent G
 
 def build(P):
     app = adsk.core.Application.get()
-    app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)  # 새 문서, 기존 파일은 건드리지 않음
+    new_agent_doc()  # 새 문서(에이전트 소유 표시), 기존 파일은 건드리지 않음
     design = adsk.fusion.Design.cast(app.activeProduct)
     design.designType = adsk.fusion.DesignTypes.ParametricDesignType if HISTORY else adsk.fusion.DesignTypes.DirectDesignType
     B = Builder(design.rootComponent)

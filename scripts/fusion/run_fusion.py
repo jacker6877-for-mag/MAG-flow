@@ -9,6 +9,7 @@ Fusion MCP(127.0.0.1:27182)가 응답하지 않으면 Fusion을 직접 실행하
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -66,6 +67,50 @@ def kill_fusion():
         time.sleep(5)
 
 
+LIST_DOCS = """import adsk.core, json
+def run(_context):
+    ds = adsk.core.Application.get().documents
+    print(json.dumps([{"name": ds.item(i).name, "agent": ds.item(i).attributes.itemByName("hw-agent", "owner") is not None} for i in range(ds.count)]))
+"""
+
+
+def foreign_docs():
+    """열린 문서 중 에이전트 소유 표시(hw-agent/owner)가 없는 문서 이름. 확인 못 하면 None(알 수 없음)."""
+    try:
+        res, _ = fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": LIST_DOCS}}},
+                          sid=fmcp.session(), timeout=30)
+        text = "".join(c.get("text", "") for c in res["result"]["content"])
+        docs = json.loads(text[text.index("["):text.rindex("]") + 1])
+        return [d["name"] for d in docs if not d["agent"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def guard():
+    """사용자 문서가 열려 있거나 확인할 수 없으면 실행하지 않는다 (D23, 종료 코드 3)."""
+    docs = foreign_docs()
+    if docs is None:
+        print("Fusion 문서 목록을 확인하지 못함(멈춤 가능). 사용자 문서를 지킬 수 없어 중단: Fusion 화면 확인 후 다시 실행")
+        sys.exit(3)
+    if docs:
+        print(f"Fusion에 사용자 문서가 열려 있음: {', '.join(docs)}. 저장 후 다시 실행")
+        sys.exit(3)
+
+
+def kill_if_safe():
+    """강제 종료는 사용자 문서가 없다고 확인됐을 때만 (D23). 알 수 없으면 종료하지 않는다."""
+    docs = foreign_docs()
+    if docs != []:
+        print("Fusion 강제 종료 보류: " + (f"사용자 문서 열림 ({', '.join(docs)})" if docs else "문서 목록 확인 불가") + ". 저장하거나 Fusion을 직접 확인한 뒤 다시 실행")
+        sys.exit(3)
+    kill_fusion()
+
+
+def inline_libs(src):
+    """`# __LIB:<name>__` 한 줄을 scripts/fusion/<name>.py 내용으로 바꾼다."""
+    return re.sub(r"^# __LIB:(\w+)__[ 	]*$", lambda m: (Path(__file__).parent / f"{m[1]}.py").read_text(encoding="utf-8"), src, flags=re.M)
+
+
 def wait_mcp(limit):
     t0 = time.time()
     while time.time() - t0 < limit:
@@ -86,7 +131,7 @@ def ensure_fusion(restarted=False):
             return
         if restarted:
             sys.exit("재실행 후에도 Fusion MCP 응답 없음: Fusion 화면(로그인·업데이트 안내 등)과 MCP 애드인 자동 시작 설정 확인 필요")
-        kill_fusion()
+        kill_if_safe()
     launch_fusion()
     if not wait_mcp(WAIT_S):
         sys.exit("Fusion MCP 연결 실패: Fusion에서 MCP 애드인이 켜져 있는지(자동 시작) 확인 필요")
@@ -95,9 +140,10 @@ def ensure_fusion(restarted=False):
 def main(script, params, concept, mode, out, history=False):
     sys.stdout.reconfigure(encoding="utf-8")
     ensure_fusion()
+    guard()
     step = str(Path(out).with_suffix(".step").resolve())
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    src = Path(script).read_text(encoding="utf-8")
+    src = inline_libs(Path(script).read_text(encoding="utf-8"))
     for k, v in {"__PARAMS__": str(Path(params).resolve()), "__CONCEPT__": concept, "__MODE__": mode,
                  "__HISTORY__": "1" if history else "0", "__STEP__": step}.items():
         src = src.replace(k, v)
@@ -117,7 +163,7 @@ def main(script, params, concept, mode, out, history=False):
             if attempt == 2:
                 sys.exit(f"재실행 후에도 Fusion 응답 없음 ({e}): Fusion 화면(로그인·업데이트 안내 등) 확인 필요")
             print(f"Fusion 멈춤 ({e}) → 강제 종료 후 재실행해 다시 시도")
-            kill_fusion()
+            kill_if_safe()
             ensure_fusion(restarted=True)
             if mode != "build":  # 분해도는 열린 모델을 옮기는 모드 → 재실행 후 모델부터 다시 만든다
                 rebuild = src.replace(f'MODE = "{mode}"', 'MODE = "build"').replace(f'STEP = r"{step}"', 'STEP = r""')

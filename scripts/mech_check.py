@@ -37,7 +37,10 @@ def evaluate(measure):
     for o in measure.get("overlaps", []):
         if o["volume_mm3"] > 0:
             items.append(item("L1-interference", "L1", o["volume_mm3"], 0, f"{o['a']} ↔ {o['b']}"))
+    overlapped = {frozenset((o["a"], o["b"])) for o in measure.get("overlaps", []) if o["volume_mm3"] > 0}
     for g in measure.get("gaps", []):
+        if frozenset((g["a"], g["b"])) in overlapped:
+            continue  # 겹침(L1)이 이미 더 큰 문제
         dx, dy, dz = (q - p for p, q in zip(g["p1"], g["p2"]))
         vertical = abs(dz) > (dx * dx + dy * dy) ** 0.5
         lim = gap_limit(g["a"], g["b"], vertical)
@@ -54,7 +57,7 @@ def evaluate(measure):
         if not mt:
             items.append(item("MECH-S08", "L2", name, "BOLT_M<d>x<l>_<규격>", f"{name}: 이름을 해석할 수 없음"))
             continue
-        dias.add(mt[1])
+        dias.add(float(mt[1]))
         std = mt[3]
         items.append(item("MECH-S09", "ok" if std == "ISO10642" else "L2", std, "ISO10642", name))
     if bolts:

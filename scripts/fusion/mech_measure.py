@@ -1,5 +1,5 @@
 # Fusion 스크립트 템플릿: 조립체 측정 → "MEASURE:<json>" 한 줄 출력 (단위 mm, 부피 mm³; Fusion 내부는 cm).
-# __STEPS_JSON__ 이 [{"path","name"}...] 이면 새 에이전트 문서에 STEP을 import하고(끝나면 닫음, 저장 안 함),
+# __STEPS_JSON__ 이 [{"name","step"}...] 이면 새 에이전트 문서에 STEP을 import하고(끝나면 닫음, 저장 안 함),
 # 빈 목록 "[]" 이면 지금 열린 문서를 그대로 측정한다.
 # 컴포넌트 이름 접두: CASE_ PCB_ PART_ MOVE_ BOLT_M<d>x<l>_<규격>.
 import adsk.core, adsk.fusion, json, math
@@ -16,7 +16,13 @@ def mm(v):
 
 
 def comp_of(ent):
-    return ent.parentComponent.name
+    """최상위 occurrence의 컴포넌트 이름 (STEP 안 하위 컴포넌트도 가져온 이름 접두를 따른다)."""
+    occ = ent.assemblyContext
+    if occ is None:
+        return ent.parentComponent.name
+    while occ.assemblyContext is not None:
+        occ = occ.assemblyContext
+    return occ.component.name
 
 
 def box_gap_mm(b1, b2):
@@ -75,21 +81,21 @@ def measure(design):
             bodies.append(occ.bRepBodies.item(i))
     out = {"bodies": [{"comp": comp_of(b), "name": b.name} for b in bodies], "overlaps": [], "gaps": [], "walls": [],
            "std_parts": sorted({comp_of(b) for b in bodies if comp_of(b).startswith("BOLT_")})}
-    if len(bodies) > 1:
-        ents = adsk.core.ObjectCollection.create()
-        for b in bodies:
-            ents.add(b)
-        inp = design.createInterferenceInput(ents)
-        inp.areCoincidentFacesInterference = False
-        res = design.analyzeInterference(inp)
-        for i in range(res.count):
-            r = res.item(i)
-            out["overlaps"].append({"a": comp_of(r.entityOne), "b": comp_of(r.entityTwo), "volume_mm3": round(r.interferenceBody.volume * 1000, 4)})
     mgr = adsk.core.Application.get().measureManager
     for i in range(len(bodies)):
         for j in range(i + 1, len(bodies)):
             if comp_of(bodies[i]) == comp_of(bodies[j]) or box_gap_mm(bodies[i].boundingBox, bodies[j].boundingBox) > NEAR_MM:
                 continue
+            if box_gap_mm(bodies[i].boundingBox, bodies[j].boundingBox) < 0.02:  # 상자가 겹치는 쌍만 간섭 해석 (결과 entity는 occurrence 경로가 없어 쌍 단위로 이름을 확정)
+                ents = adsk.core.ObjectCollection.create()
+                ents.add(bodies[i])
+                ents.add(bodies[j])
+                inp = design.createInterferenceInput(ents)
+                inp.areCoincidentFacesInterference = False
+                res = design.analyzeInterference(inp)
+                vol = sum(res.item(k).interferenceBody.volume for k in range(res.count)) * 1000
+                if vol > 0:
+                    out["overlaps"].append({"a": comp_of(bodies[i]), "b": comp_of(bodies[j]), "volume_mm3": round(vol, 4)})
             m = mgr.measureMinimumDistance(bodies[i], bodies[j])
             out["gaps"].append({"a": comp_of(bodies[i]), "b": comp_of(bodies[j]), "d": round(m.value * 10, 4),
                                 "p1": mm([m.positionOne.x, m.positionOne.y, m.positionOne.z]),
@@ -117,7 +123,7 @@ def run(_context):
         im = adsk.core.Application.get().importManager
         for s in STEPS:
             before = {root.occurrences.item(i).entityToken for i in range(root.occurrences.count)}
-            im.importToTarget(im.createSTEPImportOptions(s["path"]), root)
+            im.importToTarget(im.createSTEPImportOptions(s["step"]), root)
             for i in range(root.occurrences.count):
                 if root.occurrences.item(i).entityToken not in before:
                     root.occurrences.item(i).component.name = s["name"]

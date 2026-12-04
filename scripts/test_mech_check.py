@@ -41,6 +41,13 @@ class MechCheck(unittest.TestCase):
         self.assertEqual(len(r["items"]), 1)
         self.assertEqual(r["items"][0]["status"], "L2")
 
+    def test_overlap_pair_skips_gap_and_m3_float(self):
+        r = mc.evaluate(m(overlaps=[{"a": "CASE_A", "b": "PART_X", "volume_mm3": 5}],
+                          gaps=[gap("PART_X", "CASE_A", 0.0, [0, 0, 0], [0, 0, 0])],
+                          bodies=[{"comp": "BOLT_M3x6_ISO10642"}, {"comp": "BOLT_M3.0x8_ISO10642"}]))
+        self.assertEqual(by(r, "MECH-S07"), [])
+        self.assertEqual(by(r, "MECH-S08")[0]["status"], "ok")
+
     def test_wall_thin(self):
         r = mc.evaluate(m(walls=[{"comp": "CASE_TOP", "min_mm": 0.8, "at": [0, 0, 0]}]))
         self.assertEqual((r["items"][0]["rule"], r["items"][0]["status"]), ("MECH-S04", "L2"))

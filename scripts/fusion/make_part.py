@@ -48,6 +48,11 @@ def main(dims_path, step_out):
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         got = build(dims_path, step_out)["bbox"]
+    except SystemExit as e:  # run_fusion은 실패를 sys.exit("문자열")(코드 1)로 끝내므로 bbox 불일치(1)와 구분
+        if e.code == 3:
+            raise
+        print(f"Fusion 실패: {e.code}", file=sys.stderr)
+        return 2
     except (RuntimeError, OSError, KeyError, ValueError) as e:
         print(f"Fusion/생성 실패: {e}", file=sys.stderr)
         return 2

@@ -2,6 +2,7 @@
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -11,8 +12,8 @@ import init_project  # noqa: E402
 class InitProjectTest(unittest.TestCase):
     def test_tree_has_input_and_parts(self):
         with tempfile.TemporaryDirectory() as d:
-            init_project.PROJECTS = Path(d)
-            init_project.main("t")
+            with mock.patch.object(init_project, "PROJECTS", Path(d)):
+                init_project.main("t")
             root = Path(d) / "t"
             self.assertTrue((root / "00-Spec" / "02-Input").is_dir())
             self.assertTrue((root / "01-Case" / "03-PCB" / "parts").is_dir())

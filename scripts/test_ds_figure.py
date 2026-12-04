@@ -157,5 +157,17 @@ class PdfFlowTest(unittest.TestCase):
         self.assertNotIn("검증 기록", html)
 
 
+    def test_write_specs_approved_only(self):
+        pv = {"req_id": "R-1", "parts": [
+            {"mpn": "A", "order_mpn": "A/TR", "verdict": "pass", "approval": {"by": "user", "decision": "approved", "date": "2026-12-04", "note": "5V"}},
+            {"mpn": "B", "verdict": "pass", "approval": {"by": "pending"}}]}
+        (self.proj / "02-PCB" / "05-Datasheet").mkdir(parents=True)
+        (self.proj / "02-PCB" / "05-Datasheet" / "pv.yaml").write_text(yaml.safe_dump(pv), encoding="utf-8")
+        got = d.write_specs(self.proj, "02-PCB/05-Datasheet/pv.yaml")
+        self.assertEqual(got, ["02-PCB/05-Datasheet/specs/A-TR.yaml"])      # 승인 부품만, '/'는 '-'
+        doc = yaml.safe_load((self.proj / got[0]).read_text(encoding="utf-8"))
+        self.assertEqual(doc["spec"]["Quiescent Current (IQ)"], "2 µA (typ) / 4 µA (max) | p.1")
+        self.assertEqual(doc["approval"], "2026-12-04 user 5V")
+
 if __name__ == "__main__":
     unittest.main()

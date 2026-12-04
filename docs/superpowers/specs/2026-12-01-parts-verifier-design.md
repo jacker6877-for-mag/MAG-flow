@@ -277,3 +277,8 @@ conditions:
 - 비용: Codex 1회 추가 + 재확인. 정확성 우선 [사용자].
 
 **구현 순서 갱신**: 18장 ①~⑦에 ⑤-1 `ds_figure.py verify` + 시험, ⑤-2 `codex.parts_compare` 주제·Codex 프롬프트(독립 추출, 같은 항목표·같은 칸 형식) + 대조 스크립트(`ds_figure.py diff`) 추가.
+
+### 18.2 사양 요약 — 다른 에이전트용 (사용자 요구 2026-12-04: "다른 에이전트가 비교표에서 사양을 가져가되 토큰을 가장 적게")
+- 게시판이 parts `done` 때 승인 부품마다 `02-PCB/05-Datasheet/specs/<order_mpn>.yaml` (`ds_figure.write_specs`). 원천은 검증된 `compare.yaml`(원문 대조·Codex 교차 검증·최종 검토를 거친 값).
+- 한 부품 한 파일, 항목당 한 줄 `"값 | 조건 | p.쪽"`(quote·loc·그림·구매처 값 제외, 그림은 `figures` 한 줄에 쪽만). 약 25줄 ≈ HTML(이미지 base64 수 MB)·parts_verified(부품당 ~90줄)보다 훨씬 작다.
+- 다른 에이전트는 이 파일만 먼저 읽고, 없는 항목만 데이터시트 PDF의 그 쪽을 연다. 승인 전 부품은 파일이 없다(승인 부품만 설계에 쓴다). 단가는 `parts_cost_<req_id>.yaml`.

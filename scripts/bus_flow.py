@@ -17,6 +17,7 @@ import bus_core
 import bus_datasheet
 import bus_index
 import check_parts_verified
+import ds_figure
 import parts_cost
 
 REPO = Path(__file__).resolve().parent.parent
@@ -432,6 +433,10 @@ def _handle_finished(project, reg, procs, agents, agents_dir):
                     parts_cost.write(project, path)
                 except Exception as e:
                     _log(project, f"{rid} 단가 계산 실패: {e}")
+                try:
+                    ds_figure.write_specs(project, path)
+                except Exception as e:
+                    _log(project, f"{rid} 사양 요약 실패: {e}")
             continue
         except Exception as e:  # 요청 하나의 오류로 루프가 죽으면 안 된다
             _log(project, f"{rid} 결과 처리 오류: {e!r}")

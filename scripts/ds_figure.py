@@ -393,6 +393,64 @@ td img{{width:100%;height:auto}}td{{width:{100 // (len(mpns) + 1)}%}}small{{colo
     return f"{out} (원문 미일치 {v['counts'].get('fail', 0)}, 불일치 {len(mism)})"
 
 
+# ---- 사양 요약 (다른 에이전트용) ----
+
+def _spec_line(c) -> str | None:
+    """'값 | 조건 | p.쪽' 한 줄. 그림·구매처 값은 None."""
+    if c is None or c.get("image") or c.get("from") == "purchase":
+        return None
+    if c.get("unresolved"):
+        return f"Unresolved | {c.get('note') or ''}".strip(" |")
+    v = c.get("value")
+    vt = "" if v is None else f"{v} {c['unit']}" if c.get("unit") and not _cell_numbers(c) else str(v)
+    val = " · ".join(x for x in (vt, _nums(c)) if x)
+    return " | ".join(x for x in (val, str(c.get("cond") or ""), f"p.{c['page']}" if c.get("page") else "") if x)
+
+
+def write_specs(project, rel) -> list[str]:
+    """승인 부품마다 02-PCB/05-Datasheet/specs/<order_mpn>.yaml (설계 18.2). 게시판이 done 때 부른다.
+    rel: parts_verified YAML(프로젝트 기준). 비교표 compare.yaml이 없으면 아무것도 쓰지 않는다."""
+    import parts_cost
+    root = Path(project)
+    pv = yaml.safe_load((root / rel).read_text(encoding="utf-8"))
+    rid = str(pv.get("req_id"))
+    cpath = root / "02-PCB" / "_temp" / rid / "compare.yaml"
+    if not cpath.is_file():
+        return []
+    cmp = load(cpath)
+    lab = labels(cmp.get("part_class"))
+    pkg = set((lab.get("fig_package") or {}).get("with") or []) - {"package"}
+    ds = root / "02-PCB" / "05-Datasheet"
+    out = []
+    for p in pv.get("parts") or []:
+        m = p.get("mpn")
+        if not parts_cost._approved(p) or m not in {x["mpn"] for x in cmp["parts"]}:
+            continue
+        order = str(p.get("order_mpn") or m)
+        spec, figs = {}, []
+        for r in cmp.get("rows", []):
+            c = (r.get("cells") or {}).get(m)
+            name = str(r.get("label") or (lab.get(r["id"]) or {}).get("label") or r["id"])
+            if c and c.get("image"):
+                figs.append(f"{name} p.{c.get('page')}")
+            line = _spec_line(c)
+            if line:
+                spec[("Package " if r["id"] in pkg else "") + name] = line
+        ap = p.get("approval") or {}
+        pdf = sorted(ds.glob(f"*_{order}.pdf"))
+        doc = {"mpn": m, "order_mpn": order, "part_class": cmp.get("part_class"),
+               "datasheet": f"02-PCB/05-Datasheet/{pdf[0].name}" if pdf else None,
+               "source": f"compare_{rid}.html",
+               "approval": " ".join(str(x) for x in (ap.get("date"), ap.get("by"), ap.get("note")) if x),
+               "spec": spec, "figures": " · ".join(figs)}
+        f = ds / "specs" / (re.sub(r"[^\w.-]", "-", order) + ".yaml")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        head = "# 사양 요약 (데이터시트 원문 대조·Codex 교차 검증된 비교표에서 자동 생성). 값 형식: 값 | 조건 | p.쪽. 그림은 datasheet의 그 쪽.\n"
+        f.write_text(head + yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=1000), encoding="utf-8")
+        out.append(f.relative_to(root).as_posix())
+    return out
+
+
 def _row_cell(cmp, key):
     rid, m = key.split("|", 1)
     for r in cmp.get("rows", []):

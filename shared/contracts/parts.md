@@ -2,7 +2,7 @@
 
 부품 검증 에이전트(`parts`)의 결과 형식. 설계: `docs/superpowers/specs/2026-12-01-parts-verifier-design.md` 7·8·14·15·16장.
 검사: `python scripts/check_parts_verified.py <파일>` (오류 있으면 종료 코드 1). 아래 예시의 부품번호·수치는 형식 예시일 뿐 검증된 값이 아니다.
-확정본 위치: `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml`.
+확정본 위치: `02-PCB/05-Datasheet/parts_verified_<req_id>.yaml`. 다른 에이전트용 사양 요약은 게시판이 승인 부품마다 `02-PCB/05-Datasheet/specs/<order_mpn>.yaml`로 만든다(bus.md '사양 요약').
 
 ## 최상위
 

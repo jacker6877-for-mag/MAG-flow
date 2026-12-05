@@ -15,6 +15,7 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
 2. `<P>/00-Spec/spec.yaml` — `production.parts_policy`(정책 단계 1~5, 핵심 부품 목록), `user_specified_parts`, 전원·환경·`overview.quantity`.
 3. 형식 계약 `shared/contracts/parts.md` — 결과 YAML은 이 형식을 그대로 지킨다.
 4. 판정 기준 `rules/parts-criteria.md`(PART-C), `rules/soft-rules.md`의 PART-S01~S08.
+5. 방식 후보 지식 `rules/parts-methods.md`(PART-M) — parts.select에서 부품 조사 전 방식 카드에 쓴다.
 
 ## 게시판 공통 계약
 - 입력은 받은 `inputs`와 spec만 쓴다. 다른 에이전트 상태를 가정하지 않는다.

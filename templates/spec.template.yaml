@@ -91,6 +91,7 @@ mcu:
 mechanical:
   size: {x_mm: null, y_mm: null, z_mm: null, source: user}
   mounting: ""
+  battery_envelope_mm: null  # 선택: [L, W, H] 배터리 공간(mm), 기구가 정한 뒤. parts.select가 배터리 조사에 쓴다
   modular: false
   ip_rating: ""
   temp_range: ""

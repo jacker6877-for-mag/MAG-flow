@@ -149,7 +149,7 @@ class T(unittest.TestCase):
         (self.root / "01-Case").mkdir()
         f = self.root / "01-Case" / "interface.yaml"
         run = lambda: subprocess.run([sys.executable, "scripts/check_interface.py", str(f)],
-                                     capture_output=True, text=True).returncode
+                                     capture_output=True, text=True, encoding="utf-8").returncode
         f.write_text(yaml.safe_dump(self.iface), encoding="utf-8")
         self.assertEqual(run(), 0)
         self.iface["boards"][0]["mounting_holes"][0]["x"] = -1

@@ -1,5 +1,4 @@
 import copy
-import os
 import subprocess
 import sys
 import math
@@ -159,8 +158,7 @@ if __name__ == "__main__":
 class CliT(unittest.TestCase):
     def run_cli(self, script, *args):
         return subprocess.run([sys.executable, str(Path(__file__).parent / script), *map(str, args)],
-                              capture_output=True, text=True, encoding="utf-8",
-                              env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                              capture_output=True, text=True, encoding="utf-8")
 
     def test_cli_dxf_and_check_and_find(self):
         with tempfile.TemporaryDirectory() as d:
@@ -178,4 +176,7 @@ class CliT(unittest.TestCase):
             self.assertEqual(self.run_cli("mech_dxf.py", "outline", iface, "main", d / "o.dxf").returncode, 0)
             r = self.run_cli("mech_dxf.py", "placement", iface, "main", d / "pl.dxf", "--root", d)
             self.assertEqual(r.returncode, 0, r.stderr)
+            bad = self.run_cli("mech_dxf.py", "outline", iface, "nope", d / "x.dxf")
+            self.assertEqual(bad.returncode, 1)
+            self.assertIn("보드 id 없음", bad.stderr)
             self.assertTrue((d / "o.dxf").is_file() and (d / "pl.dxf").is_file())

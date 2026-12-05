@@ -80,6 +80,9 @@ def placement_dxf(board, root, out):
 
 
 if __name__ == "__main__":
+    import sys
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     import argparse
     import yaml
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -92,9 +95,12 @@ if __name__ == "__main__":
     if a.cmd == "part":
         part_dxf(y, a.rest[0])
     else:
-        board = next(b for b in y["boards"] if b["id"] == a.rest[0])
+        board = next((b for b in y["boards"] if b["id"] == a.rest[0]), None)
+        if board is None:
+            sys.exit(f"보드 id 없음: {a.rest[0]} (있는 id: {', '.join(str(b['id']) for b in y['boards'])})")
         if a.cmd == "outline":
             outline_dxf(board, a.rest[1])
         else:
             from check_interface import default_root
             placement_dxf(board, Path(a.root) if a.root else default_root(a.src), a.rest[1])
+    print(f"쓴 파일: {a.rest[-1]}")

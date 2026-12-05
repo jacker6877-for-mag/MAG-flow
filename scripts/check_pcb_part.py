@@ -135,6 +135,8 @@ def register(mpn, src_dir):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     a = sys.argv[1:]
     if a[:1] == ["find"] and len(a) == 2:
         f = find_library(a[1])

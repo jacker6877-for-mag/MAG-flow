@@ -143,6 +143,9 @@ def case_features(iface, root):
 
 
 if __name__ == "__main__":
+    import sys
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     import argparse
     import json
     ap = argparse.ArgumentParser(description="사용: python scripts/case_features.py <interface.yaml> <out features.json> [--root R]")

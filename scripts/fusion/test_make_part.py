@@ -28,7 +28,7 @@ class MakePartTest(unittest.TestCase):
 
     @unittest.skipUnless(mcp_up(), "Fusion MCP 없음")
     def test_bbox_matches(self):
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(make_part.run_fusion, "SHOT_DIR", Path(t)):  # guard exit 3 캡처 PNG가 작업 폴더에 남지 않게
             out = Path(t) / "p.step"
             got = make_part.build(FIX, out)["bbox"]
             want = make_part.expected_bbox(yaml.safe_load(FIX.read_text(encoding="utf-8")))

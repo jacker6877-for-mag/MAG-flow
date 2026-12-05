@@ -11,6 +11,7 @@
    - 치수는 `00-Spec/_temp/<task_id>/params.json` 한 파일에 모은다 (spec 출처·가정값 표시).
    - 형상 스크립트는 `scripts/fusion/example_concepts.py`를 `_temp/<task_id>/fusion/concepts.py`로 복사해 형상 함수만 바꾼다.
      부품마다 컴포넌트 하나, 스케치·돌출·필렛·쉘·컷으로 만든다. 이 스크립트가 히스토리 기구 파일의 원본이다.
+   - **Fusion 문서 규칙(D23)**: 에이전트가 쓰거나 복사한 모든 Fusion 스크립트는 문서를 `# __LIB:agent_doc__` + `new_agent_doc()`로만 만든다(`app.documents.add` 직접 호출 금지 — 소유 표시가 없으면 guard가 사용자 문서로 보고 이후 모든 실행을 막는다). 내보내기·스크린샷이 끝나면 `try/finally`에서 `doc.close(False)`(저장 안 함)로 닫는다. 뒤따르는 explode·views 단계가 같은 문서를 써야 하면 열어 두고 마지막 단계가 닫는다.
    - **시안은 STEP으로만 만든다**: `python scripts/fusion/run_fusion.py <concepts.py> <params.json> <안> build <images/안.png>`
      → 직접 모델링(타임라인 없음)으로 만들어 PNG와 같은 이름의 `.step`을 낸다. 안 하나에 약 5초.
    - **히스토리 방식 기구 파일은 사용자가 콘셉트를 확정한 뒤에만** 같은 명령에 `--history`를 붙여 만든다 (안 하나에 약 2분).

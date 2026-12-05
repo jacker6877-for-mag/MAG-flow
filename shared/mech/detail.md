@@ -5,6 +5,7 @@
 1. 작업 폴더 `<P>/01-Case/_temp/<task_id>/`를 만들고 `python scripts/check_interface.py <interface.yaml> --root <P>`가 통과하는지 먼저 확인한다 (실패하면 `blocked`, 사유 보고).
 2. **형상 계산**: `python scripts/case_features.py <interface.yaml> <_temp/<task_id>/features.json> --root <P>` [D18]. 보스 외경은 `하혈 Ø + 2 × 벽 1.0mm`(MECH-S04), 구멍·체결은 MECH-S15·S16·S08·S09(M2 접시머리 하나).
 3. **모델링**: 콘셉트 스크립트(`00-Spec/01-Concept/concepts.py`)를 `_temp/<task_id>/case.py`로 복사해 케이스 형상 함수를 쓴다. 스크립트 규칙:
+   - **Fusion 문서 규칙(D23)**: 에이전트가 쓰거나 복사한 모든 Fusion 스크립트는 문서를 `# __LIB:agent_doc__` + `new_agent_doc()`로만 만든다(`app.documents.add` 직접 호출 금지 — 소유 표시가 없으면 guard가 사용자 문서로 보고 이후 모든 실행을 막는다). 내보내기·스크린샷이 끝나면 `try/finally`에서 `doc.close(False)`(저장 안 함)로 닫는다. 뒤따르는 explode·views 단계가 같은 문서를 써야 하면 열어 두고 마지막 단계가 닫는다.
    - 맨 위에 `# __LIB:agent_doc__`(문서는 `new_agent_doc()`로 만든다)와 `# __LIB:case_lib__` 줄 — `run_fusion.py`가 이 줄을 `scripts/fusion/*.py` 내용으로 바꿔 넣는다.
    - 특징 목록은 `params.json`에 경로로 넘긴다: `params.json`에 `"features_json": "<features.json 절대경로>", "floor_z": <바닥 윗면 z mm>`를 쓰고, 스크립트는 `P = json.load(open(PARAMS)); features = json.load(open(P["features_json"]))`로 읽는다 (`PARAMS`는 `__PARAMS__`가 치환됨). `run_fusion.py` 수정은 필요 없다.
    - 케이스 본체는 컴포넌트(occurrence) 이름 `CASE_<이름>` 안에서 벽을 돌출로 만들고(Shell 금지) `apply_features(comp, features, floor_z, wall=1.0)`를 부른다(내부 순서 보스 → pcb_rib → 개구부 → 포켓). 루트 직속 바디는 측정되지 않는다.

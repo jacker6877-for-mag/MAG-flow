@@ -75,6 +75,26 @@ class PureTest(unittest.TestCase):
         finally:
             p.unlink()
 
+    def test_check_cell_figure_read_and_inch(self):
+        d_ = d.REPO / "projects" / f"_dsfig_f_{uuid.uuid4().hex[:8]}"
+        d_.mkdir()
+        try:
+            (d_ / "pkg.png").write_bytes(b"png")
+            fig = {"typ": 7.3, "unit": "mm", "page": 2, "loc": "Fig 3", "figure": "pkg.png"}
+            self.assertEqual(d.check_cell(fig, [""], d_)[0], "figure_read")
+            self.assertEqual(d.check_cell({**fig, "figure": "none.png"}, [""], d_)[0], "fail")  # 조각 파일 없음
+            self.assertEqual(d.check_cell({"unit": "mm", "figure": "pkg.png"}, [""], d_)[0], "fail")  # 값 없음
+            self.assertIn("data:image/png", d._cell_html(fig, "figure_read", d_, 0))  # 값 옆에 조각 그림
+        finally:
+            shutil.rmtree(d_, ignore_errors=True)
+        texts = [d.norm("Pitch .137 [3.48]")]
+        inch = {"value": 3.48, "unit": "mm", "inch": ".137", "page": 1, "quote": "Pitch .137"}
+        self.assertEqual(d.check_cell(inch, texts)[0], "ok")
+        self.assertEqual(d.check_cell({**inch, "value": 3.6}, texts)[0], "fail")      # 환산 값 불일치
+        self.assertEqual(d.check_cell({**inch, "inch": ".138"}, texts)[0], "fail")     # quote에 없음
+        self.assertIn("(원문 .137 in)", d._cell_html(inch, "ok", Path("."), 0))
+        self.assertTrue(d._same(inch, {"value": 3.4798, "unit": "mm", "inch": ".137"}))
+
     def test_out_ok(self):
         P = d.REPO / "projects" / "p" / "02-PCB"
         self.assertTrue(d._out_ok(P / "_temp" / "R-1" / "verify.json"))
@@ -157,6 +177,33 @@ class PdfFlowTest(unittest.TestCase):
         self.assertNotIn("검증 기록", html)
 
 
+    def test_verify_interface_requires_package_dims(self):
+        self.cmp["interface"] = True
+        self.path.write_text(yaml.safe_dump(self.cmp, allow_unicode=True), encoding="utf-8")
+        form = d.verify(self.path)["form"]
+        self.assertEqual(len([f for f in form if "interface 부품 A" in f]), 3)    # pkg_l/w/h 없음
+        (self.tmp / "pkg.png").write_bytes(b"png")
+        fig = {"typ": 7, "unit": "mm", "page": 1, "loc": "Fig", "figure": "pkg.png"}
+        self.cmp["rows"] += [{"id": "pkg_l", "cells": {"A": fig}}, {"id": "pkg_w", "cells": {"A": {"unresolved": True}}},
+                             {"id": "pkg_h", "cells": {"A": fig}}]
+        self.path.write_text(yaml.safe_dump(self.cmp, allow_unicode=True), encoding="utf-8")
+        r = d.verify(self.path)
+        self.assertEqual([f for f in r["form"] if "interface" in f], [f"interface 부품 A: pkg_w 데이터시트 값 필요 (unresolved·빈 칸 불가: 도면 그림은 figure 칸으로)"])
+        self.assertEqual(r["cells"]["pkg_l|A"]["status"], "figure_read")
+        self.cmp["interface"] = False   # interface가 아니면 기존대로
+        self.path.write_text(yaml.safe_dump(self.cmp, allow_unicode=True), encoding="utf-8")
+        self.assertEqual([f for f in d.verify(self.path)["form"] if "interface" in f], [])
+
+    def test_diff_compares_figure_read(self):
+        (self.tmp / "pkg.png").write_bytes(b"png")
+        self.cmp["rows"] = [{"id": "pkg_l", "cells": {"A": {"typ": 7, "unit": "mm", "page": 1, "loc": "Fig", "figure": "pkg.png"}}}]
+        self.path.write_text(yaml.safe_dump(self.cmp, allow_unicode=True), encoding="utf-8")
+        cp = self.tmp / "codex_compare.yaml"
+        cp.write_text(yaml.safe_dump({"rows": [{"id": "pkg_l", "cells": {"A": {"typ": 7.5, "unit": "mm"}}}]}), encoding="utf-8")
+        self.assertEqual([m["cell"] for m in d.diff(self.path, cp)["mismatch"]], ["pkg_l|A"])
+        cp.write_text(yaml.safe_dump({"rows": [{"id": "pkg_l", "cells": {"A": {"typ": 7, "unit": "mm"}}}]}), encoding="utf-8")
+        self.assertEqual(d.diff(self.path, cp)["same"], 1)
+
     def test_write_specs_approved_only(self):
         pv = {"req_id": "R-1", "parts": [
             {"mpn": "A", "order_mpn": "A/TR", "verdict": "pass", "approval": {"by": "user", "decision": "approved", "date": "2026-12-04", "note": "5V"}},
@@ -168,6 +215,17 @@ class PdfFlowTest(unittest.TestCase):
         doc = yaml.safe_load((self.proj / got[0]).read_text(encoding="utf-8"))
         self.assertEqual(doc["spec"]["Quiescent Current (IQ)"], "2 µA (typ) / 4 µA (max) | p.1")
         self.assertEqual(doc["approval"], "2026-12-04 user 5V")
+
+    def test_write_specs_group_dirs(self):  # 분류별 그룹 폴더도 사양 요약을 만든다
+        g = self.tmp / "compare_LDO"
+        g.mkdir()
+        shutil.move(str(self.path), str(g / "compare.yaml"))
+        pv = {"req_id": "R-1", "parts": [{"mpn": "A", "verdict": "pass", "approval": {"by": "user", "decision": "approved", "date": "2026-12-05"}}]}
+        (self.proj / "02-PCB" / "05-Datasheet").mkdir(parents=True)
+        (self.proj / "02-PCB" / "05-Datasheet" / "pv.yaml").write_text(yaml.safe_dump(pv), encoding="utf-8")
+        got = d.write_specs(self.proj, "02-PCB/05-Datasheet/pv.yaml")
+        self.assertEqual(got, ["02-PCB/05-Datasheet/specs/A.yaml"])
+        self.assertEqual(yaml.safe_load((self.proj / got[0]).read_text(encoding="utf-8"))["source"], "compare_R-1_LDO.html")
 
 if __name__ == "__main__":
     unittest.main()

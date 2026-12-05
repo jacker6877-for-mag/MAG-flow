@@ -172,15 +172,27 @@ def _cell_numbers(c) -> list:
     return [c[k] for k in KINDS if isinstance(c.get(k), (int, float)) and not isinstance(c.get(k), bool)]
 
 
-def check_cell(c, texts) -> tuple[str, str]:
-    """칸 하나 기계 확인. (상태, 설명) 상태: ok | figure | unresolved | external | no_text | fail.
-    quote는 문자열 또는 같은 쪽의 문구 목록. 숫자(min/typ/max)와 value는 quote 안에 그대로 있어야 한다."""
+def _find_file(base, path):
+    f = Path(path)
+    f = f if f.is_absolute() else (REPO / f if (REPO / f).is_file() else Path(base or ".") / f)
+    return f if f.is_file() else None
+
+
+def check_cell(c, texts, base=None) -> tuple[str, str]:
+    """칸 하나 기계 확인. (상태, 설명) 상태: ok | figure | figure_read | unresolved | external | no_text | fail.
+    quote는 문자열 또는 같은 쪽의 문구 목록. 숫자(min/typ/max)와 value는 quote 안에 그대로 있어야 한다.
+    figure(도면 그림 값, quote 없음)는 그림 조각 파일이 있어야 하고 Codex 대조로 확인한다.
+    inch가 있으면 value(mm)는 inch×25.4(±0.01)이고 inch 문자열이 quote 안에 있어야 한다."""
     if c.get("unresolved"):
         return "unresolved", c.get("note") or ""
     if c.get("image"):
         return "figure", ""
     if c.get("from") == "purchase":  # 주문 품번·재고 등 데이터시트 밖 값: parts_verified 출처를 따른다
         return "external", ""
+    if c.get("figure"):
+        if not (_cell_numbers(c) or isinstance(c.get("value"), (int, float))):
+            return "fail", "figure 칸에 값(min/typ/max/value) 없음"
+        return ("figure_read", "") if _find_file(base, c["figure"]) else ("fail", f"그림 조각 파일 없음: {c['figure']}")
     pg, quote = c.get("page"), c.get("quote")
     quotes = quote if isinstance(quote, list) else [quote]
     if not isinstance(pg, int) or not all(isinstance(q, str) and q.strip() for q in quotes):
@@ -195,6 +207,14 @@ def check_cell(c, texts) -> tuple[str, str]:
         if norm(q) not in texts[pg - 1]:
             return "fail", f"원문 미일치: p{pg}에 quote 없음: {q[:40]}"
     joined = "|".join(norm(q) for q in quotes)
+    if c.get("inch") is not None:
+        try:
+            ok = abs(float(c["value"]) - float(c["inch"]) * 25.4) <= 0.01
+        except (KeyError, TypeError, ValueError):
+            return "fail", "inch 칸은 value(mm)와 inch 숫자 필요"
+        if norm(c["inch"]) not in joined:
+            return "fail", f"inch {c['inch']}이(가) quote 안에 없음"
+        return ("ok", "") if ok else ("fail", f"value {c['value']} != inch {c['inch']}×25.4")
     for v in _cell_numbers(c) + ([c["value"]] if c.get("value") not in (None, "") else []):
         if norm(_numtext(v)) not in joined:
             return "fail", f"값 {v}이(가) quote 안에 없음"
@@ -211,7 +231,7 @@ def verify(cmp_path) -> dict:
     for rid, r in rows.items():
         for m in mpns:
             c = (r.get("cells") or {}).get(m)
-            st, why = ("fail", "칸 없음") if c is None else check_cell(c, texts.get(m))
+            st, why = ("fail", "칸 없음") if c is None else check_cell(c, texts.get(m), _base_dir(cmp_path))
             res["cells"][f"{rid}|{m}"] = {"status": st, "detail": why}
     for v in res["cells"].values():
         res["counts"][v["status"]] = res["counts"].get(v["status"], 0) + 1
@@ -221,6 +241,12 @@ def verify(cmp_path) -> dict:
          for c in cmp.get("considered") or [] if not str(c.get("datasheet") or "").startswith("http")] + \
         [f"parts {p['mpn']}: 공식 데이터시트 url 없음 (쪽 링크용)" for p in cmp["parts"] if not str(p.get("url") or "").startswith("http")] + \
         ([] if (cmp.get("recommend") or {}).get("mpn") in mpns else ["recommend.mpn 없음 (parts 중 하나)"])
+    if cmp.get("interface") is True:  # 기구와 맞물리는 부품: 패키지 치수는 데이터시트 값이 있어야 한다
+        for m in mpns:
+            for k in ("pkg_l", "pkg_w", "pkg_h"):
+                c = (rows.get(k, {}).get("cells") or {}).get(m)
+                if c is None or c.get("unresolved"):
+                    res["form"].append(f"interface 부품 {m}: {k} 데이터시트 값 필요 (unresolved·빈 칸 불가: 도면 그림은 figure 칸으로)")
     res["ok"] = not res["missing_rows"] and not res["counts"].get("fail") and not res["form"]
     (_out(_base_dir(cmp_path) / "verify.json")).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     return res
@@ -233,7 +259,12 @@ def _num_set(c) -> set:
     """대조용 숫자 집합: min/typ/max와 value 글 속 숫자를 기본 단위로. 단위가 없으면 그대로."""
     out = {to_base(c[k], c.get("unit")) for k in KINDS if isinstance(c.get(k), (int, float))}
     v = c.get("value")
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
+    if c.get("inch") is not None:  # 원문 inch를 mm로 환산한 값으로 비교 (mm 값의 표기 오차 흡수)
+        try:
+            out.add(round(float(c["inch"]) * 25.4, 2))
+        except (TypeError, ValueError):
+            pass
+    elif isinstance(v, (int, float)) and not isinstance(v, bool):
         out.add(to_base(v, c.get("unit")))
     elif v:
         for t in UNIT_RE.findall(str(v).replace("−", "-")):
@@ -273,9 +304,8 @@ def diff(cmp_path, codex_path) -> dict:
 # ---- HTML ----
 
 def _img(base, path):
-    f = Path(path)
-    f = f if f.is_absolute() else (REPO / f if (REPO / f).is_file() else base / f)
-    if not f.is_file():
+    f = _find_file(base, path)
+    if f is None:
         return f'<span class="bad">그림 없음: {H.escape(str(path))}</span>'
     return f'<img src="data:image/png;base64,{base64.b64encode(f.read_bytes()).decode()}">'
 
@@ -301,6 +331,10 @@ def _cell_html(c, st, base, mis_no, href=None, brief=False):
         v = c.get("value")
         vt = "" if v is None else f"{v} {c['unit']}" if c.get("unit") and not _cell_numbers(c) else str(v)
         body = " · ".join(H.escape(x) for x in (vt, _nums(c)) if x)
+        if c.get("inch") is not None:
+            body += f" (원문 {H.escape(str(c['inch']))} in)"
+        if c.get("figure"):  # 도면 그림 값: 읽은 값 옆에 도면 조각
+            body += "<br>" + _img(base, c["figure"])
         if c.get("cond") and not brief:
             body += f'<br><small>{H.escape(str(c["cond"]))}</small>'
         if c.get("read_from_graph"):
@@ -414,14 +448,20 @@ def write_specs(project, rel) -> list[str]:
     root = Path(project)
     pv = yaml.safe_load((root / rel).read_text(encoding="utf-8"))
     rid = str(pv.get("req_id"))
-    cpath = root / "02-PCB" / "_temp" / rid / "compare.yaml"
-    if not cpath.is_file():
-        return []
-    cmp = load(cpath)
-    lab = labels(cmp.get("part_class"))
-    pkg = set((lab.get("fig_package") or {}).get("with") or []) - {"package"}
+    tmp = root / "02-PCB" / "_temp" / rid
+    # 단일 비교표 또는 분류별 compare_<분류>/ 그룹들
+    files = [(tmp / "compare.yaml", f"compare_{rid}.html")] if (tmp / "compare.yaml").is_file() else \
+        [(f, f"compare_{rid}_{f.parent.name[len('compare_'):]}.html") for f in sorted(tmp.glob("compare_*/compare.yaml"))]
     ds = root / "02-PCB" / "05-Datasheet"
     out = []
+    for cpath, html_name in files:
+        _write_group_specs(root, ds, pv, load(cpath), html_name, out, parts_cost)
+    return out
+
+
+def _write_group_specs(root, ds, pv, cmp, html_name, out, parts_cost):
+    lab = labels(cmp.get("part_class"))
+    pkg = set((lab.get("fig_package") or {}).get("with") or []) - {"package"}
     for p in pv.get("parts") or []:
         m = p.get("mpn")
         if not parts_cost._approved(p) or m not in {x["mpn"] for x in cmp["parts"]}:
@@ -440,7 +480,7 @@ def write_specs(project, rel) -> list[str]:
         pdf = sorted(ds.glob(f"*_{order}.pdf"))
         doc = {"mpn": m, "order_mpn": order, "part_class": cmp.get("part_class"),
                "datasheet": f"02-PCB/05-Datasheet/{pdf[0].name}" if pdf else None,
-               "source": f"compare_{rid}.html",
+               "source": html_name,
                "approval": " ".join(str(x) for x in (ap.get("date"), ap.get("by"), ap.get("note")) if x),
                "spec": spec, "figures": " · ".join(figs)}
         f = ds / "specs" / (re.sub(r"[^\w.-]", "-", order) + ".yaml")
@@ -448,7 +488,6 @@ def write_specs(project, rel) -> list[str]:
         head = "# 사양 요약 (데이터시트 원문 대조·Codex 교차 검증된 비교표에서 자동 생성). 값 형식: 값 | 조건 | p.쪽. 그림은 datasheet의 그 쪽.\n"
         f.write_text(head + yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=1000), encoding="utf-8")
         out.append(f.relative_to(root).as_posix())
-    return out
 
 
 def _row_cell(cmp, key):

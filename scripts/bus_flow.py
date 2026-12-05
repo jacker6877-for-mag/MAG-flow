@@ -311,22 +311,76 @@ def _check_result(project, reg, req, owner):
     return res, None
 
 
-def _compare_missing(project, rid):
-    """핵심 부품 승인 카드 전 비교표·검증 기록 (설계 18장). 빠진 것 문구 또는 None."""
-    tmp = Path(project) / "02-PCB" / "_temp" / rid
-    need = [Path(project) / check_parts_verified.PATH_PREFIX / f"compare_{rid}.html", tmp / "compare.yaml", tmp / "verify.json"]
+def _from_mech(project, rid) -> bool:
+    """이 요청의 부모 또는 root 요청 주제가 mech.로 시작하나 (기구와 맞물리는 부품 선정)."""
+    try:
+        req = bus_core.load(project, rid)
+        for k in (req.get("parent"), req.get("root")):
+            if k and k != rid and bus_core.load(project, k)["topic"].startswith("mech."):
+                return True
+    except (OSError, ValueError, KeyError):
+        pass
+    return False
+
+
+def _compare_group_missing(project, tmp, html, want_class=None, interface=False):
+    """비교표 한 묶음(compare.yaml 폴더 tmp, 승인 문서 html)의 기록 검사. (문구 또는 None, compare 데이터)."""
+    need = [html, tmp / "compare.yaml", tmp / "verify.json"]
     lack = [p.relative_to(project).as_posix() for p in need if not p.is_file()]
     if lack:
-        return "비교표·검증 기록 없음: " + ", ".join(lack) + " (ds_figure.py verify → html)"
+        return "비교표·검증 기록 없음: " + ", ".join(lack) + " (ds_figure.py verify → html)", None
     try:
-        cx = (yaml.safe_load((tmp / "compare.yaml").read_text(encoding="utf-8")) or {}).get("codex") or {}
+        cmp = yaml.safe_load((tmp / "compare.yaml").read_text(encoding="utf-8")) or {}
+        cx = cmp.get("codex") or {}
     except (OSError, ValueError, yaml.YAMLError, AttributeError) as e:
-        return f"compare.yaml 읽기 실패: {e}"
+        return f"compare.yaml 읽기 실패: {e}", None
     if cx.get("status") not in ("done", "failed", "skip"):
-        return "compare.yaml codex.status(done|failed|skip) 없음: Codex 교차 검증 기록 필요"
+        return "compare.yaml codex.status(done|failed|skip) 없음: Codex 교차 검증 기록 필요", None
     if cx["status"] == "done" and not (tmp / "diff.json").is_file():
-        return "Codex 대조 기록 없음: ds_figure.py diff 필요"
-    return None
+        return "Codex 대조 기록 없음: ds_figure.py diff 필요", None
+    if want_class and cmp.get("part_class") != want_class:
+        return f"{tmp.name}/compare.yaml part_class가 {cmp.get('part_class')}: {want_class}여야 함 (분류마다 따로, Other로 섞지 않음)", None
+    if interface:
+        if cmp.get("interface") is not True:
+            return f"{tmp.name}/compare.yaml interface: true 필요 (mech.* 요청의 부품: 패키지 치수 필수)", None
+        try:
+            ver = json.loads((tmp / "verify.json").read_text(encoding="utf-8"))
+            dif = json.loads((tmp / "diff.json").read_text(encoding="utf-8")) if (tmp / "diff.json").is_file() else {}
+        except (OSError, ValueError):
+            return "verify.json·diff.json 읽기 실패", None
+        figs = {k for k, v in (ver.get("cells") or {}).items() if v.get("status") == "figure_read" and k.startswith("pkg_")}
+        bad = [m["cell"] for m in dif.get("mismatch", [])] + list(dif.get("codex_missing", []))
+        bad = sorted(set(bad) & figs)
+        if bad:  # 그림 읽기 값은 Claude·Codex 두 값이 같아야 통과 (recheck로 넘기지 않는다)
+            return f"도면 그림 치수 Claude·Codex 불일치/미추출: {', '.join(bad)} (조각을 다시 잘라 읽고 Codex 재추출 1회, 그래도 다르면 unresolved)", None
+    return None, cmp
+
+
+def _compare_missing(project, rid, data=None):
+    """핵심 부품 승인 카드 전 비교표·검증 기록 (설계 18장). 빠진 것 문구 또는 None.
+    분류가 둘 이상이면 02-PCB/_temp/<rid>/compare_<분류>/ 그룹마다 따로 검사한다 (data: parts_verified)."""
+    project = Path(project)
+    tmp = project / "02-PCB" / "_temp" / rid
+    ds = project / check_parts_verified.PATH_PREFIX
+    iface = _from_mech(project, rid)
+    groups = sorted(p.parent for p in tmp.glob("compare_*/compare.yaml"))
+    if (tmp / "compare.yaml").is_file() or not groups:  # 단일 비교표 (하위 호환)
+        return _compare_group_missing(project, tmp, ds / f"compare_{rid}.html", interface=iface)[0]
+    cls = {p["mpn"]: p.get("part_class") for p in (data or {}).get("parts") or []}
+    seen = set()
+    for g in groups:
+        c = g.name[len("compare_"):]
+        why, cmp = _compare_group_missing(project, g, ds / f"compare_{rid}_{c}.html", c, iface)
+        if why:
+            return why
+        mp = [p.get("mpn") for p in cmp.get("parts") or []]
+        wrong = [m for m in mp if cls.get(m) not in (None, c)]
+        if wrong:
+            return f"{g.name}: 분류가 다른 부품이 섞임: " + ", ".join(f"{m}({cls[m]})" for m in wrong)
+        seen |= set(mp)
+    pend = [p["mpn"] for p in (data or {}).get("parts") or []
+            if p.get("core") is True and p.get("approval", {}).get("by") == "pending" and p["mpn"] not in seen]
+    return f"승인 대기 핵심 부품이 어느 비교표 그룹에도 없음: {', '.join(pend)}" if pend else None
 
 
 def _check_parts_artifact(project, rel, st, rid=None):
@@ -348,7 +402,7 @@ def _check_parts_artifact(project, rel, st, rid=None):
     if st == "needs_approval" and rid and any(p.get("core") is True and p.get("approval", {}).get("by") == "pending" for p in data["parts"]):
         if data.get("considered") is None:
             return "핵심 부품 승인 카드인데 considered[](선정 과정) 없음"
-        return _compare_missing(project, rid)
+        return _compare_missing(project, rid, data)
     return None
 
 
@@ -579,6 +633,8 @@ def _message(project, req):
                 + _companion_line(req, pre)
                 + _input_lines(project, rid, [i["path"] for i in req.get("inputs", [])]))
     parts = []
+    if kind == "revise":
+        parts.append(f"사용자 수정 요청: {req.get('answer_note')}")
     if kind in ("answer", "limit"):
         parts.append(f"사용자 답: {', '.join(req.get('answers') or [])}")
         if req.get("answer_note"):
@@ -801,6 +857,21 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
             req["answers"], req["resume_kind"] = list(choices), "answer"
             req["answer_note"] = (note or "").strip() or None
             bus_core.transition(project, req, "open", "user", f"사용자 답: {', '.join(choices)}")
+        return req
+
+
+def revise(project, req_id, note: str) -> dict:
+    """승인 카드를 답하지 않고 수정 요청: needs_approval 요청을 같은 세션 재개로 되돌린다 (answer와 같은 방식)."""
+    note = (note or "").strip()
+    if not note:
+        raise ValueError("수정 요청 내용(--note)이 필요합니다")
+    with bus_core.state_lock(project):
+        req = bus_core.load(project, req_id)
+        if req["status"] != "needs_approval" or bus_core.is_closed(req) or (req.get("card") or {}).get("kind") == "limit" \
+                or req["topic"].startswith("gate."):
+            raise ValueError(f"수정 요청할 승인 카드 없음: {req_id} ({req['status']})")
+        req["answers"], req["resume_kind"], req["answer_note"] = None, "revise", note
+        bus_core.transition(project, req, "open", "user", f"사용자 수정 요청: {note}")
         return req
 
 

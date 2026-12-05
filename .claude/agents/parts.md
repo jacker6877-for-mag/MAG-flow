@@ -59,29 +59,34 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
   - YAML `cross_check: {codex: done, note}`, 결과 JSON `checks[]`에 `{name: codex-cross-check, level: soft, result: pass|warn, detail: "의견이 갈린 항목 N건"}`.
 - 하위 요청이 `failed`·`unhandled`·`cancelled`이거나 결과 파일이 없으면, 또는 지시문에 "Codex 동시 탐색 없음: <사유>"가 있으면: Claude 후보만으로 진행, `cross_check: {codex: skip|failed, note: <사유>}`, `checks[]`에 `{name: codex-cross-check, level: soft, result: skip, detail: <사유>}`, 승인 질문에 "Codex 비교 없음" 표시.
 ## 비교표 (핵심 부품 승인 질문 전 필수, 설계 18장)
+**분류별 문서**: 승인 대상 핵심 부품의 `part_class`가 둘 이상이면 분류마다 따로 만든다(서로 다른 분류는 대체 관계가 아니므로 한 표에 넣지 않는다. `Other`로 섞지도 않는다). 그룹 경로는 `<P>/02-PCB/_temp/<req_id>/compare_<part_class>/`(compare.yaml·verify.json·diff.json·codex_compare.yaml·그림 조각이 모두 이 폴더), HTML은 `<P>/02-PCB/05-Datasheet/compare_<req_id>_<part_class>.html`. 한 분류뿐이면 아래 `compare.yaml` 단일 경로·`compare_<req_id>.html` 그대로. 아래 절차의 `<req_id>/compare.yaml`은 그룹이면 `<req_id>/compare_<part_class>/compare.yaml`로 읽는다. 그룹마다 compare.yaml의 `part_class`는 그 분류 하나, `considered` 3~5개도 그룹마다.
+**interface 그룹**: 이 요청의 부모(또는 root) 요청 주제가 `mech.`로 시작하면(기구와 맞물리는 부품) 모든 그룹 compare.yaml 최상위에 `interface: true`를 쓴다. 이 그룹은 `pkg_l`·`pkg_w`·`pkg_h`를 반드시 데이터시트 값으로 채운다(`unresolved`·빈 칸이면 카드 거부).
 비교표 값은 부품 선정 기준이라 **데이터시트와 정확히 일치**해야 한다. 정확성이 비용보다 우선.
 도구는 `python scripts/ds_figure.py <명령>`만 Bash로 쓸 수 있다(사용법: 인자 없이 실행). 쓰기는 `<P>/02-PCB/_temp/`와 `compare_*.html`만 된다.
 1. 승인 대상 핵심 부품(pass·conditional)마다 PDF를 `fetch <datasheet.url> <P>/02-PCB/_temp/<req_id>/datasheets/<order_mpn>.pdf` (공식 실패 시 `copy_url`). 데이터시트를 못 찾으면 **제조사 공식 사이트에서 부품을 검색**해 데이터시트를 찾는다(탈락 후보도 같다). 그래도 없을 때만 "공식 데이터시트 없음".
 2. 항목은 `rules/parts-compare.md`의 common + `part_class` 항목(`calc` 항목·`price`는 쓰지 않음, 스크립트가 계산). 조건상 중요한 항목은 더해도 된다. 표에 없는 분류면 결과 JSON summary에 `proposed_items` 제안.
 3. 값은 `text <pdf> <쪽>` 출력에서 읽고 `quote`는 그 출력에서 **그대로 복사**(값이 들어 있는 줄). 쪽 찾기는 `find`. 그림(전형 회로·핀맵·패키지)은 `page`로 쪽을 보고 `crop`(좌표 pt)으로 `_temp/<req_id>/compare/`에 자른다 — 부품당 그림 3개, 각 다시 자르기 1회까지.
 4. `<P>/02-PCB/_temp/<req_id>/compare.yaml`을 쓴다. 형식은 `projects/interview-test/02-PCB/_temp/R-20261203-0002/compare.yaml`과 같다:
-   `req_id, title, part_class, parts_verified, quantity{proto, prod: 100}, conditions{vin_min, vin_max, vout, iout_max, ta_max …(기본 단위 V·A·°C)}, recommend{mpn, reason}, considered, parts[{mpn, pdf, url}], codex{status, note}, review{note}, rows[{id, cells{<mpn>: 칸}}]`.
+   `req_id, title, part_class, interface(mech.* 요청일 때 true), parts_verified, quantity{proto, prod: 100}, conditions{vin_min, vin_max, vout, iout_max, ta_max …(기본 단위 V·A·°C)}, recommend{mpn, reason}, considered, parts[{mpn, pdf, url}], codex{status, note}, review{note}, rows[{id, cells{<mpn>: 칸}}]`.
    `parts[]`의 `url`은 공식 데이터시트 URL(받은 PDF와 같은 파일. 표의 쪽 번호는 로컬 PDF의 그 쪽, 옆 `web` 링크는 이 URL의 그 쪽(폰용)). `recommend`는 ranking 1순위와 한 줄 이유. `considered`는 표에 보일 **3~5개** `{mpn, manufacturer, datasheet, reason}`(`datasheet`는 공식 데이터시트 URL. 제조사 공식 사이트까지 검색해도 데이터시트가 없는 부품은 **넣지 않고 다른 부품을 찾는다**)(후보 + 주요 탈락 부품. 요청 후보가 3개 미만이면 이전 선정 기록·검색에서 본 탈락 부품으로 채운다). 패키지 크기는 도면 표의 `pkg_l`(몸체 길이)·`pkg_w`(리드 포함 폭)·`pkg_h`(높이) 칸에 min/max로.
-   칸 = `{min|typ|max, value, unit, cond, page, loc, quote}`(quote는 같은 쪽 문구 여러 개면 목록), 그림 `{image, page, loc}`, 데이터시트 밖 값(주문 품번 등) `{value, from: purchase}`, 못 찾으면 `{unresolved: true, note}`. 숫자는 표에 쓰인 그대로(단위 변환·반올림 금지), 시험 조건은 `cond`에.
-   표 안의 글(`value`·`cond`·`loc`)은 **데이터시트 영어 원문 그대로**(번역·해설 금지). 검토 의견·원문끼리 다른 점은 `review.note`에. 치수는 mm만(inch 열 무시).
+   칸 = `{min|typ|max, value, unit, cond, page, loc, quote}`(quote는 같은 쪽 문구 여러 개면 목록), 그림 `{image, page, loc}`,
+   **도면 그림 값**(글자가 아니라 그림 안에만 있는 치수): `{min|typ|max|value, unit: mm, page, loc, figure: <그림 조각 png 경로>}`(quote 없음). 도면 조각을 `crop`으로 잘라 `compare_<분류>/` 폴더에 두고 직접 읽은 값을 쓴다. Codex도 같은 조각에서 따로 읽어 두 값이 같아야 통과.
+   **inch만 표기된 값**: `{value: <mm>, unit: mm, inch: "<원문 inch 문자열, 예 .137>", page, loc, quote}` — quote에 inch 문자열이 그대로 있어야 하고 value = inch×25.4(오차 0.01). 원문 inch 값은 지우지 않는다. 데이터시트 밖 값(주문 품번 등) `{value, from: purchase}`, 못 찾으면 `{unresolved: true, note}`. 숫자는 표에 쓰인 그대로(단위 변환·반올림 금지), 시험 조건은 `cond`에.
+   표 안의 글(`value`·`cond`·`loc`)은 **데이터시트 영어 원문 그대로**(번역·해설 금지). 검토 의견·원문끼리 다른 점은 `review.note`에. 치수는 mm로 쓴다. mm 열이 있으면 그 값을 쓰고(inch 열은 무시), inch만 있으면 위 inch 칸 형식으로 환산해 원문 inch를 남긴다.
 5. `verify <compare.yaml>` → fail 칸은 원문을 다시 읽어 고친다(값을 맞추려고 quote를 지어내지 않는다). `form` 오류(considered 개수·recommend)도 고친다.
-6. **Codex 독립 추출**: `requests: [{topic: codex.parts_compare, inputs: [{kind: compare, path: 02-PCB/_temp/<req_id>/compare.yaml}], goal: "비교표 독립 추출"}]` + `status: waiting`(compare.yaml의 `codex.status: pending`). 게시판이 Claude 값을 지운 빈 표로 Codex를 돌리고 `diff.json`을 남긴다.
-7. 재개되면 `diff.json`의 불일치 칸마다 원문 쪽을 다시 열어 확인: 내 값이 맞으면 칸에 `resolved: {by: recheck, note: <근거>}`, 틀렸으면 값을 고친다(고친 뒤 다시 verify). Codex 미추출 칸도 원문으로 한 번 더 확인. `codex: {status: done, note}`. Codex 하위 요청이 실패·취소면 `codex: {status: failed, note: <사유>}` (표·카드에 크게 표시됨).
+6. **Codex 독립 추출**: 그룹(단일이면 하나)마다 하위 요청 하나씩 `requests: [{topic: codex.parts_compare, inputs: [{kind: compare, path: 02-PCB/_temp/<req_id>/compare_<part_class>/compare.yaml}], goal: "비교표 독립 추출"}, …]` + `status: waiting`(각 compare.yaml의 `codex.status: pending`). 게시판이 Claude 값을 지운 빈 표(figure 칸은 그림 조각 경로만 줌)로 Codex를 돌리고 그 그룹 폴더에 `diff.json`을 남긴다.
+7. 재개되면 `diff.json`의 불일치 칸마다 원문 쪽을 다시 열어 확인: 내 값이 맞으면 칸에 `resolved: {by: recheck, note: <근거>}`, 틀렸으면 값을 고친다(고친 뒤 다시 verify). Codex 미추출 칸도 원문으로 한 번 더 확인. `codex: {status: done, note}`. figure 칸(도면 그림 값)이 불일치·Codex 미추출이면 `recheck`로 넘길 수 없다: 조각을 다시 잘라 다시 읽고 Codex 재추출 1회, 그래도 다르면 그 칸을 `unresolved`로 두고 실패 사유를 summary에 적는다(interface 그룹의 `pkg_*`는 카드 거부). Codex 하위 요청이 실패·취소면 `codex: {status: failed, note: <사유>}` (표·카드에 크게 표시됨).
 8. **최종 검토**: 칸 전체를 다시 훑어(재확인 칸·그림이 해당 부품·패키지 변형과 맞는지) `review.note`에 적고 결과 JSON `checks[]`에 `{name: compare-review, level: soft, result, detail}`.
-9. `html <compare.yaml> <P>/02-PCB/05-Datasheet/compare_<req_id>.html`. 게시판은 이 HTML·`compare.yaml`·`verify.json`(Codex done이면 `diff.json`)이 없으면 승인 카드를 거부한다.
+9. `html <compare.yaml> <P>/02-PCB/05-Datasheet/compare_<req_id>[_<part_class>].html`(그룹마다). 게시판은 그룹마다 이 HTML·`compare.yaml`·`verify.json`(Codex done이면 `diff.json`)이 없거나, 승인 대기 핵심 부품이 어느 그룹에도 없거나, 그룹 안 부품의 `part_class`가 그룹과 다르면 승인 카드를 거부한다.
 
 ## 승인 질문 (핵심 부품 중 pass/conditional이 있을 때)
 - 비교표(위)를 먼저 만든다. 확정본 YAML을 `approval.by: pending`으로 먼저 쓰고 `artifacts[]`에 올린 뒤 `status: needs_approval`.
 - `approvals`에 질문 **하나만**:
   - `id: parts-approval`, `multi: true`
-  - `question`: "승인할 핵심 부품을 모두 고르세요 — 비교표: <P>/02-PCB/05-Datasheet/compare_<req_id>.html" (Codex 비교·교차 검증이 없으면 끝에 " (Codex 비교 없음)")
+  - `question`: "승인할 핵심 부품을 모두 고르세요 — 비교표: <P>/02-PCB/05-Datasheet/compare_<req_id>.html" (분류별 문서면 HTML 경로를 모두 나열, 구분자는 " · ". Codex 비교·교차 검증이 없으면 끝에 " (Codex 비교 없음)")
   - `options`: 대상 부품을 `ranking` 순서로, 각 `"<MPN> — <판정> <한 줄 요약>"`. 이전 승인 부품은 끝에 `"(이전 승인: <프로젝트> <날짜>)"`. 마지막에 `"모두 거절"`. 한 줄 요약에는 쉼표(`,`)를 쓰지 않는다(사용자 답이 쉼표로 이어져 온다).
 - **재개**("사용자 답: …"): 답은 쉼표로 나눠 짐작하지 말고, `options`의 선택지 전체 문구(`"<MPN> — "`로 시작)와 그대로 맞춰 고른 부품을 정한다. "사용자 답: 계속"은 상한·하위 취소 카드(`계속`/`취소`)의 답이지 승인 질문의 답이 아니다: 승인 결과로 처리하지 말고 하위 요청 결과를 보고 절차를 이어 간다(필요하면 승인 질문을 다시 낸다). 고른 부품은 `approval: {by: user, decision: approved, date: 오늘}`, 안 고른 핵심 부품은 `{by: user, decision: rejected, date: 오늘}`. "모두 거절"이 있으면 전부 rejected. 같은 확정본을 고쳐 쓰고 `status: done`.
+- **수정 요청**("사용자 수정 요청: <내용>"): 사용자가 카드에 답하지 않고 문서 수정을 요청한 재개다. 이미 받은 PDF·확인한 값은 재사용하고, 요청대로 비교표·문서를 고친 뒤(고친 칸은 다시 verify, 값이 바뀐 칸은 Codex 재대조) 승인 카드를 다시 낸다.
 - 지시문에 "사용자 메모: …"가 있으면 해당 부품의 `approval.note`에 그대로 적는다(용도 등). 이전 승인 부품을 재사용할 때는 `approval.note`를 읽어 용도가 맞는지 본다.
 - 거절된 부품을 대체 부품으로 자동 재판정하지 않는다. 다른 후보가 필요하면 summary에 적는다(요청자가 새 `parts.select`를 올린다).
 - 핵심 부품이 없거나 모두 fail이면 질문 없이 `done`.

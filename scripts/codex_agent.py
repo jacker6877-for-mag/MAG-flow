@@ -35,15 +35,32 @@ def build_prompt(req: dict, pre: str) -> str:
     )
 
 
-def blank_compare(cmp: dict) -> dict:
-    """Codex에게 줄 빈 표: 부품·PDF·항목 ID만. Claude가 채운 값·문구·쪽은 넣지 않는다 (독립 추출)."""
+def _figure_paths(r: dict, base) -> dict:
+    """도면 그림 값 칸(figure)의 그림 조각 경로 {mpn: 경로}. Codex(cwd=저장소)가 열 수 있게 저장소 기준으로 준다. Claude 값은 넣지 않는다."""
+    out = {}
+    for m, c in (r.get("cells") or {}).items():
+        f = ds_figure._find_file(base, c["figure"]) if (c or {}).get("figure") else None
+        if f:
+            f = f.resolve()
+            out[m] = f.relative_to(bus_flow.REPO).as_posix() if f.is_relative_to(bus_flow.REPO) else str(f)
+    return out
+
+
+def blank_compare(cmp: dict, base=None) -> dict:
+    """Codex에게 줄 빈 표: 부품·PDF·항목 ID만. Claude가 채운 값·문구·쪽은 넣지 않는다 (독립 추출).
+    figure 칸은 그림 조각 경로(figures)만 준다."""
     lab = ds_figure.labels(cmp.get("part_class"))
+    rows = []
+    for r in cmp.get("rows", []):
+        if (lab.get(r["id"]) or {}).get("figure") or any((c or {}).get("from") == "purchase" or (c or {}).get("image")
+                                                         for c in (r.get("cells") or {}).values()):
+            continue
+        row = {"id": r["id"], "label": r.get("label") or (lab.get(r["id"]) or {}).get("label") or r["id"]}
+        if _figure_paths(r, base):
+            row["figures"] = _figure_paths(r, base)
+        rows.append(row)
     return {"part_class": cmp.get("part_class"), "conditions": cmp.get("conditions"),
-            "parts": [{"mpn": p["mpn"], "pdf": p["pdf"]} for p in cmp.get("parts", [])],
-            "rows": [{"id": r["id"], "label": r.get("label") or (lab.get(r["id"]) or {}).get("label") or r["id"]}
-                     for r in cmp.get("rows", []) if not (lab.get(r["id"]) or {}).get("figure")
-                     and not any((c or {}).get("from") == "purchase" or (c or {}).get("image")
-                                 for c in (r.get("cells") or {}).values())]}
+            "parts": [{"mpn": p["mpn"], "pdf": p["pdf"]} for p in cmp.get("parts", [])], "rows": rows}
 
 
 def build_compare_prompt(blank: dict) -> str:
@@ -54,6 +71,8 @@ def build_compare_prompt(blank: dict) -> str:
         "- 칸 형식: {min, typ, max, unit, cond, page, loc, quote} 중 데이터시트에 있는 것만. 숫자는 표에 쓰인 그대로(단위 변환·반올림 금지).\n"
         "- quote는 그 쪽 텍스트에서 그대로 복사한 문구(값이 들어 있는 줄). 문자 값(패키지 이름 등)은 value에.\n"
         "- 시험 조건이 여럿이면 conditions에 가장 가까운 조건의 값을 쓰고 cond에 조건을 적는다.\n"
+        "- 행에 figures: {<mpn>: 그림 경로}가 있으면 그 칸은 문구가 없는 도면 그림이다: 그 그림 파일을 열어 치수를 읽고 "
+        "{min|typ|max|value, unit: mm}로 쓴다(quote 없음). 그림에 inch로만 있으면 원문 inch를 inch 필드에, value는 ×25.4 mm로.\n"
         "- 찾지 못하면 {unresolved: true, note}. 추측 금지.\n"
         "출력은 ```yaml 블록 하나, 최상위 키 rows: [{id, cells: {<mpn>: 칸}}] (아래 항목 id 전부).\n\n"
         + yaml.safe_dump(blank, allow_unicode=True, sort_keys=False)
@@ -127,11 +146,16 @@ def _run(project: Path, req: dict, work: Path, prompt=None, parse=None):
 
 def _compare(project: Path, req: dict, work: Path):
     """codex.parts_compare: (결과 요약, 산출물 경로, 실패 사유)."""
-    src = work / "compare.yaml"
+    # 요청 inputs의 compare 경로(분류별 그룹 폴더). 없으면 고정 경로 (단일 비교표 하위 호환)
+    given = next((i["path"] for i in req.get("inputs") or [] if i.get("kind") == "compare"), None)
+    src = project / given if given else work / "compare.yaml"
     if not src.is_file():
-        return None, None, f"compare.yaml 없음: {src.relative_to(project).as_posix()}"
+        return None, None, f"compare.yaml 없음: {src.relative_to(project).as_posix() if src.is_relative_to(project) else src}"
+    if not src.resolve().is_relative_to(project.resolve()):
+        return None, None, f"프로젝트 밖 경로: {given}"
+    work = src.parent
     cmp = ds_figure.load(src)
-    data, why = _run(project, req, work, build_compare_prompt(blank_compare(cmp)), parse_compare)
+    data, why = _run(project, req, work, build_compare_prompt(blank_compare(cmp, work)), parse_compare)
     if why:
         return None, None, why
     out = work / "codex_compare.yaml"

@@ -1946,6 +1946,113 @@ class PartsResultTest(BusTestBase):
         self.assertTrue(got["detail"].startswith("parts_verified 오류"), got["detail"])
 
 
+class CompareGroupTest(BusTestBase):
+    """분류별 비교표 그룹·interface 부품 검사 (_compare_missing), 수정 요청 (revise)."""
+
+    def setUp(self):
+        super().setUp()
+        for t in self.reg["topics"].values():
+            t.pop("cross_check", None)
+        self.req = self.post("parts.verify", [self.SPEC])
+        self.rid = self.req["req_id"]
+        self.data = {"parts": [{"mpn": "A", "part_class": "LDO", "core": True, "approval": {"by": "pending"}},
+                               {"mpn": "B", "part_class": "Connector", "core": True, "approval": {"by": "pending"}}]}
+
+    def put(self, rel, data):
+        f = self.p / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(data if isinstance(data, str) else yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+    def group(self, cls, mpns, diff=None, figs=("pkg_l",), **extra):
+        g = f"02-PCB/_temp/{self.rid}/compare_{cls}"
+        self.put(f"02-PCB/05-Datasheet/compare_{self.rid}_{cls}.html", "<html></html>")
+        self.put(f"{g}/compare.yaml", {"part_class": cls, "codex": {"status": "done"}, "parts": [{"mpn": m} for m in mpns], **extra})
+        self.put(f"{g}/verify.json", json.dumps({"cells": {f"{f}|{m}": {"status": "figure_read"} for f in figs for m in mpns}}))
+        self.put(f"{g}/diff.json", json.dumps(diff or {"mismatch": [], "codex_missing": [], "same": 1}))
+
+    def missing(self):
+        return self.flow._compare_missing(self.p, self.rid, self.data)
+
+    def test_groups_ok_and_single_compat(self):
+        self.group("LDO", ["A"])
+        self.assertIn("어느 비교표 그룹에도 없음: B", self.missing())  # 핵심 부품 B가 어느 그룹에도 없음
+        self.group("Connector", ["B"])
+        self.assertIsNone(self.missing())
+
+    def test_group_files_and_class(self):
+        self.group("LDO", ["A", "B"])
+        self.assertIn("분류가 다른 부품이 섞임: B(Connector)", self.missing())
+        (self.p / f"02-PCB/05-Datasheet/compare_{self.rid}_LDO.html").unlink()
+        self.assertIn(f"compare_{self.rid}_LDO.html", self.missing())
+        self.group("LDO", ["A"])
+        self.group("Other", ["A"])
+        self.put(f"02-PCB/_temp/{self.rid}/compare_Other/compare.yaml", {"part_class": "LDO", "codex": {"status": "done"}, "parts": [{"mpn": "A"}]})
+        self.assertIn("Other여야 함", self.missing())
+
+    def mech_parent(self):
+        parent = self.post("parts.verify", [self.SPEC])  # 주제만 mech.*로 바꿔 부모로 쓴다
+        parent["topic"] = "mech.interface"
+        bus_core.save(self.p, parent)
+        self.req["parent"] = parent["req_id"]
+        bus_core.save(self.p, self.req)
+
+    def test_interface_required_for_mech_parent(self):
+        self.group("LDO", ["A"])
+        self.group("Connector", ["B"])
+        self.mech_parent()
+        self.assertIn("interface: true 필요", self.missing())
+        self.group("LDO", ["A"], interface=True)
+        self.group("Connector", ["B"], interface=True)
+        self.assertIsNone(self.missing())
+        # 도면 그림 치수 Claude·Codex 불일치·미추출은 recheck로도 못 넘김
+        self.group("LDO", ["A"], interface=True, diff={"mismatch": [{"cell": "pkg_l|A"}], "codex_missing": []})
+        self.assertIn("pkg_l|A", self.missing())
+        self.group("LDO", ["A"], interface=True, diff={"mismatch": [], "codex_missing": ["pkg_l|A"]})
+        self.assertIn("pkg_l|A", self.missing())
+
+    def test_single_table_mech_interface(self):
+        self.put(f"02-PCB/05-Datasheet/compare_{self.rid}.html", "<html></html>")
+        self.put(f"02-PCB/_temp/{self.rid}/compare.yaml", {"codex": {"status": "skip"}})
+        self.put(f"02-PCB/_temp/{self.rid}/verify.json", "{}")
+        self.assertIsNone(self.missing())  # 단일 경로는 그대로
+        self.mech_parent()
+        self.assertIn("interface: true 필요", self.missing())
+
+
+class ReviseTest(BusTestBase):
+    def setUp(self):
+        super().setUp()
+        for t in self.reg["topics"].values():
+            t.pop("returns", None)
+            t.pop("cross_check", None)
+
+    def card_run(self):
+        ask = {"status": "needs_approval", "approvals": [{"id": "q", "question": "승인?", "options": ["A", "B"]}]}
+        self.script({"parts.verify": [ask, {"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        return req
+
+    def test_revise_resumes_same_session(self):
+        req = self.card_run()
+        sid = self.get(req)["session_id"]
+        with self.assertRaises(ValueError):
+            self.flow.revise(self.p, req["req_id"], "  ")
+        got = self.flow.revise(self.p, req["req_id"], "USB-C 치수를 다시 확인")
+        self.assertEqual((got["status"], got["resume_kind"]), ("open", "revise"))
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["session_id"], got["runs"]), ("done", sid, 2))
+        self.assertIn("사용자 수정 요청: USB-C 치수를 다시 확인", self.messages()[-1])
+        with self.assertRaises(ValueError):
+            self.flow.revise(self.p, req["req_id"], "또")  # 카드가 없다
+
+    def test_revise_cli(self):
+        import bus
+        req = self.card_run()
+        self.assertEqual(bus.build_parser().parse_args(["revise", req["req_id"], "--project-dir", str(self.p), "--note", "x"]).note, "x")
+
+
 class CompanionTest(BusTestBase):
     """parts.select의 Codex 동반 하위 요청 (설계 14). 원본 등록부 그대로."""
     OK = "02-PCB/05-Datasheet/parts_verified_X.yaml"
@@ -2149,6 +2256,34 @@ class CodexAgentTest(BusTestBase):
         self.assertIn("id: iq", seen[0])
         self.assertNotIn("fig_typical", seen[0])
         self.assertNotIn("order_mpn", seen[0])
+
+    def test_main_parts_compare_group_dir(self):  # 분류별 그룹: inputs의 compare 경로 폴더에 결과, 그림 조각 경로만 Codex에
+        import ds_figure
+        grp = self.p / "02-PCB" / "_temp" / "R-000" / "compare_Connector"
+        grp.mkdir(parents=True)
+        (grp / "pkg.png").write_bytes(b"png")
+        cmp = {"part_class": "Connector", "parts": [{"mpn": "A", "pdf": "x.pdf"}], "codex": {"status": "pending"},
+               "rows": [{"id": "pkg_l", "cells": {"A": {"typ": 7.3, "unit": "mm", "page": 2, "loc": "Fig", "figure": "pkg.png"}}}]}
+        (grp / "compare.yaml").write_text(yaml.safe_dump(cmp, allow_unicode=True), encoding="utf-8")
+        rel = "02-PCB/_temp/R-000/compare_Connector/compare.yaml"
+        bus_core.save(self.p, {**self.req, "topic": "codex.parts_compare", "inputs": [{"kind": "compare", "path": rel}]})
+        out = "```yaml\nrows:\n  - id: pkg_l\n    cells:\n      A: {typ: 7.3, unit: mm}\n```"
+        self.fake(f"Path(sys.argv[1]).write_text({out!r}, encoding='utf-8')")
+        seen = []
+        orig_ok, orig_cmd = ds_figure._out_ok, self.ca.CODEX_CMD
+        ds_figure._out_ok = lambda p: True
+        self.ca.CODEX_CMD = lambda prompt, last_msg: seen.append(prompt) or orig_cmd(prompt, last_msg)
+        try:
+            rc, _, res = self.run_main()
+        finally:
+            ds_figure._out_ok = orig_ok
+        self.assertEqual(res["status"], "done", res["summary"])
+        self.assertTrue((grp / "diff.json").is_file())
+        self.assertEqual(res["artifacts"][0]["path"], "02-PCB/_temp/R-000/compare_Connector/codex_compare.yaml")
+        self.assertIn("pkg.png", seen[0])
+        self.assertIn("figures:", seen[0])
+        self.assertNotIn("7.3", seen[0])
+        self.assertEqual(json.loads((grp / "diff.json").read_text(encoding="utf-8"))["same"], 1)
 
     def test_main_parts_compare_no_file(self):
         bus_core.save(self.p, {**self.req, "topic": "codex.parts_compare"})

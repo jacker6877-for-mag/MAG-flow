@@ -1988,6 +1988,8 @@ class MethodCardTest(BusTestBase):
         self.assertIn("methods.yaml에 방식(choice)이 정해지지 않은 기능: a", got["detail"])
         got = self.run_card("parts.select", card)
         self.assertIn("방식 근거 파일 없음", got["detail"])
+        got = self.run_card("parts.select", card, {"functions": [{"function": "a", "choice": "m", "decided_by": "agent"}]})
+        self.assertIn("decided_by", got["detail"])
 
     def test_old_request_exempt(self):
         card = {"id": "parts-approval", "question": "q", "options": ["x"]}

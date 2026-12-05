@@ -412,6 +412,9 @@ def _methods_missing(project, rid, need_choice=True):
         empty = [str(x.get("function")) for x in fns if not (isinstance(x.get("choice"), str) and x["choice"].strip())]
         if empty:
             return f"methods.yaml에 방식(choice)이 정해지지 않은 기능: {', '.join(empty)}"
+        bad = [str(x.get("function")) for x in fns if x.get("decided_by") not in ("user", "request")]  # 에이전트가 혼자 정하지 못하게
+        if bad:
+            return f"methods.yaml decided_by(user|request) 아님: {', '.join(bad)}"
     return None
 
 

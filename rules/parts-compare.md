@@ -11,6 +11,8 @@
 - 글자가 아니라 도면 그림 안에만 있는 치수는 `figure`(그림 조각) 칸으로 쓴다. Claude와 Codex가 조각에서 각자 읽어 값이 같아야 통과한다. 승인 문서에는 값 옆에 조각을 붙인다.
 - 기구와 맞물리는 부품(`interface: true` 그룹, mech.* 요청)의 `pkg_l`·`pkg_w`·`pkg_h`는 데이터시트 값이 반드시 있어야 한다(unresolved 불가).
 - 분류(`part_class`)가 다른 부품은 한 표에 묶지 않는다: 분류마다 따로 문서(`compare_<req_id>_<part_class>.html`).
+- 커넥터(`Connector`)는 중분류(`subclass`: USB-C, Pogo, BatteryJST, PinHeader, PinSocket, FPC, Other)마다 따로: 폴더 `compare_Connector-<subclass>/`, 문서 `compare_<req_id>_Connector-<subclass>.html`, compare.yaml에 `part_class: Connector`·`subclass`. 항목은 공통 + 아래 `subclasses`.
+- 조합(pair: 스피커+앰프, 로터리 엔코더+택트 스위치)은 각 부품의 분류 그룹에 더해 조합 그룹 `compare_Pair-<pair id>/`(문서 `compare_<req_id>_Pair-<pair id>.html`)를 만든다. compare.yaml: `part_class: Pair`, `pair: true`, `pair_kind: speaker_amp|encoder_switch`, `parts: [{mpn: <pair id>}]`(열 = 조합 id), `members: [{mpn, pdf}]`(조합 부품 데이터시트). 칸마다 `mpn: <members 중 출처 부품>`과 쪽·원문(`quote`)을 쓴다. `calc: review` 항목(매칭 판정)은 행으로 쓰지 않고 `review.note`에 계산 근거와 판정을 적는다(승인 문서에 그대로 보임).
 - 데이터시트를 못 찾으면 제조사 공식 사이트에서 부품을 검색해 데이터시트를 찾는다. 그래도 없으면 그 부품은 검토 목록에서 빼고 다른 부품을 찾는다(검토한 부품은 모두 공식 데이터시트 URL이 있어야 한다).
 - 쪽 번호 링크는 로컬 데이터시트 PDF(05-Datasheet 확정 사본 우선)의 그 쪽(`file:///…#page=N`)이다. 옆에 공식 URL의 그 쪽 `web` 링크도 붙는다(폰용).
 - 그래프에서 읽은 값은 "그래프" 표시. 표에 값이 없으면 `unresolved`(추측 금지).
@@ -100,4 +102,40 @@ classes:
     - {id: snr, label: SNR}
     - {id: interface, label: "Input Interface"}
     - {id: gain, label: "Gain"}
+subclasses:        # Connector 중분류별 추가 항목 (공통 + classes.Connector 없음)
+  USB-C:
+    - {id: usb_spec, label: "USB Version / Type"}
+    - {id: current_rating, label: "Current Rating"}
+    - {id: mount, label: "Mounting Type"}
+  Pogo:
+    - {id: pogo_pitch, label: "Pitch"}
+    - {id: stroke, label: "Stroke / Working Height"}
+    - {id: current_rating, label: "Current Rating"}
+  BatteryJST:
+    - {id: series, label: "Series / Pitch"}
+    - {id: current_rating, label: "Current Rating"}
+    - {id: mate, label: "Mating Housing"}
+  PinHeader:
+    - {id: pin_pitch, label: "Pitch"}
+    - {id: pin_count, label: "Number of Positions"}
+    - {id: current_rating, label: "Current Rating"}
+  PinSocket:
+    - {id: pin_pitch, label: "Pitch"}
+    - {id: pin_count, label: "Number of Positions"}
+    - {id: current_rating, label: "Current Rating"}
+  FPC:
+    - {id: fpc_pitch, label: "Pitch"}
+    - {id: fpc_count, label: "Number of Contacts"}
+    - {id: actuator, label: "Actuator / Contact Side"}
+  Other: []
+pairs:             # 조합 그룹 항목 (compare.yaml pair_kind). 열 = 조합 id, 칸마다 mpn으로 출처 부품 지정
+  speaker_amp:
+    - {id: spk_impedance, label: "Speaker Impedance"}
+    - {id: spk_rated_power, label: "Speaker Rated Power"}
+    - {id: amp_pout_at_load, label: "Amp Output Power at That Impedance"}
+    - {id: match_verdict, label: "Match Verdict", calc: review}
+  encoder_switch:
+    - {id: height, label: "Height"}
+    - {id: shaft_len, label: "Shaft Length"}
+    - {id: footprint_area, label: "Footprint Area"}
 ```

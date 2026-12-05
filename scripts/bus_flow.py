@@ -378,18 +378,31 @@ def _compare_missing(project, rid, data=None):
     groups = sorted(p.parent for p in tmp.glob("compare_*/compare.yaml"))
     if not groups:  # 단일 비교표 (하위 호환). 그룹 폴더가 있으면 그룹이 이기고 옛 단일 파일은 무시
         return _compare_group_missing(project, tmp, ds / f"compare_{rid}.html", interface=iface)[0]
-    cls = {p["mpn"]: p.get("part_class") for p in (data or {}).get("parts") or []}
-    seen = set()
+    # 부품 → 기대 그룹 이름: Connector는 중분류별 (subclass 없는 예전 부품은 분류 그대로)
+    cls = {p["mpn"]: (f"Connector-{p['subclass']}" if p.get("part_class") == "Connector" and p.get("subclass") else p.get("part_class"))
+           for p in (data or {}).get("parts") or []}
+    seen, pair_ids = set(), set()
     for g in groups:
         c = g.name[len("compare_"):]
-        why, cmp = _compare_group_missing(project, g, ds / f"compare_{rid}_{c}.html", c, iface)
+        pair = c.startswith("Pair-")
+        why, cmp = _compare_group_missing(project, g, ds / f"compare_{rid}_{c}.html", "Pair" if pair else c.split("-")[0], iface and not pair)
         if why:
             return why
         mp = [p.get("mpn") for p in cmp.get("parts") or []]
+        if pair:
+            if cmp.get("pair") is not True:
+                return f"{g.name}/compare.yaml pair: true 필요"
+            pair_ids.add(c[len("Pair-"):])
+            continue
+        if c.startswith("Connector-") and cmp.get("subclass") != c[len("Connector-"):]:
+            return f"{g.name}/compare.yaml subclass가 {cmp.get('subclass')}: {c[len('Connector-'):]}여야 함"
         wrong = [m for m in mp if cls.get(m) not in (None, c)]
         if wrong:
             return f"{g.name}: 분류가 다른 부품이 섞임: " + ", ".join(f"{m}({cls[m]})" for m in wrong)
         seen |= set(mp)
+    lack = [q.get("id") for q in (data or {}).get("pairs") or [] if q.get("id") not in pair_ids]
+    if lack:
+        return f"조합 {', '.join(map(str, lack))}의 비교표 그룹(compare_Pair-<id>/) 없음"
     pend = [p["mpn"] for p in (data or {}).get("parts") or []
             if p.get("core") is True and p.get("approval", {}).get("by") == "pending" and p["mpn"] not in seen]
     return f"승인 대기 핵심 부품이 어느 비교표 그룹에도 없음: {', '.join(pend)}" if pend else None
@@ -430,6 +443,10 @@ def _check_parts_artifact(project, rel, st, rid=None, req=None):
     except (OSError, ValueError, yaml.YAMLError) as e:  # 없음, UTF-8 아님, YAML 깨짐
         return f"읽기 실패 ({rel}): {e}"
     errs = check_parts_verified.check(data)
+    if not errs and req and req["topic"] == "parts.select" and str(req.get("created", ""))[:10] >= METHODS_FROM:
+        nosub = check_parts_verified.connector_subclass_missing(data)  # 커넥터는 중분류 필수 (이전 요청은 하위 호환)
+        if nosub:
+            errs = [f"Connector 부품에 subclass 없음: {', '.join(map(str, nosub))}"]
     if errs:
         return errs[0] + (f" 외 {len(errs) - 1}건" if len(errs) > 1 else "")
     if st == "done" and any(p.get("approval", {}).get("by") == "pending" for p in data["parts"]):

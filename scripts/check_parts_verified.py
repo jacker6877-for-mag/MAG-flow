@@ -21,6 +21,7 @@ PART_CLASSES = (
     "Fuse", "AudioAmp", "Microphone", "Speaker", "MCU", "Module", "Sensor", "Connector", "Crystal", "LED",
     "Switch", "Encoder", "Battery", "Inductor", "Capacitor", "Resistor", "Other",
 )
+SUBCLASSES = ("USB-C", "Pogo", "BatteryJST", "PinHeader", "PinSocket", "FPC", "Other")  # Connector 중분류
 
 
 def rule_ids():
@@ -162,6 +163,8 @@ def _check_part(p, ids, assumed, e):
         e(f"category는 {list(CATEGORIES)} 중 하나여야 함")
     if verdict not in VERDICTS:
         e("verdict는 pass|conditional|fail 중 하나여야 함")
+    if p.get("subclass") is not None and p["subclass"] not in SUBCLASSES:
+        e(f"subclass는 {list(SUBCLASSES)} 중 하나여야 함")
     if not isinstance(p.get("core"), bool):
         e("core는 true/false여야 함")
     t = p.get("tier")
@@ -272,6 +275,34 @@ def _check_part(p, ids, assumed, e):
         _core_fields(p, e)
 
 
+def connector_subclass_missing(data) -> list:
+    """subclass가 없는 Connector 부품의 mpn 목록 (METHODS_FROM 이후 parts.select 요청에서만 오류로 쓴다)."""
+    return [p.get("mpn") for p in data.get("parts") or []
+            if _d(p) and p.get("part_class") == "Connector" and _blank(p.get("subclass"))]
+
+
+def _pairs(pairs, parts) -> list:
+    """조합(스피커+앰프 등): 모든 mpn이 parts 안, 한쪽이라도 거절이면 전체 거절 (한쪽만 승인 금지)."""
+    if not isinstance(pairs, list):
+        return ["pairs는 목록이어야 함"]
+    errs, by_mpn, ids = [], {p.get("mpn"): p for p in parts if _d(p)}, set()
+    for i, q in enumerate(pairs):
+        ms = q.get("mpns") if _d(q) else None
+        if (not _d(q) or _blank(q.get("id")) or not isinstance(q.get("id"), str) or q["id"] in ids or _blank(q.get("function"))
+                or not isinstance(ms, list) or len(ms) < 2 or any(not isinstance(m, str) for m in ms)):
+            errs.append(f"pairs[{i}]: {{id(고유), function, mpns(2개 이상)}}이어야 함")
+            continue
+        ids.add(q["id"])
+        miss = [m for m in ms if m not in by_mpn]
+        if miss:
+            errs.append(f"pairs[{i}] {q['id']}: mpns {miss}이(가) parts에 없음")
+            continue
+        dec = [(by_mpn[m].get("approval") or {}).get("decision") for m in ms]
+        if "rejected" in dec and any(x != "rejected" for x in dec):
+            errs.append(f"pairs[{i}] {q['id']}: 조합 한쪽이 rejected인데 전체가 rejected가 아님 (조합은 함께 승인·거절)")
+    return errs
+
+
 def _considered(cons, mpns) -> list:
     """선정 과정 기록 (설계 18장 Q4). 있으면 형식 검사, 결과 parts의 MPN은 candidate로 포함돼야 한다."""
     if cons is None:
@@ -340,6 +371,8 @@ def check(data):
             for i, r in enumerate(rk):
                 if not _d(r) or not isinstance(r.get("mpn"), str) or r.get("mpn") not in mpns or _blank(r.get("rank")) or _blank(r.get("reason")):
                     errs.append(f"ranking[{i}]: {{mpn(parts 안), rank, reason}}이어야 함")
+    if data.get("pairs") is not None:
+        errs += _pairs(data["pairs"], parts)
     errs += _considered(data.get("considered"), mpns)
     cc = data.get("cross_check")
     if cc is not None and (not _d(cc) or cc.get("codex") not in ("done", "failed", "skip")):

@@ -50,6 +50,8 @@
     - `part_class`: 고정 분류표 중 하나 — `LDO, Buck, Boost, BuckBoost, Charger, LoadSwitch, PowerMux, MOSFET, Diode, TVS, Fuse, AudioAmp, Microphone, Speaker, MCU, Module, Sensor, Connector, Crystal, LED, Switch, Encoder, Battery, Inductor, Capacitor, Resistor, Other` (`scripts/check_parts_verified.py`의 `PART_CLASSES`와 같게 유지).
     - `order_mpn`: 실제 주문 품번, 비지 않은 문자열. 선택 `datasheet.copy_url`(http(s)).
     - `purchase {eleparts, lcsc, digikey, mouser}`: 4곳 키 모두 필수. 각 값은 `{url(http/https), price_breaks [{qty 정수>0, unit_price 수>0}], currency KRW|USD, moq(정수≥1, 선택), stock, date, recheck: true}` 또는 `{unresolved: true, note}`. lcsc 값은 `code: C<숫자>` 추가.
+    - `subclass`: Connector 중분류 `USB-C|Pogo|BatteryJST|PinHeader|PinSocket|FPC|Other` (`SUBCLASSES`와 같게 유지). 있으면 enum 검사. `part_class: Connector`인 부품은 2026-12-06 이후 만든 parts.select 요청에서 필수(게시판 검사, 이전 요청은 하위 호환).
+    - 최상위 `pairs: [{id(고유), function, mpns(2개 이상, 모두 parts[]에 있음), match: {…}}]`: 함께 쓰는 조합(스피커+앰프, 로터리 엔코더+택트). 조합 부품 중 하나라도 `decision: rejected`이면 모두 rejected여야 한다(한쪽만 승인 금지).
     - 엘레파츠가 unresolved이거나 `price_breaks`가 비면 LCSC `url` 필수. LCSC도 unresolved면 digikey·mouser 중 하나 이상 `url` 필수.
     - `purchase`에 unresolved가 있으면 verdict `pass` 불가 (conditional까지).
     - 최상위 `fx {usd_krw>0, source, date}`: purchase에 USD 가격이 하나라도 있으면 필수.

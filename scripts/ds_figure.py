@@ -59,14 +59,24 @@ def rules() -> dict:
     return yaml.safe_load(m.group(1))
 
 
-def required_ids(part_class) -> list[str]:
+def _items(part_class, subclass=None, pair_kind=None) -> list:
+    """항목 목록. 조합(pair_kind)은 조합 항목만, Connector는 공통 + 중분류 항목."""
     r = rules()
-    return [i["id"] for i in r["common"] + (r["classes"].get(part_class) or []) if not i.get("calc")]
+    if pair_kind:
+        return r["pairs"].get(pair_kind) or []
+    return r["common"] + (r["classes"].get(part_class) or []) + ((r.get("subclasses") or {}).get(subclass) or [])
 
 
-def labels(part_class) -> dict:
-    r = rules()
-    return {i["id"]: i for i in r["common"] + (r["classes"].get(part_class) or [])}
+def required_ids(part_class, subclass=None, pair_kind=None) -> list[str]:
+    return [i["id"] for i in _items(part_class, subclass, pair_kind) if not i.get("calc")]
+
+
+def labels(part_class, subclass=None, pair_kind=None) -> dict:
+    return {i["id"]: i for i in _items(part_class, subclass, pair_kind)}
+
+
+def _lab(cmp) -> dict:
+    return labels(cmp.get("part_class"), cmp.get("subclass"), cmp.get("pair_kind") if cmp.get("pair") else None)
 
 
 # ---- 정규화 ----
@@ -160,7 +170,7 @@ def _base_dir(cmp_path) -> Path:
 def _pdf_texts(cmp, base) -> dict:
     pm = _pymupdf()
     out = {}
-    for p in cmp["parts"]:
+    for p in (cmp.get("members") or cmp["parts"]) if cmp.get("pair") else cmp["parts"]:
         f = (REPO / p["pdf"]) if not Path(p["pdf"]).is_absolute() else Path(p["pdf"])
         if not f.is_file():
             f = base / p["pdf"]
@@ -237,12 +247,14 @@ def verify(cmp_path) -> dict:
     texts = _pdf_texts(cmp, _base_dir(cmp_path))
     mpns = [p["mpn"] for p in cmp["parts"]]
     rows = {r["id"]: r for r in cmp.get("rows", [])}
-    res = {"missing_rows": [i for i in required_ids(cmp.get("part_class")) if i not in rows and i != "price"],
+    kind = cmp.get("pair_kind") if cmp.get("pair") else None
+    res = {"missing_rows": [i for i in required_ids(cmp.get("part_class"), cmp.get("subclass"), kind) if i not in rows and i != "price"],
            "cells": {}, "counts": {}}
     for rid, r in rows.items():
         for m in mpns:
             c = (r.get("cells") or {}).get(m)
-            st, why = ("fail", "칸 없음") if c is None else check_cell(c, texts.get(m), _base_dir(cmp_path), rid)
+            src = c.get("mpn", m) if cmp.get("pair") and c else m  # 조합 칸은 출처 부품(mpn)의 데이터시트
+            st, why = ("fail", "칸 없음") if c is None else check_cell(c, texts.get(src), _base_dir(cmp_path), rid)
             res["cells"][f"{rid}|{m}"] = {"status": st, "detail": why}
     for v in res["cells"].values():
         res["counts"][v["status"]] = res["counts"].get(v["status"], 0) + 1
@@ -250,7 +262,7 @@ def verify(cmp_path) -> dict:
     res["form"] = ([] if 3 <= n <= 5 else [f"considered {n}개 (3~5개여야 함)"]) + \
         [f"considered {c.get('mpn')}: 공식 데이터시트 URL(datasheet) 없음 — 데이터시트 없는 부품은 빼고 다른 부품을 찾는다"
          for c in cmp.get("considered") or [] if not str(c.get("datasheet") or "").startswith("http")] + \
-        [f"parts {p['mpn']}: 공식 데이터시트 url 없음 (쪽 링크용)" for p in cmp["parts"] if not str(p.get("url") or "").startswith("http")] + \
+        [f"parts {p['mpn']}: 공식 데이터시트 url 없음 (쪽 링크용)" for p in cmp["parts"] if not cmp.get("pair") and not str(p.get("url") or "").startswith("http")] + \
         ([] if (cmp.get("recommend") or {}).get("mpn") in mpns else ["recommend.mpn 없음 (parts 중 하나)"])
     if cmp.get("interface") is True:  # 기구와 맞물리는 부품: 패키지 치수는 데이터시트 값이 있어야 한다
         for m in mpns:
@@ -375,7 +387,7 @@ def build_html(cmp_path, out) -> str:
     if d is None and cx.get("status") == "done":
         raise SystemExit("diff.json 없음: Codex 결과가 있으면 먼저 diff")
     mism = {m["cell"]: m for m in (d or {}).get("mismatch", [])}
-    lab = labels(cmp.get("part_class"))
+    lab = _lab(cmp)
     mpns = [p["mpn"] for p in cmp["parts"]]
     rows = {r["id"]: r for r in cmp.get("rows", [])}
     merged = {m for i in lab.values() for m in i.get("with") or []}
@@ -471,7 +483,9 @@ def write_specs(project, rel) -> list[str]:
 
 
 def _write_group_specs(root, ds, pv, cmp, html_name, out, parts_cost):
-    lab = labels(cmp.get("part_class"))
+    if cmp.get("pair"):  # 조합 그룹은 열이 조합 id: 부품별 사양 요약은 각 분류 그룹이 만든다
+        return
+    lab = _lab(cmp)
     pkg = set((lab.get("fig_package") or {}).get("with") or []) - {"package"}
     for p in pv.get("parts") or []:
         m = p.get("mpn")

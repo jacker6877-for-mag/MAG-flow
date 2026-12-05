@@ -52,6 +52,15 @@ class PureTest(unittest.TestCase):
         self.assertIn("pkg_h", ids)
         self.assertNotIn("price", ids)
 
+    def test_subclass_and_pair_rows(self):
+        self.assertIn("pin_pitch", d.required_ids("Connector", subclass="PinHeader"))
+        self.assertNotIn("pin_pitch", d.required_ids("Connector", subclass="USB-C"))
+        self.assertNotIn("pin_pitch", d.required_ids("Connector"))  # subclass 없는 옛 표는 그대로
+        ids = d.required_ids("Pair", pair_kind="speaker_amp")
+        self.assertIn("amp_pout_at_load", ids)
+        self.assertNotIn("match_verdict", ids)  # 판정 행은 calc: review라 필수 아님
+        self.assertIn("shaft_len", d.required_ids("Pair", pair_kind="encoder_switch"))
+
     def test_same_ignores_fields_and_notation(self):
         self.assertTrue(d._same({"max": 600, "unit": "mA"}, {"value": 600, "unit": "mA"}))          # 필드만 다름
         self.assertTrue(d._same({"min": 14, "typ": 25, "max": 31, "unit": "µA"}, {"typ": 25, "max": 31, "unit": "µA"}))
@@ -220,6 +229,23 @@ class PdfFlowTest(unittest.TestCase):
         doc = yaml.safe_load((self.proj / got[0]).read_text(encoding="utf-8"))
         self.assertEqual(doc["spec"]["Quiescent Current (IQ)"], "2 µA (typ) / 4 µA (max) | p.1")
         self.assertEqual(doc["approval"], "2026-12-04 user 5V")
+
+    def test_pair_verify_uses_member_pdfs(self):
+        pm = pymupdf.open()
+        pm.new_page().insert_text((50, 80), "Rated Power 3 W Impedance 4 ohm")
+        pm.save(str(self.tmp / "spk.pdf"))
+        cmp = {"part_class": "Pair", "pair": True, "pair_kind": "speaker_amp", "parts": [{"mpn": "P1"}],
+               "members": [{"mpn": "SPK", "pdf": str(self.tmp / "spk.pdf")}],
+               "recommend": {"mpn": "P1", "reason": "r"},
+               "considered": [{"mpn": x, "datasheet": "https://x/y.pdf"} for x in "abc"],
+               "rows": [{"id": "spk_rated_power", "cells": {"P1": {"mpn": "SPK", "value": 3, "unit": "W", "page": 1, "quote": "Rated Power 3 W"}}},
+                        {"id": "spk_impedance", "cells": {"P1": {"mpn": "SPK", "value": 9, "unit": "ohm", "page": 1, "quote": "Impedance 4 ohm"}}}]}
+        f = self.tmp / "pair.yaml"
+        f.write_text(yaml.safe_dump(cmp), encoding="utf-8")
+        r = d.verify(f)
+        self.assertEqual(r["cells"]["spk_rated_power|P1"]["status"], "ok")
+        self.assertEqual(r["cells"]["spk_impedance|P1"]["status"], "fail")  # 9는 quote에 없음
+        self.assertEqual(r["form"], [])  # pair는 열 url 없어도 됨
 
     def test_write_specs_group_dirs(self):  # 분류별 그룹 폴더도 사양 요약을 만든다
         g = self.tmp / "compare_LDO"

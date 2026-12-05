@@ -3,6 +3,7 @@ import copy
 import json
 import multiprocessing
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1991,6 +1992,17 @@ class MethodCardTest(BusTestBase):
         got = self.run_card("parts.select", card, {"functions": [{"function": "a", "choice": "m", "decided_by": "agent"}]})
         self.assertIn("decided_by", got["detail"])
 
+    def test_connector_subclass_required_by_date(self):
+        d = copy.deepcopy(BASE)
+        d["parts"][0]["part_class"] = "Connector"
+        self.put(PartsResultTest.OK, d)
+        new, old = {"topic": "parts.select", "created": "2026-12-06T09:00:00+09:00"}, {"topic": "parts.select", "created": "2026-12-05T09:00:00+09:00"}
+        self.assertIn("subclass 없음", self.flow._check_parts_artifact(self.p, PartsResultTest.OK, "running", None, new))
+        self.assertIsNone(self.flow._check_parts_artifact(self.p, PartsResultTest.OK, "running", None, old))
+        d["parts"][0]["subclass"] = "FPC"
+        self.put(PartsResultTest.OK, d)
+        self.assertIsNone(self.flow._check_parts_artifact(self.p, PartsResultTest.OK, "running", None, new))
+
     def test_old_request_exempt(self):
         card = {"id": "parts-approval", "question": "q", "options": ["x"]}
         got = self.run_card("parts.select", card, created="2026-12-05T10:00:00+09:00")
@@ -2017,7 +2029,7 @@ class CompareGroupTest(BusTestBase):
     def group(self, cls, mpns, diff=None, figs=("pkg_l", "pkg_w", "pkg_h"), **extra):
         g = f"02-PCB/_temp/{self.rid}/compare_{cls}"
         self.put(f"02-PCB/05-Datasheet/compare_{self.rid}_{cls}.html", "<html></html>")
-        self.put(f"{g}/compare.yaml", {"part_class": cls, "codex": {"status": "done"}, "parts": [{"mpn": m} for m in mpns], **extra})
+        self.put(f"{g}/compare.yaml", {"part_class": cls.split("-")[0], "codex": {"status": "done"}, "parts": [{"mpn": m} for m in mpns], **extra})
         self.put(f"{g}/verify.json", json.dumps({"cells": {f"{f}|{m}": {"status": "figure_read"} for f in figs for m in mpns}}))
         self.put(f"{g}/diff.json", json.dumps(diff or {"mismatch": [], "codex_missing": [], "same": 1}))
 
@@ -2039,6 +2051,33 @@ class CompareGroupTest(BusTestBase):
         self.group("Other", ["A"])
         self.put(f"02-PCB/_temp/{self.rid}/compare_Other/compare.yaml", {"part_class": "LDO", "codex": {"status": "done"}, "parts": [{"mpn": "A"}]})
         self.assertIn("Other여야 함", self.missing())
+
+    def test_connector_subclass_groups(self):
+        self.data = {"parts": [{"mpn": "A", "part_class": "Connector", "subclass": "USB-C", "core": True, "approval": {"by": "pending"}},
+                               {"mpn": "B", "part_class": "Connector", "subclass": "Pogo", "core": True, "approval": {"by": "pending"}}]}
+        self.group("Connector", ["A", "B"])  # 옛 단일 Connector 그룹에 subclass 부품이 섞임
+        self.assertIn("분류가 다른 부품이 섞임", self.missing())
+        self.group("Connector-USB-C", ["A"], subclass="USB-C")
+        shutil.rmtree(self.p / f"02-PCB/_temp/{self.rid}/compare_Connector")
+        self.assertIn("어느 비교표 그룹에도 없음: B", self.missing())
+        self.group("Connector-Pogo", ["B"], subclass="Pogo", part_class="Connector")
+        self.assertIsNone(self.missing())
+        self.group("Connector-Pogo", ["A", "B"], subclass="Pogo")  # USB-C 부품이 Pogo 표에
+        self.assertIn("분류가 다른 부품이 섞임: A(Connector-USB-C)", self.missing())
+        self.group("Connector-Pogo", ["B"], subclass="PinHeader")  # compare.yaml subclass가 폴더와 다름
+        self.assertIn("subclass", self.missing())
+
+    def test_pair_group_required(self):
+        self.data = {"parts": [{"mpn": "A", "part_class": "LDO", "core": True, "approval": {"by": "pending"}},
+                               {"mpn": "B", "part_class": "Speaker", "core": True, "approval": {"by": "pending"}}],
+                     "pairs": [{"id": "P1", "function": "speaker_amp", "mpns": ["A", "B"]}]}
+        self.group("LDO", ["A"])
+        self.group("Speaker", ["B"])
+        self.assertIn("조합 P1", self.missing())  # pair 그룹 없음
+        self.group("Pair-P1", ["P1"], figs=(), pair=True, part_class="Pair")
+        self.assertIsNone(self.missing())  # mech 부모 아님: interface 불필요
+        self.group("Pair-P1", ["P1"], figs=(), part_class="Pair")  # pair: true 없음
+        self.assertIn("pair: true", self.missing())
 
     def mech_parent(self):
         parent = self.post("parts.verify", [self.SPEC])  # 주제만 mech.*로 바꿔 부모로 쓴다

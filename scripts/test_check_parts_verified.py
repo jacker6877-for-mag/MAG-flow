@@ -74,6 +74,20 @@ bad(lambda d: d["parts"][0].update(datasheet="x"))
 bad(lambda d: d["parts"][0].update(datasheet={"url": None, "unresolved": True}))    # note 없음
 bad(lambda d: d["parts"][0].update(datasheet={"url": None, "unresolved": True, "note": "못 찾음"}))  # pass + unresolved
 
+# 커넥터 중분류·조합 (pairs)
+bad(lambda d: d["parts"][0].update(subclass="Weird"))                               # subclass enum
+good(lambda d: d["parts"][0].update(subclass="USB-C"))
+bad(lambda d: d.update(pairs=[{"id": "P1", "function": "speaker", "mpns": [d["parts"][0]["mpn"], "없는부품"]}]))  # pair mpn은 parts 안
+bad(lambda d: d.update(pairs=[{"id": "P1", "function": "speaker", "mpns": [d["parts"][0]["mpn"]]}]))           # 둘 이상
+bad(lambda d: d.update(pairs="x"))
+good(lambda d: d.update(pairs=[{"id": "P1", "function": "speaker", "mpns": [d["parts"][0]["mpn"], d["parts"][1]["mpn"]]}]))
+bad(lambda d: (d.update(pairs=[{"id": "P1", "function": "speaker", "mpns": [d["parts"][0]["mpn"], d["parts"][1]["mpn"]]}]),  # 한쪽만 거절
+               d["parts"][0].update(approval={"by": "user", "decision": "rejected", "date": "2026-12-06"}),
+               d["parts"][1].update(approval={"by": "user", "decision": "approved", "date": "2026-12-06"})))
+from check_parts_verified import connector_subclass_missing  # noqa: E402
+assert connector_subclass_missing({"parts": [{"mpn": "A", "part_class": "Connector"}]}) == ["A"]
+assert connector_subclass_missing({"parts": [{"mpn": "A", "part_class": "Connector", "subclass": "FPC"}, {"mpn": "B", "part_class": "LDO"}]}) == []
+
 # 17장: 분류·주문 품번·구매처·환율
 def P(d, i=0):
     return d["parts"][i]

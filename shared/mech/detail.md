@@ -10,9 +10,9 @@
    - 케이스 본체는 컴포넌트(occurrence) 이름 `CASE_<이름>` 안에서 벽을 돌출로 만들고(Shell 금지) `apply_features(comp, features, floor_z, wall=1.0)`를 부른다(내부 순서 보스 → pcb_rib → 개구부 → 포켓). 루트 직속 바디는 측정되지 않는다.
    - 접두사: `CASE_`·`PCB_`·`PART_`·`MOVE_`·`BOLT_M<d>x<l>_<규격>`. PCB는 부품 STEP, 모델 없는 영역은 `max_height_*` 상자.
    - 콘셉트의 분할·체결은 유지하고 셸 두께·리브(MECH-S05)·보스(MECH-S03)·숨김 볼트(MECH-S06)만 상세화한다. 수정 전 기존 파일은 `01-Case/01-Backup/YYMMDD_Case.zip`으로 백업한다.
-   - 실행: `python scripts/fusion/run_fusion.py <_temp/<task_id>/case.py> <params.json> <콘셉트이름> build <_temp/<task_id>/images/case.png>` → 같은 이름 `case.step`이 함께 나온다. (인자 5개 고정, `--history`는 쓰지 않는다.) 종료 코드 3(사용자 문서 열림)은 `blocked`.
+   - 실행: `python scripts/fusion/run_fusion.py <_temp/<task_id>/case.py> <params.json> <콘셉트이름> build <_temp/<task_id>/images/case.png> --views` → 같은 이름 `case.step`이 함께 나온다. (인자 5개 고정 + `--views`, `--history`는 쓰지 않는다.) 종료 코드 3(사용자 문서 열림)은 `blocked`.
 4. **검사**: `steps.json`(`[{"name": "CASE_TOP", "step": "..."}, ...]`)을 만들어
    `python scripts/fusion/measure.py <steps.json> <_temp/<task_id>/measure.json>` → `python scripts/mech_check.py <measure.json> <_temp/<task_id>/check.json>`. exit 1(L1 있음)이면 형상을 고쳐 다시 한다. L2는 규칙 ID·사유를 `checks[]`에 남긴다. 종료 코드 3(사용자 문서 열림)은 `blocked`.
-5. **이미지 (MECH-S14, 1단계 한계)**: `run_fusion.py`는 실행마다 등각(iso-top-right) PNG 1장만 저장한다. 정면·후면·상단·3각도 6면 캡처 모드는 아직 없다. 1단계는 `build` 등각 1장 + 분해도가 필요하면 `explode` 모드(`<콘셉트> explode <png>`, 스크립트가 `explode`를 지원할 때)만 `_temp/<task_id>/images/`에 만들고, 승인 카드에 "6면 이미지 미지원(2단계)"를 적는다. 직접 열어 깨짐·가림을 확인한다.
+5. **이미지 (MECH-S14)**: 3번 빌드 명령 끝에 `--views`를 붙이면 `case.png`(등각)에 더해 `case_top|bottom|front|back|left|right|iso.png` 7장이 `_temp/<task_id>/images/`에 함께 나온다(같은 모델에서 카메라 방향만 바꿔 캡처, 추가 빌드 없음). 분해도가 필요하면 `explode` 모드(`<콘셉트> explode <png>`, 스크립트가 `explode`를 지원할 때)를 따로 실행한다. 7장을 직접 열어 깨짐·가림을 확인한다. Fusion이 멈추거나 닫을 수 없어 중단되면 `fusion_hang_<시각>.png`(Fusion 화면)가 같은 폴더에 저장되므로 `blocked` 보고에 그 경로를 적는다.
 6. **승인 카드**: 확정 STEP을 작업 폴더에 먼저 두고 `status: needs_approval`. `approvals`에 질문 하나(`id: case-approval`): 이미지(위 5번에서 만든 것) 경로, `check.json`의 L1·L2 요약(L2 규칙 ID와 사유), 선택지 `승인` / `수정 요청`. 수정 요청 내용은 같은 절차로 다시 실행한다.
 7. **재개**(사용자 답이 `승인`): 최종 STEP을 `01-Case/05-Parts/`(부품별 + 조립), 표준 부품(볼트 등) STEP을 `04-Components/`에 두고 `status: done`. `artifacts[]`에 `{type: case_step, path: 01-Case/05-Parts/..., summary}`와 `check.json`.

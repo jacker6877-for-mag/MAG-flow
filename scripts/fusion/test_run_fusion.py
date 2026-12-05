@@ -1,5 +1,8 @@
 import json
+import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -85,6 +88,69 @@ class GuardTest(unittest.TestCase):
                 run_fusion.main(sc, sc, "A", "build", str(Path(sc).with_suffix(".png")))
         self.assertEqual(c.exception.code, 3)
         kill.assert_not_called()
+
+
+class HangShotTest(unittest.TestCase):
+    """멈춤·종료 불가로 포기하는 모든 경로에서 화면을 캡처한다 (실패해도 원래 종료 코드 유지)."""
+
+    def test_kill_refused_captures(self):
+        with mock.patch.object(run_fusion, "foreign_docs", return_value=["Mine"]), mock.patch.object(run_fusion, "capture_fusion_screen") as cap:
+            with self.assertRaises(SystemExit) as c:
+                run_fusion.kill_if_safe()
+        self.assertEqual(c.exception.code, 3)
+        cap.assert_called_once()
+
+    def test_guard_exit3_captures(self):
+        with mock.patch.object(run_fusion, "foreign_docs", return_value=None), mock.patch.object(run_fusion, "capture_fusion_screen") as cap:
+            with self.assertRaises(SystemExit) as c:
+                run_fusion.guard()
+        self.assertEqual(c.exception.code, 3)
+        cap.assert_called_once()
+
+    def test_mcp_timeout_captures(self):
+        with tempfile_script() as sc, mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),                 mock.patch.object(run_fusion, "kill_if_safe"), mock.patch.object(run_fusion, "capture_fusion_screen") as cap,                 mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", side_effect=OSError("timeout")):
+            with self.assertRaises(SystemExit) as c:
+                run_fusion.main(sc, sc, "A", "build", str(Path(sc).with_suffix(".png")))
+        self.assertIn("응답 없음", str(c.exception.code))
+        cap.assert_called()
+
+    def test_ensure_fusion_failure_captures(self):
+        with mock.patch.object(run_fusion, "mcp_up", return_value=False), mock.patch.object(run_fusion, "fusion_running", return_value=False),                 mock.patch.object(run_fusion, "launch_fusion"), mock.patch.object(run_fusion, "wait_mcp", return_value=False),                 mock.patch.object(run_fusion, "capture_fusion_screen") as cap:
+            with self.assertRaises(SystemExit):
+                run_fusion.ensure_fusion()
+        cap.assert_called_once()
+
+    def test_failing_capture_returns_none(self):
+        with mock.patch.object(subprocess, "run", side_effect=OSError("no powershell")):
+            self.assertIsNone(run_fusion.capture_fusion_screen(tempfile.gettempdir()))
+
+    def test_capture_runs_powershell_and_returns_png(self):
+        with tempfile.TemporaryDirectory() as d:
+            def fake(cmd, **kw):
+                Path(re.search(r"'([^']*fusion_hang_\d{6}-\d{6}\.png)'", " ".join(cmd)).group(1)).write_bytes(b"png")
+            with mock.patch.object(subprocess, "run", side_effect=fake):
+                p = run_fusion.capture_fusion_screen(d)
+            self.assertTrue(p and p.name.startswith("fusion_hang_") and p.parent == Path(d).resolve())
+
+
+class ViewsTest(unittest.TestCase):
+    def test_views_save_seven_pngs(self):
+        import base64
+        dirs = []
+
+        def rpc(method, params=None, **kw):
+            a = params["arguments"]
+            if a.get("queryType") == "screenshot":
+                dirs.append(a["direction"])
+                return {"result": {"content": [{"type": "image", "data": base64.b64encode(b"x").decode()}]}}, "sid"
+            return {"result": {"content": [{"type": "text", "text": "ok"}]}}, "sid"
+
+        with tempfile_script() as sc, mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),                 mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", side_effect=rpc):
+            out = Path(sc).with_name("o.png")
+            run_fusion.main(sc, sc, "A", "build", str(out), views=True)
+            names = sorted(p.name for p in out.parent.glob("o*.png"))
+        self.assertEqual(names, ["o.png"] + [f"o_{v}.png" for v in sorted(run_fusion.VIEWS)])
+        self.assertEqual(sorted(dirs), sorted(["iso-top-right"] + [run_fusion.VIEWS[v] for v in run_fusion.VIEWS if v != "iso"]))
 
 
 class LibTest(unittest.TestCase):

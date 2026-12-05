@@ -68,6 +68,9 @@
    - 3차(D26~D29, 설계 12.9): 사용자 직접 수정은 히스토리 모델로 넘기고 그 부품은 사용자 파일이 원본, sch-pcb가 배치 중간 mech.fit 요청 가능, 내부 배선 제외, interface.yaml `boards:` 목록(다중 보드)
    - 2026-12-05 사용자 Fusion 파일 69개 스타일 분석(`docs/research/2026-12-04_mech-style/`) + 인터뷰(D30~D32): 히스토리 넘김 때 사용자 파일 구조, MECH-S15(M2 구멍 Ø2.3/Ø4.0·자가탭 Ø1.8)·S16(상·하 겹침 1.2mm) 등록, 필렛 0.5/1/2 선호값, MAG 측면 연결부·88/44 격자 패턴. 구현 순서 4단계 제안
    - 다음: 설계 검토 → 구현 계획 → 구현. 미정 3건(설계 11장)
+   - 2026-12-05~06 **기구 에이전트 1단계 구현(브랜치 `mech-core`, 계획 `docs/superpowers/plans/2026-12-05-mech-agent-core.md`)** — Task 1~8·10 완료(interface·DXF·부품 STEP·케이스 기능·측정·버스 주제·에이전트 정의, 6면 이미지·Fusion 멈춤 캡처, KiCad offset 0 확인). Task 9 실측은 **보류**: parts.select 승인 단계에서 사용자 피드백(약 18.3 USD 사용). 기록 `docs/evaluations/2026-12-05_mech-agent-run.md`. 카드 R-20261205-0003은 답하지 않은 채 대기
+   - 2026-12-06 **부품 방식 카드·분류 세분화(계획 `docs/superpowers/plans/2026-12-06-method-card.md`, 인터뷰 `docs/design/2026-12-06_method-selection-interview.md`)** — 요구사항은 기능만, parts.select가 부품 조사 전 방식 카드(`rules/parts-methods.md` PART-M, `methods.yaml`), 분류별·커넥터 중분류별 비교 문서, 조합(pair: 스피커+앰프·로터리+택트), 배터리 공간·용량 이중 비교(PART-K-BAT01), 인터페이스 부품 치수 필수·도면 값 Codex 일치, `bus.py revise`. 실측 전
+   - 다음: interview-test로 parts.select(방식 카드부터) 실측 → 기구 Task 9 재개 → 최종 브랜치 검토. ESP32 모듈 전체 비교 문서 `projects/ref-esp32-modules/` 작성 중
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

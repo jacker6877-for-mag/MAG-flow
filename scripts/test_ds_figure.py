@@ -247,6 +247,13 @@ class PdfFlowTest(unittest.TestCase):
         self.assertEqual(r["cells"]["spk_impedance|P1"]["status"], "fail")  # 9는 quote에 없음
         self.assertEqual(r["form"], [])  # pair는 열 url 없어도 됨
 
+    def test_pair_without_members_clear_error(self):
+        f = self.tmp / "pair.yaml"
+        f.write_text(yaml.safe_dump({"part_class": "Pair", "pair": True, "pair_kind": "speaker_amp", "parts": [{"mpn": "P1"}], "rows": []}), encoding="utf-8")
+        with self.assertRaises(SystemExit) as cm:
+            d.verify(f)
+        self.assertIn("members", str(cm.exception))
+
     def test_write_specs_group_dirs(self):  # 분류별 그룹 폴더도 사양 요약을 만든다
         g = self.tmp / "compare_LDO"
         g.mkdir()

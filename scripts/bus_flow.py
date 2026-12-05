@@ -344,16 +344,19 @@ def _compare_group_missing(project, tmp, html, want_class=None, interface=False)
         return "Codex 대조 기록 없음: ds_figure.py diff 필요", None
     if want_class and cmp.get("part_class") != want_class:
         return f"{tmp.name}/compare.yaml part_class가 {cmp.get('part_class')}: {want_class}여야 함 (분류마다 따로, Other로 섞지 않음)", None
+    try:  # 모든 그룹: 검증 기록에 오류가 남으면 승인 카드 거부
+        ver = json.loads((tmp / "verify.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "verify.json 읽기 실패", None
+    if ver.get("form") or ver.get("missing_rows") or (ver.get("counts") or {}).get("fail"):
+        return f"{tmp.name}/verify.json 오류 남음 (form·missing_rows·fail): ds_figure.py verify 통과 필요", None
     if interface:
         if cmp.get("interface") is not True:
             return f"{tmp.name}/compare.yaml interface: true 필요 (mech.* 요청의 부품: 패키지 치수 필수)", None
         try:
-            ver = json.loads((tmp / "verify.json").read_text(encoding="utf-8"))
             dif = json.loads((tmp / "diff.json").read_text(encoding="utf-8")) if (tmp / "diff.json").is_file() else {}
         except (OSError, ValueError):
             return "verify.json·diff.json 읽기 실패", None
-        if ver.get("form") or (ver.get("counts") or {}).get("fail"):
-            return f"{tmp.name}/verify.json 오류 남음 (form·fail): ds_figure.py verify 통과 필요", None
         cells = ver.get("cells") or {}
         names = {f"{k}|{p.get('mpn')}": k for p in cmp.get("parts") or [] for k in ("pkg_l", "pkg_w", "pkg_h")}
         for k in names:  # interface 부품의 패키지 치수는 데이터시트 값이어야 한다
@@ -392,7 +395,22 @@ def _compare_missing(project, rid, data=None):
         if pair:
             if cmp.get("pair") is not True:
                 return f"{g.name}/compare.yaml pair: true 필요"
-            pair_ids.add(c[len("Pair-"):])
+            pid = c[len("Pair-"):]
+            want = next((q for q in (data or {}).get("pairs") or [] if q.get("id") == pid), None)
+            if want is None:
+                return f"{g.name}: parts_verified pairs[]에 없는 조합 그룹"
+            members = {x.get("mpn") for x in cmp.get("members") or [] if isinstance(x, dict)}
+            if members != set(want.get("mpns") or []):
+                return f"{g.name}/compare.yaml members가 pairs[{pid}].mpns와 다름"
+            if [x.get("mpn") for x in cmp.get("parts") or []] != [pid]:
+                return f"{g.name}/compare.yaml parts는 [{{mpn: {pid}}}] 하나여야 함 (열 = 조합 id)"
+            badc = sorted({str(cell.get("mpn")) for r in cmp.get("rows") or [] for cell in (r.get("cells") or {}).values()
+                           if isinstance(cell, dict) and cell.get("mpn") not in members})
+            if badc:
+                return f"{g.name}/compare.yaml 칸의 mpn이 members에 없음: {', '.join(badc)}"
+            if not str((cmp.get("review") or {}).get("note") or "").strip():
+                return f"{g.name}/compare.yaml review.note 없음 (매칭 판정과 계산 근거)"
+            pair_ids.add(pid)
             continue
         if c.startswith("Connector-") and cmp.get("subclass") != c[len("Connector-"):]:
             return f"{g.name}/compare.yaml subclass가 {cmp.get('subclass')}: {c[len('Connector-'):]}여야 함"

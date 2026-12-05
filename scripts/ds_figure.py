@@ -168,6 +168,8 @@ def _base_dir(cmp_path) -> Path:
 
 
 def _pdf_texts(cmp, base) -> dict:
+    if cmp.get("pair") and not cmp.get("members"):
+        raise SystemExit("조합 compare.yaml에 members: [{mpn, pdf}] 필요")
     pm = _pymupdf()
     out = {}
     for p in (cmp.get("members") or cmp["parts"]) if cmp.get("pair") else cmp["parts"]:

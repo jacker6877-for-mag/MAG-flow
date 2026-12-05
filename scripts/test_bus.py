@@ -2074,9 +2074,25 @@ class CompareGroupTest(BusTestBase):
         self.group("LDO", ["A"])
         self.group("Speaker", ["B"])
         self.assertIn("조합 P1", self.missing())  # pair 그룹 없음
-        self.group("Pair-P1", ["P1"], figs=(), pair=True, part_class="Pair")
+        ok = dict(figs=(), pair=True, members=[{"mpn": "A"}, {"mpn": "B"}], review={"note": "4옴 3W 대 앰프 3.2W: 적합"},
+                  rows=[{"id": "x", "cells": {"P1": {"mpn": "A"}}}])
+        self.group("Pair-P1", ["P1"], **ok)
         self.assertIsNone(self.missing())  # mech 부모 아님: interface 불필요
-        self.group("Pair-P1", ["P1"], figs=(), part_class="Pair")  # pair: true 없음
+        for bad, want in (({"members": [{"mpn": "A"}]}, "members가"), ({"review": {}}, "review.note"),
+                          ({"rows": [{"id": "x", "cells": {"P1": {"mpn": "Z"}}}]}, "members에 없음")):
+            self.group("Pair-P1", ["P1"], **{**ok, **bad})
+            self.assertIn(want, self.missing())
+        self.group("Pair-P1", ["P1", "Q"], **ok)
+        self.assertIn("[{mpn: P1}]", self.missing())
+        self.group("Pair-P1", ["P1"], **ok)
+        self.group("Pair-P9", ["P9"], **ok)
+        self.assertIn("pairs[]에 없는", self.missing())
+        shutil.rmtree(self.p / f"02-PCB/_temp/{self.rid}/compare_Pair-P9")
+        self.group("Pair-P1", ["P1"], **ok)
+        (self.p / f"02-PCB/_temp/{self.rid}/compare_Pair-P1/verify.json").write_text('{"counts": {"fail": 1}}', encoding="utf-8")
+        self.assertIn("verify.json 오류", self.missing())
+        self.group("Pair-P1", ["P1"], **ok)
+        self.group("Pair-P1", ["P1"], figs=())  # pair: true 없음
         self.assertIn("pair: true", self.missing())
 
     def mech_parent(self):

@@ -285,13 +285,17 @@ def _pairs(pairs, parts) -> list:
     """조합(스피커+앰프 등): 모든 mpn이 parts 안, 한쪽이라도 거절이면 전체 거절 (한쪽만 승인 금지)."""
     if not isinstance(pairs, list):
         return ["pairs는 목록이어야 함"]
-    errs, by_mpn, ids = [], {p.get("mpn"): p for p in parts if _d(p)}, set()
+    errs, by_mpn, ids, used = [], {p.get("mpn"): p for p in parts if _d(p)}, set(), set()
     for i, q in enumerate(pairs):
         ms = q.get("mpns") if _d(q) else None
         if (not _d(q) or _blank(q.get("id")) or not isinstance(q.get("id"), str) or q["id"] in ids or _blank(q.get("function"))
-                or not isinstance(ms, list) or len(ms) < 2 or any(not isinstance(m, str) for m in ms)):
-            errs.append(f"pairs[{i}]: {{id(고유), function, mpns(2개 이상)}}이어야 함")
+                or not re.fullmatch(r"[A-Za-z0-9_-]+", q.get("id") if isinstance(q.get("id"), str) else "")
+                or not isinstance(ms, list) or any(not isinstance(m, str) for m in ms) or len(set(ms)) < 2):
+            errs.append(f"pairs[{i}]: {{id([A-Za-z0-9_-]+, 고유), function, mpns(서로 다른 2개 이상)}}이어야 함")
             continue
+        if used & set(ms):
+            errs.append(f"pairs[{i}] {q['id']}: mpn {sorted(used & set(ms))}이(가) 다른 조합에도 있음 (한 부품은 한 조합만)")
+        used |= set(ms)
         ids.add(q["id"])
         miss = [m for m in ms if m not in by_mpn]
         if miss:

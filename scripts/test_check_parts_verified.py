@@ -84,6 +84,10 @@ good(lambda d: d.update(pairs=[{"id": "P1", "function": "speaker", "mpns": [d["p
 bad(lambda d: (d.update(pairs=[{"id": "P1", "function": "speaker", "mpns": [d["parts"][0]["mpn"], d["parts"][1]["mpn"]]}]),  # 한쪽만 거절
                d["parts"][0].update(approval={"by": "user", "decision": "rejected", "date": "2026-12-06"}),
                d["parts"][1].update(approval={"by": "user", "decision": "approved", "date": "2026-12-06"})))
+bad(lambda d: d.update(pairs=[{"id": "P1", "function": "s", "mpns": [d["parts"][0]["mpn"]] * 2}]))   # 중복 mpn
+bad(lambda d: d.update(pairs=[{"id": "../x", "function": "s", "mpns": [d["parts"][0]["mpn"], d["parts"][1]["mpn"]]}]))  # id 문자
+bad(lambda d: d.update(pairs=[{"id": "P1", "function": "s", "mpns": [d["parts"][0]["mpn"], d["parts"][1]["mpn"]]},
+                              {"id": "P2", "function": "s", "mpns": [d["parts"][0]["mpn"], d["parts"][2]["mpn"]]}]))  # 한 부품 두 조합
 from check_parts_verified import connector_subclass_missing  # noqa: E402
 assert connector_subclass_missing({"parts": [{"mpn": "A", "part_class": "Connector"}]}) == ["A"]
 assert connector_subclass_missing({"parts": [{"mpn": "A", "part_class": "Connector", "subclass": "FPC"}, {"mpn": "B", "part_class": "LDO"}]}) == []

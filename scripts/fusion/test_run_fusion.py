@@ -11,6 +11,16 @@ sys.path.insert(0, str(Path(__file__).parent))
 import fmcp  # noqa: E402
 import run_fusion  # noqa: E402
 
+REAL_CAPTURE = run_fusion.capture_fusion_screen
+
+
+def setUpModule():  # 시험이 실제 화면 캡처 파일을 남기지 않게 한다 (캡처 자체를 시험하는 곳만 REAL_CAPTURE 사용)
+    run_fusion.capture_fusion_screen = mock.MagicMock(return_value=None)
+
+
+def tearDownModule():
+    run_fusion.capture_fusion_screen = REAL_CAPTURE
+
 
 def d(name="Untitled", agent=False, saved=False, modified=False):
     return {"name": name, "agent": agent, "saved": saved, "modified": modified}
@@ -108,28 +118,71 @@ class HangShotTest(unittest.TestCase):
         cap.assert_called_once()
 
     def test_mcp_timeout_captures(self):
-        with tempfile_script() as sc, mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),                 mock.patch.object(run_fusion, "kill_if_safe"), mock.patch.object(run_fusion, "capture_fusion_screen") as cap,                 mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", side_effect=OSError("timeout")):
+        with (tempfile_script() as sc, mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),
+              mock.patch.object(run_fusion, "kill_if_safe"), mock.patch.object(run_fusion, "capture_fusion_screen") as cap,
+              mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", side_effect=OSError("timeout"))):
             with self.assertRaises(SystemExit) as c:
                 run_fusion.main(sc, sc, "A", "build", str(Path(sc).with_suffix(".png")))
         self.assertIn("응답 없음", str(c.exception.code))
         cap.assert_called()
 
     def test_ensure_fusion_failure_captures(self):
-        with mock.patch.object(run_fusion, "mcp_up", return_value=False), mock.patch.object(run_fusion, "fusion_running", return_value=False),                 mock.patch.object(run_fusion, "launch_fusion"), mock.patch.object(run_fusion, "wait_mcp", return_value=False),                 mock.patch.object(run_fusion, "capture_fusion_screen") as cap:
+        with (mock.patch.object(run_fusion, "mcp_up", return_value=False), mock.patch.object(run_fusion, "fusion_running", return_value=False),
+              mock.patch.object(run_fusion, "launch_fusion"), mock.patch.object(run_fusion, "wait_mcp", return_value=False),
+              mock.patch.object(run_fusion, "capture_fusion_screen") as cap):
             with self.assertRaises(SystemExit):
                 run_fusion.ensure_fusion()
         cap.assert_called_once()
 
+    def test_run_script_timeout_captures_once(self):
+        with (mock.patch.object(run_fusion, "capture_fusion_screen") as cap,
+              mock.patch.object(fmcp, "session", return_value="sid"),
+              mock.patch.object(fmcp, "rpc", side_effect=OSError("timeout"))):
+            with self.assertRaises(OSError):
+                run_fusion.run_script("x")
+        cap.assert_called_once()
+
+    def test_make_part_timeout_returns_2_with_capture(self):
+        import make_part
+        with (tempfile.TemporaryDirectory() as d, mock.patch.object(run_fusion, "capture_fusion_screen") as cap,
+              mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),
+              mock.patch.object(fmcp, "session", return_value="sid"),
+              mock.patch.object(fmcp, "rpc", side_effect=OSError("timeout"))):
+            dims = Path(d) / "dims.yaml"
+            dims.write_text("{}", encoding="utf-8")
+            self.assertEqual(make_part.main(str(dims), str(Path(d) / "o.step")), 2)
+        cap.assert_called_once()
+
+    def test_view_timeout_captures_and_exits(self):
+        import base64
+        n = []
+
+        def rpc(method, params=None, **kw):
+            if params["arguments"].get("queryType") == "screenshot":
+                n.append(1)
+                if len(n) > 1:
+                    raise OSError("timeout")
+                return {"result": {"content": [{"type": "image", "data": base64.b64encode(b"x").decode()}]}}, "sid"
+            return {"result": {"content": [{"type": "text", "text": "ok"}]}}, "sid"
+
+        with (tempfile_script() as sc, mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),
+              mock.patch.object(run_fusion, "capture_fusion_screen") as cap,
+              mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", side_effect=rpc)):
+            with self.assertRaises(SystemExit) as c:
+                run_fusion.main(sc, sc, "A", "build", str(Path(sc).with_name("o.png")), views=True)
+        self.assertIn("뷰", str(c.exception.code))
+        cap.assert_called_once()
+
     def test_failing_capture_returns_none(self):
         with mock.patch.object(subprocess, "run", side_effect=OSError("no powershell")):
-            self.assertIsNone(run_fusion.capture_fusion_screen(tempfile.gettempdir()))
+            self.assertIsNone(REAL_CAPTURE(tempfile.gettempdir()))
 
     def test_capture_runs_powershell_and_returns_png(self):
         with tempfile.TemporaryDirectory() as d:
             def fake(cmd, **kw):
                 Path(re.search(r"'([^']*fusion_hang_\d{6}-\d{6}\.png)'", " ".join(cmd)).group(1)).write_bytes(b"png")
             with mock.patch.object(subprocess, "run", side_effect=fake):
-                p = run_fusion.capture_fusion_screen(d)
+                p = REAL_CAPTURE(d)
             self.assertTrue(p and p.name.startswith("fusion_hang_") and p.parent == Path(d).resolve())
 
 
@@ -145,7 +198,8 @@ class ViewsTest(unittest.TestCase):
                 return {"result": {"content": [{"type": "image", "data": base64.b64encode(b"x").decode()}]}}, "sid"
             return {"result": {"content": [{"type": "text", "text": "ok"}]}}, "sid"
 
-        with tempfile_script() as sc, mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),                 mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", side_effect=rpc):
+        with (tempfile_script() as sc, mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),
+              mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", side_effect=rpc)):
             out = Path(sc).with_name("o.png")
             run_fusion.main(sc, sc, "A", "build", str(out), views=True)
             names = sorted(p.name for p in out.parent.glob("o*.png"))

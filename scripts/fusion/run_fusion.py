@@ -207,8 +207,12 @@ def ensure_fusion(restarted=False):
 
 def run_script(src):
     """Fusion 스크립트 한 번 실행하고 print 출력 텍스트를 돌려준다. 스크립트 오류면 RuntimeError."""
-    res, _ = fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": src}}},
-                      sid=fmcp.session(), timeout=CALL_S)
+    try:
+        res, _ = fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": src}}},
+                          sid=fmcp.session(), timeout=CALL_S)
+    except OSError:  # 타임아웃 포함. 호출자(make_part·measure)는 종료 코드 2로 처리하므로 여기서 한 번만 캡처 (main은 run_script를 쓰지 않음)
+        capture_fusion_screen()
+        raise
     text = reply_text(res)
     try:
         failed = json.loads(chr(10).join(c.get("text", "") for c in res["result"]["content"])).get("success") is False
@@ -281,8 +285,14 @@ def main(script, params, concept, mode, out, history=False, views=False):
                 dst = o.with_name(f"{o.stem}_{name}.png")
                 if direction == "iso-top-right":  # 이미 저장한 등각은 복사
                     dst.write_bytes(o.read_bytes())
-                elif not save_shot(take_shot(sid, direction), dst):
-                    sys.exit(f"{name} 뷰 스크린샷 응답에 이미지 없음")
+                else:
+                    try:
+                        ok = save_shot(take_shot(sid, direction), dst)
+                    except OSError as e:
+                        capture_fusion_screen()
+                        sys.exit(f"{name} 뷰 스크린샷 시간 초과/연결 오류 ({e}): Fusion 화면 확인 필요")
+                    if not ok:
+                        sys.exit(f"{name} 뷰 스크린샷 응답에 이미지 없음")
         print("saved", out, "| step", step, "exists" if Path(step).exists() else "MISSING", f"| {time.time() - t0:.0f}s")
         return
     print("스크린샷 응답에 이미지 없음:", json.dumps(shot, ensure_ascii=False)[:1500])

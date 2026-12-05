@@ -134,6 +134,11 @@ production:
   target_cost: ""
   deadline: ""
 
+functions: []              # 선택. 방식 카드 입력 (rules/parts-methods.md '필요한 정보'). 계약 검사 대상 아님
+#  - {function: 무선, purpose: "", constraints: {range_m: null, metal_near_antenna: "", case_material: ""}, source: user}
+#  - {function: 음성 입력, purpose: 웨이크워드|녹음|통화}  /  {function: 소리 출력, purpose: 알림음|음성|음악, constraints: {loudness: ""}}
+#  - {function: 배터리, constraints: {runtime_h: null, usage_pattern: ""}}  /  {function: 누름 다이얼, constraints: {push: true, max_height_mm: null}}
+
 user_specified_parts: []   # 사용자가 직접 지정한 부품만 (에이전트가 선정하지 않음)
 #  - {function: 전원 ORing, part: TPS259470A, reason: ""}
 

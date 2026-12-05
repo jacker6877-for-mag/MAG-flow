@@ -76,6 +76,7 @@
 메인은 L1 검사를 각 담당 Task의 필수 항목으로 넣는다.
 
 ## 7. 계약 변경 규칙
+- 계약 밖 선택 필드: `functions[]`(`function`·`purpose`·`constraints`)는 부품 방식 카드 입력용이다(`rules/parts-methods.md`). 검사하지 않으며 없어도 되므로 계약 버전을 올리지 않는다.
 - 필드 추가·동작 변경은 `spec.contract.yaml`을 고치고 `contract_version`을 올린다. 생산자(템플릿·스킬)와 소비자(메인)를 **같이** 고친다.
 - 고친 뒤 `test_check_spec_contract.py`를 실행한다.
 

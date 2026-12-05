@@ -333,11 +333,12 @@ def verify(cmp_path) -> dict:
     for v in res["cells"].values():
         res["counts"][v["status"]] = res["counts"].get(v["status"], 0) + 1
     n = len(cmp.get("considered") or [])
-    res["form"] = ([] if 3 <= n <= 5 else [f"considered {n}개 (3~5개여야 함)"]) + \
+    pair = bool(cmp.get("pair"))  # 조합 그룹은 후보 비교·추천을 부품 그룹이 한다: considered·recommend 검사 안 함
+    res["form"] = ([] if pair or 3 <= n <= 5 else [f"considered {n}개 (3~5개여야 함)"]) + \
         [f"considered {c.get('mpn')}: 공식 데이터시트 URL(datasheet) 없음 — 데이터시트 없는 부품은 빼고 다른 부품을 찾는다"
-         for c in cmp.get("considered") or [] if not str(c.get("datasheet") or "").startswith("http")] + \
+         for c in cmp.get("considered") or [] if not pair and not str(c.get("datasheet") or "").startswith("http")] + \
         [f"parts {p['mpn']}: 공식 데이터시트 url 없음 (쪽 링크용)" for p in cmp["parts"] if not cmp.get("pair") and not str(p.get("url") or "").startswith("http")] + \
-        ([] if (cmp.get("recommend") or {}).get("mpn") in mpns else ["recommend.mpn 없음 (parts 중 하나)"])
+        ([] if pair or (cmp.get("recommend") or {}).get("mpn") in mpns else ["recommend.mpn 없음 (parts 중 하나)"])
     if cmp.get("interface") is True:  # 기구와 맞물리는 부품: 패키지 치수는 데이터시트 값이 있어야 한다
         for m in mpns:
             for k in ("pkg_l", "pkg_w", "pkg_h"):
@@ -389,9 +390,10 @@ def diff(cmp_path, codex_path) -> dict:
             o = ((brows.get(r["id"]) or {}).get("cells") or {}).get(m)
             if not o or o.get("unresolved"):
                 res["codex_missing"].append(f"{r['id']}|{m}")
-            elif not _same(c, o):
-                res["mismatch"].append({"cell": f"{r['id']}|{m}", "claude": {k: c.get(k) for k in (*KINDS, "value", "unit", "page")},
-                                        "codex": {k: o.get(k) for k in (*KINDS, "value", "unit", "page")}})
+            elif not _same(c, o) or (a.get("pair") and c.get("mpn") != o.get("mpn")):  # 조합 칸은 출처 부품(mpn)도 같아야 한다
+                keys = (*KINDS, "value", "unit", "page") + (("mpn",) if a.get("pair") else ())
+                res["mismatch"].append({"cell": f"{r['id']}|{m}", "claude": {k: c.get(k) for k in keys},
+                                        "codex": {k: o.get(k) for k in keys}})
             else:
                 res["same"] += 1
     (_out(_base_dir(cmp_path) / "diff.json")).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")

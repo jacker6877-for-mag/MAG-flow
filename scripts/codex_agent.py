@@ -49,7 +49,7 @@ def _figure_paths(r: dict, base) -> dict:
 def blank_compare(cmp: dict, base=None) -> dict:
     """Codex에게 줄 빈 표: 부품·PDF·항목 ID만. Claude가 채운 값·문구·쪽은 넣지 않는다 (독립 추출).
     figure 칸은 그림 조각 경로(figures)만 준다."""
-    lab = ds_figure.labels(cmp.get("part_class"))
+    lab = ds_figure._lab(cmp)  # 중분류·조합 항목 라벨도 찾는다
     rows = []
     for r in cmp.get("rows", []):
         if (lab.get(r["id"]) or {}).get("figure") or any((c or {}).get("from") == "purchase" or (c or {}).get("image")
@@ -59,8 +59,20 @@ def blank_compare(cmp: dict, base=None) -> dict:
         if _figure_paths(r, base):
             row["figures"] = _figure_paths(r, base)
         rows.append(row)
-    return {"part_class": cmp.get("part_class"), "conditions": cmp.get("conditions"),
-            "parts": [{"mpn": p["mpn"], "pdf": p["pdf"]} for p in cmp.get("parts", [])], "rows": rows}
+    out = {"part_class": cmp.get("part_class"), "conditions": cmp.get("conditions")}
+    if cmp.get("pair"):  # 조합 그룹: 열은 조합 id, 근거 PDF는 members(출처 부품)
+        out["parts"] = [{"mpn": p["mpn"]} for p in cmp.get("parts", [])]
+        out["members"] = [{"mpn": m["mpn"], "pdf": _pdf(m)} for m in cmp.get("members") or []]
+    else:
+        out["parts"] = [{"mpn": p["mpn"], "pdf": _pdf(p)} for p in cmp.get("parts", [])]
+    out["rows"] = rows
+    return out
+
+
+def _pdf(p: dict) -> str:
+    if not p.get("pdf"):
+        raise ValueError(f"{p.get('mpn')}: pdf 경로 없음 (compare.yaml parts·members에 pdf 필요)")
+    return p["pdf"]
 
 
 def build_compare_prompt(blank: dict) -> str:
@@ -74,6 +86,9 @@ def build_compare_prompt(blank: dict) -> str:
         "- 행에 figures: {<mpn>: 그림 경로}가 있으면 그 칸은 문구가 없는 도면 그림이다: 그 그림 파일을 열어 치수를 읽고 "
         "{min|typ|max|value, unit: mm}로 쓴다(quote 없음). 그림에 inch로만 있으면 원문 inch를 inch 필드에, value는 ×25.4 mm로.\n"
         "- 찾지 못하면 {unresolved: true, note}. 추측 금지.\n"
+        + ("- 조합 표: parts의 mpn은 조합 id이고 PDF는 members(출처 부품)의 것이다. 칸 키는 조합 id, 칸마다 mpn: <그 값을 읽은 members의 mpn>을 반드시 적는다.\n"
+           if blank.get("members") else "")
+        +
         "출력은 ```yaml 블록 하나, 최상위 키 rows: [{id, cells: {<mpn>: 칸}}] (아래 항목 id 전부).\n\n"
         + yaml.safe_dump(blank, allow_unicode=True, sort_keys=False)
     )

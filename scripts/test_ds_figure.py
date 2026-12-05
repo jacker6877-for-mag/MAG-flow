@@ -282,6 +282,27 @@ class PdfFlowTest(unittest.TestCase):
             d.verify(f)
         self.assertIn("members", str(cm.exception))
 
+    def test_pair_verify_skips_considered_and_recommend(self):  # 조합 그룹: considered·recommend 없이 form 통과
+        pm = pymupdf.open()
+        pm.new_page().insert_text((50, 80), "Rated Power 3 W")
+        pm.save(str(self.tmp / "spk2.pdf"))
+        cmp = {"part_class": "Pair", "pair": True, "pair_kind": "speaker_amp", "parts": [{"mpn": "SPK+AMP"}],
+               "members": [{"mpn": "SPK", "pdf": str(self.tmp / "spk2.pdf")}],
+               "rows": [{"id": "spk_rated_power", "cells": {"SPK+AMP": {"mpn": "SPK", "value": 3, "unit": "W", "page": 1, "quote": "Rated Power 3 W"}}}]}
+        f = self.tmp / "pair2.yaml"
+        f.write_text(yaml.safe_dump(cmp), encoding="utf-8")
+        self.assertEqual(d.verify(f)["form"], [])
+
+    def test_pair_diff_checks_cell_mpn(self):
+        base = {"part_class": "Pair", "pair": True, "pair_kind": "speaker_amp", "parts": [{"mpn": "P1"}]}
+        cell = {"mpn": "SPK", "value": 3, "unit": "W", "page": 1}
+        a, b = self.tmp / "a.yaml", self.tmp / "b.yaml"
+        a.write_text(yaml.safe_dump({**base, "rows": [{"id": "spk_rated_power", "cells": {"P1": cell}}]}), encoding="utf-8")
+        b.write_text(yaml.safe_dump({**base, "rows": [{"id": "spk_rated_power", "cells": {"P1": {**cell, "mpn": "OTHER"}}}]}), encoding="utf-8")
+        self.assertEqual(len(d.diff(a, b)["mismatch"]), 1)  # 값은 같아도 출처 부품이 다르면 불일치
+        b.write_text(yaml.safe_dump({**base, "rows": [{"id": "spk_rated_power", "cells": {"P1": cell}}]}), encoding="utf-8")
+        self.assertEqual((len(d.diff(a, b)["mismatch"]), d.diff(a, b)["same"]), (0, 1))
+
     def test_write_specs_group_dirs(self):  # 분류별 그룹 폴더도 사양 요약을 만든다
         g = self.tmp / "compare_LDO"
         g.mkdir()

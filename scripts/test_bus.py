@@ -2453,6 +2453,22 @@ class CodexAgentTest(BusTestBase):
         rc, out, res = self.run_main()
         self.assertEqual((rc, res["status"]), (0, "failed"))
 
+    def test_blank_compare_pair_and_labels(self):  # 조합 그룹: members PDF 전부, 칸마다 mpn 지시. 조합·중분류 항목 라벨
+        cmp = {"part_class": "Pair", "pair": True, "pair_kind": "speaker_amp", "parts": [{"mpn": "SPK+AMP"}],
+               "members": [{"mpn": "SPK", "pdf": "a.pdf"}, {"mpn": "AMP", "pdf": "b.pdf"}],
+               "rows": [{"id": "spk_rated_power", "cells": {"SPK+AMP": {"mpn": "SPK", "value": 3}}}]}
+        blank = self.ca.blank_compare(cmp)
+        self.assertEqual(blank["members"], [{"mpn": "SPK", "pdf": "a.pdf"}, {"mpn": "AMP", "pdf": "b.pdf"}])
+        self.assertEqual([p["mpn"] for p in blank["parts"]], ["SPK+AMP"])
+        self.assertNotEqual(blank["rows"][0]["label"], "spk_rated_power")
+        self.assertIn("mpn", self.ca.build_compare_prompt(blank))
+        self.assertNotIn("value: 3", str(blank))
+        with self.assertRaises(ValueError) as cm:
+            self.ca.blank_compare({**cmp, "members": [{"mpn": "SPK"}]})
+        self.assertIn("SPK", str(cm.exception))
+        sub = {"part_class": "Connector", "subclass": "FPC", "parts": [{"mpn": "A", "pdf": "a.pdf"}], "rows": [{"id": "pkg_l"}]}
+        self.assertNotEqual(self.ca.blank_compare(sub)["rows"][0]["label"], "")
+
     def test_main_parts_compare(self):  # 설계 18.1: 빈 표로 독립 추출 → diff.json
         import ds_figure
         cmp = {"part_class": "LDO", "parts": [{"mpn": "A", "pdf": "x.pdf"}], "codex": {"status": "pending"},

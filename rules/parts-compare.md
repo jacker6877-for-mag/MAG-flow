@@ -21,6 +21,8 @@
 - 표 형식: 최상단에 최종 추천 부품(`recommend`), 조건은 영어 표, 검토한 부품은 3~5개(부품명·제조사·사유).
   숫자는 `값 단위 (typ)`, min·max만 있으면 `min~max 단위`. Codex와 값이 다른 칸만 '불일치' 표시하고 사유는 문서 맨 아래.
   `brief: true` 그림 행에 합친 항목은 값만 보인다(조건·쪽 생략).
+- **배터리**(`Battery`): 계산 행 `fits_envelope`·`required_mah`·`capacity_margin`(`calc: battery`)은 에이전트가 쓰지 않고 스크립트가 계산한다(데이터시트 칸 아님, HTML에 식과 입력값이 보인다). 입력은 compare.yaml `conditions`: `battery_envelope_mm: [L, W, H]`(기구 요청), `runtime_h`, `avg_current_ma`(spec·요청). `required_mah = runtime_h × avg_current_ma / discharge_margin`(아래 BAT01), `fits_envelope` = `pkg_l·pkg_w·pkg_h`(데이터시트 max, 없으면 typ/value)가 각각 envelope 이하(L·W는 두 방향 모두 시험), `capacity_margin = capacity_mah − required_mah`. envelope가 없으면 Battery 그룹은 승인 카드를 못 낸다(`blocked`). runtime·전류가 없으면 `required_mah`는 unresolved + HTML 경고(카드는 거부 안 함).
+- **PART-K-BAT01 방전 여유 계수** (L2 Soft, 사용자 조정 가능): 필요 용량 계산식의 `discharge_margin`. 값은 아래 YAML `battery.discharge_margin`에만 둔다(코드에 상수 없음). 사유: 배터리를 완전 방전까지 쓰지 않고 정격 용량의 80%만 쓸 수 있다고 보는 보수적 가정(노화·저온·컷오프 전압 여유).
 - 에이전트는 조건상 중요한 항목을 더할 수 있다(`extra`). 표에 없는 분류는 공통 항목 + 에이전트가 정한 항목을 쓰고 결과에 `proposed_items`로 제안한다.
 
 ## 항목
@@ -92,6 +94,13 @@ classes:
     - {id: vc, label: "VC"}
     - {id: cj, label: "Junction Capacitance"}
     - {id: esd, label: "ESD (IEC 61000-4-2)"}
+  Battery:
+    - {id: capacity_mah, label: "Capacity"}
+    - {id: nominal_v, label: "Nominal Voltage"}
+    - {id: max_discharge, label: "Maximum Discharge Current"}
+    - {id: fits_envelope, label: "Fits Envelope (computed)", calc: battery}
+    - {id: required_mah, label: "Required Capacity (computed)", calc: battery}
+    - {id: capacity_margin, label: "Capacity Margin (computed)", calc: battery}
   AudioAmp:
     - {id: vdd_range, label: "Supply Voltage Range"}
     - {id: pout, label: "Output Power"}
@@ -102,6 +111,8 @@ classes:
     - {id: snr, label: SNR}
     - {id: interface, label: "Input Interface"}
     - {id: gain, label: "Gain"}
+battery:           # PART-K-BAT01 (L2 Soft, 사용자 조정 가능)
+  discharge_margin: 0.8
 subclasses:        # Connector 중분류별 추가 항목 (공통 + classes.Connector 없음)
   USB-C:
     - {id: usb_spec, label: "USB Version / Type"}

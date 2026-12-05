@@ -327,7 +327,7 @@ def _from_mech(project, rid) -> bool:
     return False
 
 
-def _compare_group_missing(project, tmp, html, want_class=None, interface=False):
+def _compare_group_missing(project, tmp, html, want_class=None, interface=False, battery_env=False):
     """비교표 한 묶음(compare.yaml 폴더 tmp, 승인 문서 html)의 기록 검사. (문구 또는 None, compare 데이터)."""
     need = [html, tmp / "compare.yaml", tmp / "verify.json"]
     lack = [p.relative_to(project).as_posix() for p in need if not p.is_file()]
@@ -344,6 +344,8 @@ def _compare_group_missing(project, tmp, html, want_class=None, interface=False)
         return "Codex 대조 기록 없음: ds_figure.py diff 필요", None
     if want_class and cmp.get("part_class") != want_class:
         return f"{tmp.name}/compare.yaml part_class가 {cmp.get('part_class')}: {want_class}여야 함 (분류마다 따로, Other로 섞지 않음)", None
+    if battery_env and cmp.get("part_class") == "Battery" and not (cmp.get("conditions") or {}).get("battery_envelope_mm"):
+        return f"{tmp.name}/compare.yaml conditions.battery_envelope_mm 없음: Battery 비교는 기구 공간 필요 (blocked, missing battery_envelope)", None
     try:  # 모든 그룹: 검증 기록에 오류가 남으면 승인 카드 거부
         ver = json.loads((tmp / "verify.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -371,7 +373,7 @@ def _compare_group_missing(project, tmp, html, want_class=None, interface=False)
     return None, cmp
 
 
-def _compare_missing(project, rid, data=None):
+def _compare_missing(project, rid, data=None, battery_env=False):
     """핵심 부품 승인 카드 전 비교표·검증 기록 (설계 18장). 빠진 것 문구 또는 None.
     분류가 둘 이상이면 02-PCB/_temp/<rid>/compare_<분류>/ 그룹마다 따로 검사한다 (data: parts_verified)."""
     project = Path(project)
@@ -380,7 +382,7 @@ def _compare_missing(project, rid, data=None):
     iface = _from_mech(project, rid)
     groups = sorted(p.parent for p in tmp.glob("compare_*/compare.yaml"))
     if not groups:  # 단일 비교표 (하위 호환). 그룹 폴더가 있으면 그룹이 이기고 옛 단일 파일은 무시
-        return _compare_group_missing(project, tmp, ds / f"compare_{rid}.html", interface=iface)[0]
+        return _compare_group_missing(project, tmp, ds / f"compare_{rid}.html", interface=iface, battery_env=battery_env)[0]
     # 부품 → 기대 그룹 이름: Connector는 중분류별 (subclass 없는 예전 부품은 분류 그대로)
     cls = {p["mpn"]: (f"Connector-{p['subclass']}" if p.get("part_class") == "Connector" and p.get("subclass") else p.get("part_class"))
            for p in (data or {}).get("parts") or []}
@@ -388,7 +390,7 @@ def _compare_missing(project, rid, data=None):
     for g in groups:
         c = g.name[len("compare_"):]
         pair = c.startswith("Pair-")
-        why, cmp = _compare_group_missing(project, g, ds / f"compare_{rid}_{c}.html", "Pair" if pair else c.split("-")[0], iface and not pair)
+        why, cmp = _compare_group_missing(project, g, ds / f"compare_{rid}_{c}.html", "Pair" if pair else c.split("-")[0], iface and not pair, battery_env)
         if why:
             return why
         mp = [p.get("mpn") for p in cmp.get("parts") or []]
@@ -476,7 +478,8 @@ def _check_parts_artifact(project, rel, st, rid=None, req=None):
             err = _methods_missing(project, rid)
             if err:
                 return err
-        return _compare_missing(project, rid, data)
+        new = bool(req and req["topic"] == "parts.select" and str(req.get("created", ""))[:10] >= METHODS_FROM)
+        return _compare_missing(project, rid, data, battery_env=new)
     return None
 
 

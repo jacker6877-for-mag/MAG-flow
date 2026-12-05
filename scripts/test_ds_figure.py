@@ -109,6 +109,34 @@ class PureTest(unittest.TestCase):
         self.assertIn("(원문 .137 in)", d._cell_html(inch, "ok", Path("."), 0))
         self.assertTrue(d._same(inch, {"value": 3.4798, "unit": "mm", "inch": ".137"}))
 
+    def test_battery_calc(self):
+        def cell(v):
+            return {"value": v, "unit": "mm", "page": 1, "quote": "q"}
+        def row(i, **v):
+            return {"id": i, "cells": {m: {"value": x, "unit": "mm" if i != "capacity_mah" else "mAh"} for m, x in v.items()}}
+        cmp = {"part_class": "Battery", "parts": [{"mpn": "S"}, {"mpn": "B"}],
+               "conditions": {"battery_envelope_mm": [40, 20, 6], "runtime_h": 8, "avg_current_ma": 100},
+               "rows": [row("pkg_l", S=30, B=50), row("pkg_w", S=20, B=20), row("pkg_h", S=5, B=5),
+                        row("capacity_mah", S=500, B=2000)]}
+        got = d.battery_calc(cmp)
+        self.assertEqual(d.rules()["battery"]["discharge_margin"], 0.8)   # 값은 규칙 파일에서
+        self.assertEqual(got["S"]["required_mah"], 1000.0)               # 8 * 100 / 0.8
+        self.assertTrue(got["S"]["fits_envelope"])
+        self.assertFalse(got["B"]["fits_envelope"])
+        self.assertEqual(got["S"]["capacity_margin"], -500.0)
+        self.assertEqual(got["B"]["capacity_margin"], 1000.0)
+        rot = json.loads(json.dumps(cmp))                                 # L·W 회전 허용: 20x40 부품도 40x20 공간에
+        rot["rows"][0]["cells"]["S"]["value"], rot["rows"][1]["cells"]["S"]["value"] = 20, 40
+        self.assertTrue(d.battery_calc(rot)["S"]["fits_envelope"])
+        self.assertEqual(d.battery_picks(cmp), {"space": "S", "capacity": "B"})
+        nort = json.loads(json.dumps(cmp))
+        del nort["conditions"]["runtime_h"]                               # 사용 시간 없음: unresolved + 경고
+        got = d.battery_calc(nort)
+        self.assertIsNone(got["S"]["required_mah"])
+        self.assertTrue(d.battery_warnings(nort))
+        self.assertIn("required_mah", d._battery_html(nort, ["S", "B"]))
+        self.assertIn("PART-K-BAT01", d._battery_html(cmp, ["S", "B"]))
+
     def test_out_ok(self):
         P = d.REPO / "projects" / "p" / "02-PCB"
         self.assertTrue(d._out_ok(P / "_temp" / "R-1" / "verify.json"))

@@ -53,6 +53,12 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
 9. **순위·선정 과정.** `ranking [{mpn, rank, reason}]` — 정책 단계 → 판정 → 조건 여유 → 재고 → 양산 수량 구간 단가 순. 최상위 `considered[]`에 검색에서 본 부품까지 전부 `{mpn, manufacturer, found_by: claude|codex|previous, outcome: candidate|excluded, reason, source{url, date}}` (결과 `parts`의 MPN은 모두 `outcome: candidate`).
 10. **검사.** 쓴 YAML이 계약 검사 규칙(`shared/contracts/parts.md` "검사 규칙")을 모두 지키는지 스스로 확인한다. 게시판이 `scripts/check_parts_verified.py`로 다시 검사하고, 틀리면 재시도로 돌려보낸다.
 
+## 배터리 (`part_class: Battery`)
+- 기구가 준 배터리 공간이 필요하다: compare.yaml `conditions.battery_envelope_mm: [L, W, H]`(mech 요청에서), `runtime_h`·`avg_current_ma`(spec·요청, 값마다 근거). **공간이 없으면** 결과 `status: blocked` + `missing: [{kind: battery_envelope, why: "기구 배터리 공간 L×W×H 필요"}]` — 공간 비교를 건너뛰거나 가정하지 않는다. 게시판도 2026-12-06 이후 parts.select의 Battery 그룹에 `battery_envelope_mm`이 없으면 승인 카드를 거부한다.
+- 사용 시간·전류가 없으면 `required_mah`는 unresolved이고 HTML에 경고가 뜬다(카드는 낼 수 있다, 승인 질문에 "필요 용량 미계산" 표시).
+- `fits_envelope`·`required_mah`·`capacity_margin`은 `ds_figure.py html`이 계산해 식·입력과 함께 표에 넣는다(칸을 쓰지 않는다). 여유 계수는 규칙 PART-K-BAT01(`rules/parts-compare.md`, 사용자 조정 가능 L2).
+- 승인 카드: HTML이 보여 주는 "공간 우선"(들어가는 것 중 최대 용량)과 "용량 우선"(필요 용량을 채우는 것 중 최소 용량)이 **다르면** 둘 다 선택지에 넣고 `(공간 우선)`·`(용량 우선)`을 붙인다. 같으면 하나로 진행.
+
 ## Codex 동반 탐색 (`parts.select`)
 - **1차 실행**에서 지시문에 "Codex 동시 탐색: … 진행 중"이 있으면: 절차 1~2(+가능하면 3)로 만든 자기 후보(MPN, 제조사, 추천 이유와 계약 형식의 검증 데이터 전체: 값마다 출처, 후보마다 `datasheet.url`)를 `<P>/02-PCB/_temp/<req_id>/claude_candidates.yaml`에 쓰고, `requests` 없이 `status: waiting`으로 끝낸다. Codex 결과는 보지 않는다(독립 탐색).
 - **재개**(지시문 "하위 요청 결과:"에 `codex.parts_select`)되면 `<P>/02-PCB/_temp/<req_id>/codex_candidates.yaml`을 읽어 내 후보와 합친다. 내 후보 값은 `claude_candidates.yaml` 것을 같은 출처로 그대로 쓴다. 웹 조회는 (a) Codex만 찾은 후보, (b) Claude·Codex 값이 충돌하는 항목, (c) 1차에 기록하지 않은 단계 4·6 항목(재고·수명주기·LCSC·JLC 분류·구매 정보·패키지·풋프린트)에만 한다. 1차에서 단계 3으로 이미 확인한 값은 다시 찾지 않는다. 같은 날 재개하면 `claude_candidates.yaml`에 오늘 날짜로 기록된 값은 단계 1의 "오늘 조회"로 친다.

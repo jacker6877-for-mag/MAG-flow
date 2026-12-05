@@ -79,6 +79,78 @@ def _lab(cmp) -> dict:
     return labels(cmp.get("part_class"), cmp.get("subclass"), cmp.get("pair_kind") if cmp.get("pair") else None)
 
 
+# ---- 배터리 계산 행 (PART-K-BAT01: 여유 계수는 rules/parts-compare.md에서 읽는다) ----
+
+def _cv(x):
+    """조건 값: 숫자 또는 {value: 숫자}."""
+    return x.get("value") if isinstance(x, dict) else x
+
+
+def _cellnum(cmp, rid, m):
+    """칸의 숫자 하나. 치수는 최악값(max 우선), 없으면 typ/value."""
+    for r in cmp.get("rows") or []:
+        if r["id"] == rid:
+            c = (r.get("cells") or {}).get(m) or {}
+            v = next((c[k] for k in ("max", "typ", "value", "min") if isinstance(c.get(k), (int, float))), None)
+            return v
+    return None
+
+
+def battery_calc(cmp) -> dict:
+    """{mpn: {fits_envelope, required_mah, capacity_margin}} — 계산할 수 없는 값은 None."""
+    cond = cmp.get("conditions") or {}
+    env = _cv(cond.get("battery_envelope_mm"))
+    rt, ma = _cv(cond.get("runtime_h")), _cv(cond.get("avg_current_ma"))
+    req = round(rt * ma / rules()["battery"]["discharge_margin"], 3) if isinstance(rt, (int, float)) and isinstance(ma, (int, float)) else None
+    out = {}
+    for p in cmp.get("parts") or []:
+        m = p["mpn"]
+        L, W, H = (_cellnum(cmp, k, m) for k in ("pkg_l", "pkg_w", "pkg_h"))
+        fits = None
+        if env and None not in (L, W, H):
+            fits = H <= env[2] and ((L <= env[0] and W <= env[1]) or (L <= env[1] and W <= env[0]))  # 평면 회전 허용
+        cap = _cellnum(cmp, "capacity_mah", m)
+        out[m] = {"fits_envelope": fits, "required_mah": req,
+                  "capacity_margin": None if req is None or cap is None else round(cap - req, 3)}
+    return out
+
+
+def battery_picks(cmp) -> dict:
+    """공간 우선(들어가는 것 중 최대 용량), 용량 우선(필요 용량을 채우는 것 중 최소 용량). 없으면 None."""
+    calc = battery_calc(cmp)
+    cap = {m: _cellnum(cmp, "capacity_mah", m) for m in calc}
+    fit = [m for m in calc if calc[m]["fits_envelope"] and cap[m] is not None]
+    ok = [m for m in calc if calc[m]["capacity_margin"] is not None and calc[m]["capacity_margin"] >= 0]
+    return {"space": max(fit, key=lambda m: cap[m]) if fit else None,
+            "capacity": min(ok, key=lambda m: cap[m]) if ok else None}
+
+
+def battery_warnings(cmp) -> list[str]:
+    cond = cmp.get("conditions") or {}
+    w = []
+    if not _cv(cond.get("battery_envelope_mm")):
+        w.append("battery_envelope_mm 없음: 공간 적합(fits_envelope) 계산 불가")
+    if not isinstance(_cv(cond.get("runtime_h")), (int, float)) or not isinstance(_cv(cond.get("avg_current_ma")), (int, float)):
+        w.append("runtime_h·avg_current_ma 없음: required_mah unresolved (사용 시간과 평균 전류 필요)")
+    return w
+
+
+def _battery_html(cmp, mpns) -> str:
+    calc, cond = battery_calc(cmp), cmp.get("conditions") or {}
+    f = rules()["battery"]["discharge_margin"]
+    td = lambda v: "<td class='warn'>unresolved</td>" if v is None else f"<td>{H.escape(str(v))}</td>"
+    inputs = (f"runtime_h={_cv(cond.get('runtime_h'))}, avg_current_ma={_cv(cond.get('avg_current_ma'))}, "
+              f"discharge_margin={f} (PART-K-BAT01), envelope={_cv(cond.get('battery_envelope_mm'))} mm")
+    rows = "".join(f"<tr><th>{k}</th>{''.join(td(calc[m][k]) for m in mpns)}</tr>" for k in ("fits_envelope", "required_mah", "capacity_margin"))
+    pk = battery_picks(cmp)
+    pick = (f"<p>(공간 우선) {H.escape(str(pk['space']))} / (용량 우선) {H.escape(str(pk['capacity']))}</p>"
+            if pk["space"] != pk["capacity"] else "")
+    warn = "".join(f"<p class='mis'>⚠ {H.escape(x)}</p>" for x in battery_warnings(cmp))
+    return (f"<h3>Battery computed rows</h3>{warn}<table><tr><th>Item</th>{''.join(f'<th>{H.escape(m)}</th>' for m in mpns)}</tr>{rows}</table>"
+            f"<p><small>required_mah = runtime_h × avg_current_ma / discharge_margin; fits_envelope: pkg_l·pkg_w·pkg_h ≤ envelope "
+            f"(L·W both orientations); capacity_margin = capacity_mah − required_mah<br>{H.escape(inputs)}</small></p>{pick}")
+
+
 # ---- 정규화 ----
 
 def norm(s) -> str:
@@ -447,7 +519,7 @@ td img{{width:100%;height:auto}}td{{width:{100 // (len(mpns) + 1)}%}}small{{colo
 <h2>{H.escape(str(cmp.get('title') or '부품 비교'))} — {H.escape(str(cmp.get('req_id')))}</h2>{top}
 <h3>검토한 부품</h3><table><tr><th>부품명</th><th>제조사</th><th>사유</th></tr>{cons}</table>
 <h3>비교표</h3><table><tr><th>Item</th>{''.join(f"<th>{H.escape(m)}</th>" for m in mpns)}</tr>{''.join(body)}</table>
-{mis_html}"""
+{_battery_html(cmp, mpns) if cmp.get("part_class") == "Battery" else ""}{mis_html}"""
     _out(out).write_text(doc, encoding="utf-8")
     return f"{out} (원문 미일치 {v['counts'].get('fail', 0)}, 불일치 {len(mism)})"
 

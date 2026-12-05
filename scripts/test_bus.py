@@ -2067,6 +2067,18 @@ class CompareGroupTest(BusTestBase):
         self.group("Connector-Pogo", ["B"], subclass="PinHeader")  # compare.yaml subclass가 폴더와 다름
         self.assertIn("subclass", self.missing())
 
+    def test_battery_envelope_required(self):
+        self.data = {"parts": [{"mpn": "A", "part_class": "Battery", "core": True, "approval": {"by": "pending"}}]}
+        self.group("Battery", ["A"], figs=())
+        old = self.flow._compare_missing(self.p, self.rid, self.data)
+        self.assertIsNone(old)  # 2026-12-06 이전 요청은 하위 호환
+        got = self.flow._compare_missing(self.p, self.rid, self.data, battery_env=True)
+        self.assertIn("battery_envelope_mm", got)
+        self.group("Battery", ["A"], figs=(), conditions={"battery_envelope_mm": [40, 20, 6]})
+        self.assertIsNone(self.flow._compare_missing(self.p, self.rid, self.data, battery_env=True))
+        self.group("Battery", ["A"], figs=(), conditions={"battery_envelope_mm": [40, 20, 6], "runtime_h": 8})  # runtime 빠짐은 거부 아님
+        self.assertIsNone(self.flow._compare_missing(self.p, self.rid, self.data, battery_env=True))
+
     def test_pair_group_required(self):
         self.data = {"parts": [{"mpn": "A", "part_class": "LDO", "core": True, "approval": {"by": "pending"}},
                                {"mpn": "B", "part_class": "Speaker", "core": True, "approval": {"by": "pending"}}],

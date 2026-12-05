@@ -1,4 +1,7 @@
 import copy
+import os
+import subprocess
+import sys
 import math
 import tempfile
 import unittest
@@ -151,3 +154,28 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CliT(unittest.TestCase):
+    def run_cli(self, script, *args):
+        return subprocess.run([sys.executable, str(Path(__file__).parent / script), *map(str, args)],
+                              capture_output=True, text=True, encoding="utf-8",
+                              env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+
+    def test_cli_dxf_and_check_and_find(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            part = d / "p.dxf"
+            self.assertEqual(self.run_cli("mech_dxf.py", "part", FIX, part).returncode, 0)
+            self.assertEqual(self.run_cli("check_pcb_part.py", FIX, part).returncode, 0)  # 기존 형식 유지
+            self.assertEqual(self.run_cli("check_pcb_part.py", "find", "NO-SUCH-MPN-XYZ").returncode, 1)
+            self.assertEqual(self.run_cli("check_pcb_part.py", "register", "NO-SUCH-MPN-XYZ", d).returncode, 1)
+            iface = d / "interface.yaml"
+            iface.write_text(yaml.safe_dump({"version": 1, "boards": [{
+                "id": "main", "outline": [{"line": [[0, 0], [10, 0]]}, {"line": [[10, 0], [10, 10]]},
+                                          {"line": [[10, 10], [0, 10]]}, {"line": [[0, 10], [0, 0]]}],
+                "fixed_parts": [{"ref": "J1", "x": 5, "y": 5, "side": "top", "rot": 0, "dxf": "p.dxf"}]}]}), encoding="utf-8")
+            self.assertEqual(self.run_cli("mech_dxf.py", "outline", iface, "main", d / "o.dxf").returncode, 0)
+            r = self.run_cli("mech_dxf.py", "placement", iface, "main", d / "pl.dxf", "--root", d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue((d / "o.dxf").is_file() and (d / "pl.dxf").is_file())

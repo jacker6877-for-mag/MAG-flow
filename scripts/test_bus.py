@@ -2,6 +2,7 @@
 import copy
 import json
 import multiprocessing
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,16 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(st["gate_pinmap"]["needs"], ["pinmap", "fit_report"])
         self.assertEqual(self.reg["artifacts"]["placement.dxf"], {"writer": "mech"})
         self.assertEqual(self.reg["artifacts"]["fit_report.json"], {"writer": "mech"})
-        self.assertIn("Bash(python scripts/fusion/measure.py:*)", self.reg["agents"]["mech"]["allowed_tools"])
+        want = ["Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)",
+                "Bash(python scripts/fusion/measure.py:*)", "Bash(python scripts/check_interface.py:*)",
+                "Bash(python scripts/check_pcb_part.py:*)", "Bash(python scripts/mech_check.py:*)",
+                "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/mech_dxf.py:*)",
+                "Bash(python scripts/case_features.py:*)"]
+        self.assertEqual(self.reg["agents"]["mech"]["allowed_tools"], want)
+        # 에이전트 정의 frontmatter의 Bash 패턴과 같은 집합이어야 한다
+        fm = (Path(__file__).resolve().parent.parent / ".claude/agents/mech.md").read_text(encoding="utf-8").split("---")[1]
+        tools = next(l for l in fm.splitlines() if l.startswith("tools:"))
+        self.assertEqual(set(re.findall(r"Bash\([^)]*\)", tools)), set(want))
 
     def test_stage_topics(self):
         t = self.reg["topics"]

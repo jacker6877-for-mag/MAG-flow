@@ -7,10 +7,10 @@ from pathlib import Path
 import yaml
 
 try:
-    from scripts.check_interface import outline_points, _inside
+    from scripts.check_interface import outline_points, _inside, default_root
     from scripts.mech_dxf import place_point
 except ImportError:
-    from check_interface import outline_points, _inside
+    from check_interface import outline_points, _inside, default_root
     from mech_dxf import place_point
 
 GAP = 0.2          # MECH-S07 노출 부품 개구부 한쪽 틈
@@ -140,3 +140,17 @@ def case_features(iface, root):
                     "rule": "MECH-S07/S04"})
     # 적용 순서(case_lib 전제): 합치기(boss, pcb_rib) → 컷(opening, pocket). 리브가 개구부를 다시 메우지 않게
     return sorted(out, key=lambda f: ORDER[f["kind"]])
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+    ap = argparse.ArgumentParser(description="사용: python scripts/case_features.py <interface.yaml> <out features.json> [--root R]")
+    ap.add_argument("yaml")
+    ap.add_argument("out")
+    ap.add_argument("--root")
+    a = ap.parse_args()
+    root = Path(a.root) if a.root else default_root(a.yaml)
+    feats = case_features(yaml.safe_load(Path(a.yaml).read_text(encoding="utf-8")), root)
+    Path(a.out).write_text(json.dumps(feats, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"features {len(feats)}")

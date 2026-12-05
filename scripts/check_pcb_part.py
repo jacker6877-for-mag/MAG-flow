@@ -1,5 +1,7 @@
 """부품 치수 파일(<mpn>.dims.yaml, shared/contracts/pcb_part.md) 검사와 공용 라이브러리.
 사용: python scripts/check_pcb_part.py <dims.yaml> [<part.dxf>]   종료 코드: 0 = 통과, 1 = 오류
+     python scripts/check_pcb_part.py find <mpn>              라이브러리 폴더 경로 출력, 없으면 exit 1
+     python scripts/check_pcb_part.py register <mpn> <src_dir>  검사 후 라이브러리에 등록(실패 exit 1)
 """
 import shutil
 from datetime import datetime
@@ -133,6 +135,18 @@ def register(mpn, src_dir):
 
 
 if __name__ == "__main__":
-    e = check(yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8")), sys.argv[2] if len(sys.argv) > 2 else None)
-    print("\n".join(e) or "통과")
+    a = sys.argv[1:]
+    if a[:1] == ["find"] and len(a) == 2:
+        f = find_library(a[1])
+        print(f or "없음")
+        sys.exit(0 if f else 1)
+    if a[:1] == ["register"] and len(a) == 3:
+        try:
+            print(register(a[1], a[2]))
+        except ValueError as ex:
+            print(ex)
+            sys.exit(1)
+        sys.exit(0)
+    e = check(yaml.safe_load(Path(a[0]).read_text(encoding="utf-8")), a[1] if len(a) > 1 else None)
+    print(chr(10).join(e) or "통과")
     sys.exit(1 if e else 0)

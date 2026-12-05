@@ -1,4 +1,7 @@
 import copy
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,6 +35,14 @@ class T(unittest.TestCase):
 
     def of(self, kind, f=None):
         return [x for x in (f or self.feats()) if x["kind"] == kind]
+
+    def test_cli_writes_json(self):
+        (self.root / "interface.yaml").write_text(yaml.safe_dump(self.iface), encoding="utf-8")
+        out = self.root / "f.json"
+        r = subprocess.run([sys.executable, str(Path(cf.__file__)), str(self.root / "interface.yaml"), str(out), "--root", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8")), json.loads(json.dumps(self.feats())))
 
     def test_boss_per_hole(self):
         b = self.of("boss")

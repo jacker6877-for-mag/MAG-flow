@@ -1,4 +1,5 @@
-"""yaml(dims·interface)에서 DXF를 직접 쓴다 (ezdxf). 레이어: BODY PADS CENTER PIN1 HOLES.
+"""사용: python scripts/mech_dxf.py part <dims.yaml> <out.dxf> | outline <interface.yaml> <board_id> <out.dxf> | placement <interface.yaml> <board_id> <out.dxf> [--root R]
+yaml(dims·interface)에서 DXF를 직접 쓴다 (ezdxf). 레이어: BODY PADS CENTER PIN1 HOLES.
 부품 DXF는 부품 원점(패드 패턴 중심) 기준, 배치 DXF는 보드 좌표.
 """
 import math
@@ -76,3 +77,24 @@ def placement_dxf(board, root, out):
                 msp.add_line(pt(tuple(e.dxf.start)), pt(tuple(e.dxf.end)), dxfattribs=at)
         msp.add_point((part["x"], part["y"]), dxfattribs={"layer": "CENTER"})
     d.saveas(out)
+
+
+if __name__ == "__main__":
+    import argparse
+    import yaml
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("cmd", choices=["part", "outline", "placement"])
+    ap.add_argument("src")
+    ap.add_argument("rest", nargs="+")  # part: out / 그 외: board_id out
+    ap.add_argument("--root")
+    a = ap.parse_args()
+    y = yaml.safe_load(Path(a.src).read_text(encoding="utf-8"))
+    if a.cmd == "part":
+        part_dxf(y, a.rest[0])
+    else:
+        board = next(b for b in y["boards"] if b["id"] == a.rest[0])
+        if a.cmd == "outline":
+            outline_dxf(board, a.rest[1])
+        else:
+            from check_interface import default_root
+            placement_dxf(board, Path(a.root) if a.root else default_root(a.src), a.rest[1])

@@ -292,7 +292,13 @@ def _check_result(project, reg, req, owner):
     rq = res.get("requests", [])
     if not isinstance(rq, list) or not all(_request_ok(x) for x in rq):
         return None, "결과 JSON 오류: requests 형식"
-    if st == "waiting" and not rq and not (req.get("companion") and not req.get("resume_kind")):  # Codex 동반 요청을 기다리는 waiting은 requests가 없다
+    codex_wait = bool(req.get("companion") and (not req.get("resume_kind") or req.get("companion_deferred")))  # Codex 동반 요청을 기다리는 waiting은 requests가 없다
+    if st == "waiting" and not rq and _companion_due(req) and not req.get("resume_kind"):  # 방식 단계가 끝난 첫 실행: 게시판이 Codex를 띄운다
+        err = _methods_missing(project, req["req_id"], req=req)
+        if err:
+            return None, f"결과 JSON 오류: waiting인데 방식 단계가 안 끝남 ({err})"
+        codex_wait = True
+    if st == "waiting" and not rq and not codex_wait:
         return None, "결과 JSON 오류: waiting인데 requests 없음"
     if st == "needs_approval":
         ap = res.get("approvals")
@@ -431,8 +437,35 @@ def _compare_missing(project, rid, data=None, battery_env=False):
 METHODS_FROM = "2026-12-06"  # 이 날짜 이후 만든 parts.select만 방식 카드(methods.yaml) 필수, 이전 요청은 하위 호환
 
 
-def _methods_missing(project, rid, need_choice=True):
-    """02-PCB/_temp/<rid>/methods.yaml 검사. 오류 문구 또는 None. need_choice: 모든 기능에 choice가 있어야 함."""
+def _new_select(req):
+    return bool(req and req["topic"] == "parts.select" and str(req.get("created", ""))[:10] >= METHODS_FROM)
+
+
+def _companion_due(req):
+    """방식 단계가 끝나면 게시판이 Codex 동반 요청을 띄워야 하는데 아직 안 띄운 요청."""
+    return bool(req.get("companion_deferred") and not req.get("companion") and not req.get("companion_skip"))
+
+
+def _start_companion(project, reg, req, agents, agents_dir, extra=""):
+    """호출자가 state_lock을 잡고 있어야 한다. goal에 방식 choice를 넣어 Codex 동반 요청을 올린다."""
+    lines = []
+    try:
+        data = yaml.safe_load(bus_core._retry(lambda: (Path(project) / "02-PCB" / "_temp" / req["req_id"] / "methods.yaml").read_text(encoding="utf-8")))
+        lines = [f"- {x.get('function')}: {str(x['choice']).strip()}" for x in data["functions"]
+                 if isinstance(x, dict) and isinstance(x.get("choice"), str) and x["choice"].strip()]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+        pass
+    goal = req["goal"] + "\n\n정해진 방식 (이 방식의 후보만 찾는다):\n" + "\n".join(lines + ([extra] if extra else []))
+    kid, why = _post(project, reg, "codex.parts_select", _owner(reg, req["topic"]), req["inputs"], goal,
+                     parent=req, agents=agents, agents_dir=agents_dir)
+    if kid is None:
+        req["companion_skip"] = why
+    else:
+        req["companion"] = kid["req_id"]
+
+
+def _methods_missing(project, rid, need_choice=True, req=None):
+    """02-PCB/_temp/<rid>/methods.yaml 검사. 오류 문구 또는 None. need_choice: 모든 기능에 choice가 있어야 함. req가 있으면 decided_by: user의 사용자 답 이력도 본다."""
     f = Path(project) / "02-PCB" / "_temp" / rid / "methods.yaml"
     try:
         data = yaml.safe_load(bus_core._retry(lambda: f.read_text(encoding="utf-8")))
@@ -448,6 +481,9 @@ def _methods_missing(project, rid, need_choice=True):
         bad = [str(x.get("function")) for x in fns if x.get("decided_by") not in ("user", "request")]  # 에이전트가 혼자 정하지 못하게
         if bad:
             return f"methods.yaml decided_by(user|request) 아님: {', '.join(bad)}"
+        if req is not None and any(x.get("decided_by") == "user" for x in fns) and not any(
+                h.get("by") == "user" and str(h.get("detail", "")).startswith("사용자 답") for h in req.get("history", [])):
+            return "methods.yaml에 decided_by: user가 있는데 방식 카드에 대한 사용자 답 기록이 없음"  # 에이전트가 카드 없이 사용자 결정을 쓰지 못하게
     return None
 
 
@@ -475,7 +511,7 @@ def _check_parts_artifact(project, rel, st, rid=None, req=None):
         if data.get("considered") is None:
             return "핵심 부품 승인 카드인데 considered[](선정 과정) 없음"
         if req and req["topic"] == "parts.select" and str(req.get("created", ""))[:10] >= METHODS_FROM:
-            err = _methods_missing(project, rid)
+            err = _methods_missing(project, rid, req=req)
             if err:
                 return err
         new = bool(req and req["topic"] == "parts.select" and str(req.get("created", ""))[:10] >= METHODS_FROM)
@@ -526,6 +562,10 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
         while r:
             ancestors.add(r["req_id"])
             r = bus_core.load(project, r["parent"]) if r.get("parent") else None
+        if _companion_due(req) and not _methods_missing(project, rid, req=req):
+            _start_companion(project, reg, req, agents, agents_dir)
+            if req.get("companion"):
+                req["waiting_on"].append(req["companion"])
         for item in res.get("requests", []):
             child, why = _post(project, reg, item["topic"], owner, item["inputs"], item["goal"],
                                parent=req, agents=agents, agents_dir=agents_dir)
@@ -694,6 +734,10 @@ def _companion_line(req, pre) -> str:
     if req.get("companion"):
         return (f"Codex 동시 탐색: {req['companion']} 진행 중. 자기 후보를 {pre}/02-PCB/_temp/{req['req_id']}/"
                 "claude_candidates.yaml 에 쓰고 requests 없이 status: waiting 으로 끝낸다.\n")
+    if req.get("companion_deferred"):
+        return ("Codex 동시 탐색은 방식 단계가 끝난 뒤 게시판이 시작한다(지금 시작하지 않음). 지금은 방식 단계만 한다: "
+                "methods.yaml을 쓰고, 사용자 결정이 필요하면 method-select 카드로 끝낸다. 모든 기능이 요청에서 정해졌으면(decided_by: request) "
+                f"자기 후보를 {pre}/02-PCB/_temp/{req['req_id']}/claude_candidates.yaml 에 쓰고 requests 없이 status: waiting 으로 끝낸다.\n")
     if req.get("companion_skip"):
         return f"Codex 동시 탐색 없음: {req['companion_skip']}. Claude 후보만으로 진행하고 checks에 codex-cross-check skip을 남긴다.\n"
     return ""
@@ -714,6 +758,9 @@ def _message(project, req):
         parts.append(f"사용자 수정 요청: {req.get('answer_note')}")
     if kind in ("answer", "limit"):
         parts.append(f"사용자 답: {', '.join(req.get('answers') or [])}")
+        kid = bus_core.load(project, req["companion"]) if req.get("companion_deferred") and req.get("companion") else None
+        if kid and not bus_core.is_closed(kid) and kind == "answer":  # 방식 카드 답으로 막 시작한 Codex 동반 요청
+            parts.append(_companion_line(req, pre).rstrip())
         if req.get("answer_note"):
             parts.append(f"사용자 메모: {req['answer_note']}")
     kids = req.get("waiting_on", [])
@@ -774,18 +821,18 @@ def _launch_one(project, reg, launcher, req, procs, agents=None, agents_dir: Pat
         except Exception as e:  # 어떤 경로도 요청을 claimed로 남기지 않는다
             _fail(project, reg, req, f"agents.yaml 오류: {e}")
             return False
+    codex = reg["topics"].get(req["topic"], {}).get("cross_check") == "codex"
     if "companion" not in req:  # 첫 실행에서만: 재시도·재개가 하위 요청을 또 만들지 않는다
         req["companion"] = None
-        if reg["topics"].get(req["topic"], {}).get("cross_check") == "codex":
+        if codex:
             if codex_exe() is None:
                 req["companion_skip"] = "codex 실행 파일 없음"
+            elif _new_select(req):  # 방식이 정해진 뒤에 띄운다: 방식 카드 답 재개 또는 methods 완성 뒤 waiting 때
+                req["companion_deferred"] = True
             else:
-                kid, why = _post(project, reg, "codex.parts_select", _owner(reg, req["topic"]), req["inputs"],
-                                 req["goal"], parent=req, agents=agents, agents_dir=agents_dir)
-                if kid is None:
-                    req["companion_skip"] = why
-                else:
-                    req["companion"] = kid["req_id"]
+                _start_companion(project, reg, req, agents, agents_dir)
+    elif _companion_due(req) and req.get("resume_kind") == "answer" and not _methods_missing(project, rid, need_choice=False):
+        _start_companion(project, reg, req, agents, agents_dir, "사용자 답: " + ", ".join(req.get("answers") or []))
     req["session_id"] = req.get("session_id") or str(uuid.uuid4())
     req["runs"] = req.get("runs", 0) + 1
     req["task_id"] = f"{rid}.{req['runs']}"

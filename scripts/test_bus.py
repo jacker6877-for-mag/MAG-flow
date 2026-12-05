@@ -2211,6 +2211,12 @@ class CompanionTest(BusTestBase):
         self.flow.codex_exe = self._exe
         super().tearDown()
 
+    def post(self, topic, inputs, frm="user"):
+        req = super().post(topic, inputs, frm)
+        req["created"] = "2026-12-05T09:00:00+09:00"  # METHODS_FROM 이전 흐름: 첫 실행에 바로 Codex 동반
+        bus_core.save(self.p, req)
+        return req
+
     def go(self, parts, codex=None, topic="parts.select"):
         self.script({topic: parts, "codex.parts_select": codex or [self.CODEX_DONE]})
         req = self.post(topic, [self.SPEC])
@@ -2288,6 +2294,87 @@ class CompanionTest(BusTestBase):
         got = self.get(req)
         self.assertEqual(got["status"], "failed")
         self.assertIn("waiting인데 requests 없음", got["detail"])
+
+
+class MethodCompanionTest(BusTestBase):
+    """METHODS_FROM 이후 parts.select: Codex 동반 탐색은 방식 단계가 끝난 뒤, goal에 방식 choice를 넣어 시작한다."""
+    M = "02-PCB/_temp/{}/methods.yaml"
+    CARD = {"status": "needs_approval", "approvals": [{"id": "method-select", "multi": True, "question": "q", "options": ["mic: I2S"]}],
+            "artifacts": []}
+
+    def setUp(self):
+        super().setUp()
+        self._exe = self.flow.codex_exe
+        self.flow.codex_exe = lambda: "codex"
+        for rel, data in ((CompanionTest.OK, yaml.safe_dump(approved(), allow_unicode=True)), (CompanionTest.CAND, "candidates: []\n")):
+            (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.p / rel).write_text(data, encoding="utf-8")
+
+    def tearDown(self):
+        self.flow.codex_exe = self._exe
+        super().tearDown()
+
+    def methods(self, req, fns):
+        f = self.p / self.M.format(req["req_id"])
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(yaml.safe_dump({"functions": fns}, allow_unicode=True), encoding="utf-8")
+
+    def start(self, parts, fns):
+        self.script({"parts.select": parts, "codex.parts_select": [CompanionTest.CODEX_DONE]})
+        req = self.post("parts.select", [self.SPEC])
+        req["created"] = "2026-12-06T09:00:00+09:00"
+        bus_core.save(self.p, req)
+        self.methods(req, fns)
+        return req
+
+    def test_card_then_answer_starts_companion_with_choices(self):
+        req = self.start([self.CARD, {"status": "waiting"}, CompanionTest.PARTS_DONE],
+                         [{"function": "mic", "choice": ""}, {"function": "wifi", "choice": "내장", "decided_by": "request"}])
+        self.run_idle()
+        self.assertEqual((self.get(req)["status"], self.children(req)), ("needs_approval", []))  # 카드 동안 Codex 없음
+        self.assertIn("방식 단계", self.messages()[0])
+        self.assertNotIn("Codex 동시 탐색: ", self.messages()[0])
+        self.flow.answer(self.p, req["req_id"], ["mic: I2S"])
+        self.run_idle()
+        [kid] = self.children(req)
+        self.assertIn("시험 목표", kid["goal"])
+        self.assertIn("wifi: 내장", kid["goal"])
+        self.assertIn("mic: I2S", kid["goal"])
+        self.assertIn(f"Codex 동시 탐색: {kid['req_id']}", self.messages()[1])
+        self.assertEqual(self.get(req)["status"], "done")
+
+    def test_all_decided_by_request_starts_companion_at_waiting(self):
+        req = self.start([{"status": "waiting"}, CompanionTest.PARTS_DONE],
+                         [{"function": "wifi", "choice": "내장", "decided_by": "request"}])
+        self.run_idle()
+        [kid] = self.children(req)
+        self.assertIn("wifi: 내장", kid["goal"])
+        self.assertEqual((self.get(req)["status"], kid["status"]), ("done", "done"))
+
+    def test_waiting_without_methods_rejected(self):
+        req = self.start([{"status": "waiting"}] * 3, [{"function": "mic", "choice": ""}])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], self.children(req)), ("failed", []))
+        self.assertIn("choice", got["detail"])
+
+    def test_no_codex_skip_from_start(self):
+        self.flow.codex_exe = lambda: None
+        req = self.start([CompanionTest.PARTS_DONE], [{"function": "wifi", "choice": "내장", "decided_by": "request"}])
+        self.run_idle()
+        self.assertIn("Codex 동시 탐색 없음", self.messages()[0])
+        self.assertEqual(self.get(req)["status"], "done")
+
+    def test_decided_by_user_needs_answer_history(self):
+        fns = [{"function": "mic", "choice": "I2S", "decided_by": "user"}]
+        card = {"status": "needs_approval", "approvals": [{"id": "parts-approval", "question": "q", "options": ["x"]}],
+                "artifacts": [{"type": "parts_verified_yaml", "path": CompanionTest.OK, "summary": "s", "index": []}]}
+        req = self.start([card] * 3, fns)
+        d = approved(); d["parts"][0].update(core=True, approval={"by": "pending"})
+        d["considered"] = [{"mpn": p["mpn"], "manufacturer": "x", "found_by": "claude", "outcome": "candidate", "reason": "r"} for p in d["parts"]]
+        (self.p / CompanionTest.OK).write_text(yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+        self.run_idle()
+        self.assertIn("사용자 답", self.get(req)["detail"])
 
 
 class CodexAgentTest(BusTestBase):

@@ -300,12 +300,16 @@ def _check_result(project, reg, req, owner):
         if not (isinstance(first, dict) and _is_str(first.get("question")) and isinstance(first.get("options"), list)
                 and all(_is_str(o) for o in first["options"])):
             return None, "결과 JSON 오류: approvals 형식"
+        if req["topic"] == "parts.select" and first.get("id") == "method-select":  # 방식 카드: 근거 파일 필수
+            err = _methods_missing(project, req["req_id"], need_choice=False)
+            if err:
+                return None, f"방식 카드 오류: {err}"
     want = reg["topics"].get(req["topic"], {}).get("returns")
     if st == "done" and want and not any(a.get("type") == want for a in arts):
         return None, f"결과 JSON 오류: returns 산출물 없음 ({want})"
     for a in arts:
         if a.get("type") == "parts_verified_yaml":
-            err = _check_parts_artifact(project, a["path"], st, req["req_id"])
+            err = _check_parts_artifact(project, a["path"], st, req["req_id"], req)
             if err:
                 return None, f"parts_verified 오류: {err}"
     return res, None
@@ -391,7 +395,27 @@ def _compare_missing(project, rid, data=None):
     return f"승인 대기 핵심 부품이 어느 비교표 그룹에도 없음: {', '.join(pend)}" if pend else None
 
 
-def _check_parts_artifact(project, rel, st, rid=None):
+METHODS_FROM = "2026-12-06"  # 이 날짜 이후 만든 parts.select만 방식 카드(methods.yaml) 필수, 이전 요청은 하위 호환
+
+
+def _methods_missing(project, rid, need_choice=True):
+    """02-PCB/_temp/<rid>/methods.yaml 검사. 오류 문구 또는 None. need_choice: 모든 기능에 choice가 있어야 함."""
+    f = Path(project) / "02-PCB" / "_temp" / rid / "methods.yaml"
+    try:
+        data = yaml.safe_load(bus_core._retry(lambda: f.read_text(encoding="utf-8")))
+    except (OSError, ValueError, yaml.YAMLError):
+        return f"방식 근거 파일 없음 또는 읽기 실패: 02-PCB/_temp/{rid}/methods.yaml"
+    fns = data.get("functions") if isinstance(data, dict) else None
+    if not isinstance(fns, list) or not fns or not all(isinstance(x, dict) for x in fns):
+        return "methods.yaml에 functions[] 없음"
+    if need_choice:
+        empty = [str(x.get("function")) for x in fns if not (isinstance(x.get("choice"), str) and x["choice"].strip())]
+        if empty:
+            return f"methods.yaml에 방식(choice)이 정해지지 않은 기능: {', '.join(empty)}"
+    return None
+
+
+def _check_parts_artifact(project, rel, st, rid=None, req=None):
     """parts_verified YAML 산출물 검사. 오류 문구 또는 None."""
     f = _inside(project, rel)
     if f is None:
@@ -410,6 +434,10 @@ def _check_parts_artifact(project, rel, st, rid=None):
     if st == "needs_approval" and rid and any(p.get("core") is True and p.get("approval", {}).get("by") == "pending" for p in data["parts"]):
         if data.get("considered") is None:
             return "핵심 부품 승인 카드인데 considered[](선정 과정) 없음"
+        if req and req["topic"] == "parts.select" and str(req.get("created", ""))[:10] >= METHODS_FROM:
+            err = _methods_missing(project, rid)
+            if err:
+                return err
         return _compare_missing(project, rid, data)
     return None
 

@@ -1946,6 +1946,55 @@ class PartsResultTest(BusTestBase):
         self.assertTrue(got["detail"].startswith("parts_verified 오류"), got["detail"])
 
 
+class MethodCardTest(BusTestBase):
+    """방식 카드(method-select): methods.yaml 필수, 부품 승인 카드 전 모든 기능 choice 필수 (parts.select)."""
+
+    def setUp(self):
+        super().setUp()
+        for t in self.reg["topics"].values():
+            t.pop("cross_check", None)
+
+    def put(self, rel, data):
+        f = self.p / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(data if isinstance(data, str) else yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+    def run_card(self, topic, card, methods=None, created=None):
+        self.script({topic: [{"status": "needs_approval", "approvals": [card], "artifacts": [] if card["id"] == "method-select" else [
+            {"type": "parts_verified_yaml", "path": PartsResultTest.OK, "summary": "s", "index": []}]}] * 3})
+        d = copy.deepcopy(BASE)
+        d["considered"] = [{"mpn": p["mpn"], "manufacturer": "x", "found_by": "claude", "outcome": "candidate", "reason": "r"}
+                           for p in d["parts"]]
+        self.put(PartsResultTest.OK, d)
+        req = self.post(topic, [self.SPEC])
+        if created:
+            req["created"] = created
+            bus_core.save(self.p, req)
+        if methods is not None:
+            self.put(f"02-PCB/_temp/{req['req_id']}/methods.yaml", methods)
+        self.run_idle()
+        return self.get(req)
+
+    METHOD = {"id": "method-select", "multi": True, "question": "q", "options": ["a: x"]}
+
+    def test_method_card_needs_methods_yaml(self):
+        self.assertEqual(self.run_card("parts.select", self.METHOD)["status"], "failed")
+        got = self.run_card("parts.select", self.METHOD, {"functions": [{"function": "a", "choice": ""}]})
+        self.assertEqual(got["status"], "needs_approval")
+
+    def test_parts_card_needs_choices(self):
+        card = {"id": "parts-approval", "question": "q", "options": ["x"]}
+        got = self.run_card("parts.select", card, {"functions": [{"function": "a", "choice": ""}]})
+        self.assertIn("methods.yaml에 방식(choice)이 정해지지 않은 기능: a", got["detail"])
+        got = self.run_card("parts.select", card)
+        self.assertIn("방식 근거 파일 없음", got["detail"])
+
+    def test_old_request_exempt(self):
+        card = {"id": "parts-approval", "question": "q", "options": ["x"]}
+        got = self.run_card("parts.select", card, created="2026-12-05T10:00:00+09:00")
+        self.assertNotIn("방식", got["detail"])
+
+
 class CompareGroupTest(BusTestBase):
     """분류별 비교표 그룹·interface 부품 검사 (_compare_missing), 수정 요청 (revise)."""
 

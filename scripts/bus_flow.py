@@ -759,8 +759,8 @@ def _message(project, req):
     if kind in ("answer", "limit"):
         parts.append(f"사용자 답: {', '.join(req.get('answers') or [])}")
         kid = bus_core.load(project, req["companion"]) if req.get("companion_deferred") and req.get("companion") else None
-        if kid and not bus_core.is_closed(kid) and kind == "answer":  # 방식 카드 답으로 막 시작한 Codex 동반 요청
-            parts.append(_companion_line(req, pre).rstrip())
+        if kind == "answer" and req.get("companion_deferred") and (req.get("companion_skip") or (kid and not bus_core.is_closed(kid))):
+            parts.append(_companion_line(req, pre).rstrip())  # 방식 카드 답으로 막 시작한 Codex 동반 요청, 또는 시작 실패(skip) 알림
         if req.get("answer_note"):
             parts.append(f"사용자 메모: {req['answer_note']}")
     kids = req.get("waiting_on", [])

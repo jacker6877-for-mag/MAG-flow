@@ -39,7 +39,7 @@ def _figure_paths(r: dict, base) -> dict:
     """도면 그림 값 칸(figure)의 그림 조각 경로 {mpn: 경로}. Codex(cwd=저장소)가 열 수 있게 저장소 기준으로 준다. Claude 값은 넣지 않는다."""
     out = {}
     for m, c in (r.get("cells") or {}).items():
-        f = ds_figure._find_file(base, c["figure"]) if (c or {}).get("figure") else None
+        f = ds_figure._find_file(base, c["figure"], True) if (c or {}).get("figure") else None
         if f:
             f = f.resolve()
             out[m] = f.relative_to(bus_flow.REPO).as_posix() if f.is_relative_to(bus_flow.REPO) else str(f)

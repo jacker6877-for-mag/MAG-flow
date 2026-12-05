@@ -172,13 +172,20 @@ def _cell_numbers(c) -> list:
     return [c[k] for k in KINDS if isinstance(c.get(k), (int, float)) and not isinstance(c.get(k), bool)]
 
 
-def _find_file(base, path):
+def _find_file(base, path, inside=False):
+    """inside: 그림 조각은 compare.yaml 폴더(base) 안의 상대 경로만 (절대 경로·.. 거부)."""
+    if inside:
+        if Path(str(path)).is_absolute():
+            return None
+        b = Path(base or ".").resolve()
+        f = (b / str(path)).resolve()
+        return f if f.is_relative_to(b) and f.is_file() else None
     f = Path(path)
     f = f if f.is_absolute() else (REPO / f if (REPO / f).is_file() else Path(base or ".") / f)
     return f if f.is_file() else None
 
 
-def check_cell(c, texts, base=None) -> tuple[str, str]:
+def check_cell(c, texts, base=None, rid=None) -> tuple[str, str]:
     """칸 하나 기계 확인. (상태, 설명) 상태: ok | figure | figure_read | unresolved | external | no_text | fail.
     quote는 문자열 또는 같은 쪽의 문구 목록. 숫자(min/typ/max)와 value는 quote 안에 그대로 있어야 한다.
     figure(도면 그림 값, quote 없음)는 그림 조각 파일이 있어야 하고 Codex 대조로 확인한다.
@@ -189,10 +196,14 @@ def check_cell(c, texts, base=None) -> tuple[str, str]:
         return "figure", ""
     if c.get("from") == "purchase":  # 주문 품번·재고 등 데이터시트 밖 값: parts_verified 출처를 따른다
         return "external", ""
+    if c.get("figure") and c.get("quote"):
+        return "fail", "figure 칸에 quote 불가 (그림 값은 quote 없음)"
     if c.get("figure"):
+        if rid is not None and rid not in ("pkg_l", "pkg_w", "pkg_h"):
+            return "fail", "figure는 pkg_* 칸만"
         if not (_cell_numbers(c) or isinstance(c.get("value"), (int, float))):
             return "fail", "figure 칸에 값(min/typ/max/value) 없음"
-        return ("figure_read", "") if _find_file(base, c["figure"]) else ("fail", f"그림 조각 파일 없음: {c['figure']}")
+        return ("figure_read", "") if _find_file(base, c["figure"], True) else ("fail", f"그림 조각 파일 없음: {c['figure']}")
     pg, quote = c.get("page"), c.get("quote")
     quotes = quote if isinstance(quote, list) else [quote]
     if not isinstance(pg, int) or not all(isinstance(q, str) and q.strip() for q in quotes):
@@ -231,7 +242,7 @@ def verify(cmp_path) -> dict:
     for rid, r in rows.items():
         for m in mpns:
             c = (r.get("cells") or {}).get(m)
-            st, why = ("fail", "칸 없음") if c is None else check_cell(c, texts.get(m), _base_dir(cmp_path))
+            st, why = ("fail", "칸 없음") if c is None else check_cell(c, texts.get(m), _base_dir(cmp_path), rid)
             res["cells"][f"{rid}|{m}"] = {"status": st, "detail": why}
     for v in res["cells"].values():
         res["counts"][v["status"]] = res["counts"].get(v["status"], 0) + 1
@@ -303,8 +314,8 @@ def diff(cmp_path, codex_path) -> dict:
 
 # ---- HTML ----
 
-def _img(base, path):
-    f = _find_file(base, path)
+def _img(base, path, inside=False):
+    f = _find_file(base, path, inside)
     if f is None:
         return f'<span class="bad">그림 없음: {H.escape(str(path))}</span>'
     return f'<img src="data:image/png;base64,{base64.b64encode(f.read_bytes()).decode()}">'
@@ -334,7 +345,7 @@ def _cell_html(c, st, base, mis_no, href=None, brief=False):
         if c.get("inch") is not None:
             body += f" (원문 {H.escape(str(c['inch']))} in)"
         if c.get("figure"):  # 도면 그림 값: 읽은 값 옆에 도면 조각
-            body += "<br>" + _img(base, c["figure"])
+            body += "<br>" + _img(base, c["figure"], True)
         if c.get("cond") and not brief:
             body += f'<br><small>{H.escape(str(c["cond"]))}</small>'
         if c.get("read_from_graph"):

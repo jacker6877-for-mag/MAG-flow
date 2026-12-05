@@ -82,6 +82,11 @@ class PureTest(unittest.TestCase):
             (d_ / "pkg.png").write_bytes(b"png")
             fig = {"typ": 7.3, "unit": "mm", "page": 2, "loc": "Fig 3", "figure": "pkg.png"}
             self.assertEqual(d.check_cell(fig, [""], d_)[0], "figure_read")
+            self.assertEqual(d.check_cell(fig, [""], d_, "pkg_l")[0], "figure_read")
+            self.assertEqual(d.check_cell(fig, [""], d_, "iq")[0], "fail")                  # pkg_* 밖 행
+            self.assertEqual(d.check_cell({**fig, "quote": "q"}, [""], d_, "pkg_l")[0], "fail")  # quote와 같이 못 씀
+            self.assertEqual(d.check_cell({**fig, "figure": "../x.png"}, [""], d_)[0], "fail")   # 폴더 밖
+            self.assertEqual(d.check_cell({**fig, "figure": str(d_ / "pkg.png")}, [""], d_)[0], "fail")  # 절대 경로
             self.assertEqual(d.check_cell({**fig, "figure": "none.png"}, [""], d_)[0], "fail")  # 조각 파일 없음
             self.assertEqual(d.check_cell({"unit": "mm", "figure": "pkg.png"}, [""], d_)[0], "fail")  # 값 없음
             self.assertIn("data:image/png", d._cell_html(fig, "figure_read", d_, 0))  # 값 옆에 조각 그림

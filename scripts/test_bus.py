@@ -1963,7 +1963,7 @@ class CompareGroupTest(BusTestBase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(data if isinstance(data, str) else yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
 
-    def group(self, cls, mpns, diff=None, figs=("pkg_l",), **extra):
+    def group(self, cls, mpns, diff=None, figs=("pkg_l", "pkg_w", "pkg_h"), **extra):
         g = f"02-PCB/_temp/{self.rid}/compare_{cls}"
         self.put(f"02-PCB/05-Datasheet/compare_{self.rid}_{cls}.html", "<html></html>")
         self.put(f"{g}/compare.yaml", {"part_class": cls, "codex": {"status": "done"}, "parts": [{"mpn": m} for m in mpns], **extra})
@@ -2009,6 +2009,27 @@ class CompareGroupTest(BusTestBase):
         self.assertIn("pkg_l|A", self.missing())
         self.group("LDO", ["A"], interface=True, diff={"mismatch": [], "codex_missing": ["pkg_l|A"]})
         self.assertIn("pkg_l|A", self.missing())
+
+    def test_interface_verify_and_codex_required(self):
+        self.mech_parent()
+        self.group("LDO", ["A"], interface=True)
+        self.group("Connector", ["B"], interface=True)
+        g = self.p / f"02-PCB/_temp/{self.rid}/compare_LDO"
+        ok = (g / "verify.json").read_text(encoding="utf-8")
+        for bad, want in (({"cells": {"pkg_l|A": {"status": "figure_read"}, "pkg_w|A": {"status": "figure_read"}, "pkg_h|A": {"status": "unresolved"}}}, "값 없음/실패"),
+                          ({"form": ["x"], "cells": json.loads(ok)["cells"]}, "verify.json 오류"),
+                          ({"counts": {"fail": 1}, "cells": json.loads(ok)["cells"]}, "verify.json 오류")):
+            (g / "verify.json").write_text(json.dumps(bad), encoding="utf-8")
+            self.assertIn(want, self.missing())
+        (g / "verify.json").write_text(ok, encoding="utf-8")
+        self.assertIsNone(self.missing())
+        self.put(f"02-PCB/_temp/{self.rid}/compare_LDO/compare.yaml", {"part_class": "LDO", "interface": True, "codex": {"status": "skip"}, "parts": [{"mpn": "A"}]})
+        self.assertIn("Codex 대조", self.missing())
+
+    def test_groups_win_over_stale_single(self):
+        self.put(f"02-PCB/_temp/{self.rid}/compare.yaml", {"codex": {"status": "skip"}})  # 옛 단일 표
+        self.group("LDO", ["A"])
+        self.assertIn("어느 비교표 그룹에도 없음: B", self.missing())
 
     def test_single_table_mech_interface(self):
         self.put(f"02-PCB/05-Datasheet/compare_{self.rid}.html", "<html></html>")

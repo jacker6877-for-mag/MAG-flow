@@ -348,9 +348,17 @@ def _compare_group_missing(project, tmp, html, want_class=None, interface=False)
             dif = json.loads((tmp / "diff.json").read_text(encoding="utf-8")) if (tmp / "diff.json").is_file() else {}
         except (OSError, ValueError):
             return "verify.json·diff.json 읽기 실패", None
-        figs = {k for k, v in (ver.get("cells") or {}).items() if v.get("status") == "figure_read" and k.startswith("pkg_")}
-        bad = [m["cell"] for m in dif.get("mismatch", [])] + list(dif.get("codex_missing", []))
-        bad = sorted(set(bad) & figs)
+        if ver.get("form") or (ver.get("counts") or {}).get("fail"):
+            return f"{tmp.name}/verify.json 오류 남음 (form·fail): ds_figure.py verify 통과 필요", None
+        cells = ver.get("cells") or {}
+        names = {f"{k}|{p.get('mpn')}": k for p in cmp.get("parts") or [] for k in ("pkg_l", "pkg_w", "pkg_h")}
+        for k in names:  # interface 부품의 패키지 치수는 데이터시트 값이어야 한다
+            if (cells.get(k) or {}).get("status") not in ("ok", "figure_read"):
+                return f"{tmp.name}: interface 치수 {k} 값 없음/실패: {(cells.get(k) or {}).get('status')}", None
+        figs = {k for k in names if cells[k]["status"] == "figure_read"}
+        if figs and (cx["status"] != "done" or not dif):
+            return f"{tmp.name}: 도면 그림 치수는 Codex 대조(codex.status done + diff.json) 필요", None
+        bad = sorted(set([m["cell"] for m in dif.get("mismatch", [])] + list(dif.get("codex_missing", []))) & figs)
         if bad:  # 그림 읽기 값은 Claude·Codex 두 값이 같아야 통과 (recheck로 넘기지 않는다)
             return f"도면 그림 치수 Claude·Codex 불일치/미추출: {', '.join(bad)} (조각을 다시 잘라 읽고 Codex 재추출 1회, 그래도 다르면 unresolved)", None
     return None, cmp
@@ -364,7 +372,7 @@ def _compare_missing(project, rid, data=None):
     ds = project / check_parts_verified.PATH_PREFIX
     iface = _from_mech(project, rid)
     groups = sorted(p.parent for p in tmp.glob("compare_*/compare.yaml"))
-    if (tmp / "compare.yaml").is_file() or not groups:  # 단일 비교표 (하위 호환)
+    if not groups:  # 단일 비교표 (하위 호환). 그룹 폴더가 있으면 그룹이 이기고 옛 단일 파일은 무시
         return _compare_group_missing(project, tmp, ds / f"compare_{rid}.html", interface=iface)[0]
     cls = {p["mpn"]: p.get("part_class") for p in (data or {}).get("parts") or []}
     seen = set()

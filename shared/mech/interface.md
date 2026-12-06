@@ -16,5 +16,5 @@
 3. 콘셉트 형상과 배치에서 PCB 외곽·두께·위/아래 높이 한도·고정 홀(MECH-S11)·노출 부품 좌표·keepout을 뽑아 `interface.yaml`을 쓴다 (형식 `shared/contracts/interface.md`, 경로는 프로젝트 루트 기준). 위치는 부품 DXF 중심점(패드 패턴 중심)이다.
 4. 외곽 DXF: `python scripts/mech_dxf.py outline <interface.yaml> <board_id> <P>/01-Case/03-PCB/pcb_outline.dxf`.
 5. 검사: `python scripts/check_interface.py <interface.yaml> --root <P>` — exit 1이면 오류를 고치고 다시 한다. 결과를 `checks[]`에 적는다.
-5-1. parts에 배터리 조사(parts.select)를 요청할 때는 goal에 `battery_envelope_mm: [L, W, H]`(mm)를 넣는다. 없으면 parts가 배터리만 조사에서 뺀다.
+5-1. parts에 배터리 조사(parts.select)를 요청할 때는 goal에 `battery_envelope_mm: [L, W, H]`(mm)를 넣는다. 없으면 parts가 배터리만 조사에서 뺀다. 외장 안테나도 같다: 배치 뒤 안테나 자리를 정하고 goal에 `antenna_envelope_mm: [L, W, H]`와 모듈 안테나 커넥터 종류를 넣어 안테나만 parts.select로 요청한다.
 6. 결과: `artifacts[]`에 `{type: interface_yaml, path: 01-Case/03-PCB/interface.yaml, summary}`와 `placement.dxf`. summary에 부품 좌표 요약.

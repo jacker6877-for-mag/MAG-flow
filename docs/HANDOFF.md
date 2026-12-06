@@ -70,7 +70,8 @@
    - 다음: 설계 검토 → 구현 계획 → 구현. 미정 3건(설계 11장)
    - 2026-12-05~06 **기구 에이전트 1단계 구현(브랜치 `mech-core`, 계획 `docs/superpowers/plans/2026-12-05-mech-agent-core.md`)** — Task 1~8·10 완료(interface·DXF·부품 STEP·케이스 기능·측정·버스 주제·에이전트 정의, 6면 이미지·Fusion 멈춤 캡처, KiCad offset 0 확인). Task 9 실측은 **보류**: parts.select 승인 단계에서 사용자 피드백(약 18.3 USD 사용). 기록 `docs/evaluations/2026-12-05_mech-agent-run.md`. 카드 R-20261205-0003은 답하지 않은 채 대기
    - 2026-12-06 **부품 방식 카드·분류 세분화(계획 `docs/superpowers/plans/2026-12-06-method-card.md`, 인터뷰 `docs/design/2026-12-06_method-selection-interview.md`)** — 요구사항은 기능만, parts.select가 부품 조사 전 방식 카드(`rules/parts-methods.md` PART-M, `methods.yaml`), 분류별·커넥터 중분류별 비교 문서, 조합(pair: 스피커+앰프·로터리+택트), 배터리 공간·용량 이중 비교(PART-K-BAT01), 인터페이스 부품 치수 필수·도면 값 Codex 일치, `bus.py revise`. 실측 전
-   - 다음: interview-test로 parts.select(방식 카드부터) 실측 → 기구 Task 9 재개 → 최종 브랜치 검토. ESP32 모듈 전체 비교 문서 `projects/ref-esp32-modules/` 작성 중
+   - 2026-12-07 **Task 9 실측 완료**: 방식 카드 → 부품 승인 → mech.interface(PCB R31, ø68) → mech.detail 승인(`01-Case/05-Parts/`). 외장 안테나는 두께 미표기로 보류. 프로젝트 누계 약 94.7 USD. 남은 문제는 평가 기록 "재실행" 절. ESP32 모듈 전체 비교 문서 `projects/ref-esp32-modules/` 완료
+   - 다음: 카드 여러 질문 표시·구매처 예외·실측 치수 출처 개선 여부 결정 → 최종 브랜치 검토
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

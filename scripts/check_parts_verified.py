@@ -19,7 +19,7 @@ SITES = ("eleparts", "lcsc", "digikey", "mouser")
 PART_CLASSES = (
     "LDO", "Buck", "Boost", "BuckBoost", "Charger", "LoadSwitch", "PowerMux", "MOSFET", "Diode", "TVS",
     "Fuse", "AudioAmp", "Microphone", "Speaker", "MCU", "Module", "Sensor", "Connector", "Crystal", "LED",
-    "Switch", "Encoder", "Battery", "Inductor", "Capacitor", "Resistor", "Other",
+    "Switch", "Encoder", "Battery", "Inductor", "Capacitor", "Resistor", "Antenna", "AudioCodec", "Other",
 )
 SUBCLASSES = ("USB-C", "Pogo", "BatteryJST", "PinHeader", "PinSocket", "FPC", "Other")  # Connector 중분류
 

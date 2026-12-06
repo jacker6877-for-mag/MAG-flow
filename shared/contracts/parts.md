@@ -47,7 +47,7 @@
 14. 선택 필드(`found_by`, `previously_approved`, `ranking`, `cross_check`)는 있으면 형식 검사.
 15. pass·conditional 부품은 `datasheet.url`이 http(s) URL이어야 한다(게시판이 이 URL로 PDF를 내려받음). 못 찾았으면 `datasheet: {url: null, unresolved: true, note: <사유>}`이고 이때 `pass` 불가(conditional만).
 16. **결과 형식 v2 (설계 17장)** — pass·conditional 부품만 해당 (fail은 면제):
-    - `part_class`: 고정 분류표 중 하나 — `LDO, Buck, Boost, BuckBoost, Charger, LoadSwitch, PowerMux, MOSFET, Diode, TVS, Fuse, AudioAmp, Microphone, Speaker, MCU, Module, Sensor, Connector, Crystal, LED, Switch, Encoder, Battery, Inductor, Capacitor, Resistor, Other` (`scripts/check_parts_verified.py`의 `PART_CLASSES`와 같게 유지).
+    - `part_class`: 고정 분류표 중 하나 — `LDO, Buck, Boost, BuckBoost, Charger, LoadSwitch, PowerMux, MOSFET, Diode, TVS, Fuse, AudioAmp, Microphone, Speaker, MCU, Module, Sensor, Connector, Crystal, LED, Switch, Encoder, Battery, Inductor, Capacitor, Resistor, Antenna, AudioCodec, Other` (외장 안테나는 모듈과 별개 분류 Antenna로 따로 비교표) (`scripts/check_parts_verified.py`의 `PART_CLASSES`와 같게 유지).
     - `order_mpn`: 실제 주문 품번, 비지 않은 문자열. 선택 `datasheet.copy_url`(http(s)).
     - `purchase {eleparts, lcsc, digikey, mouser}`: 4곳 키 모두 필수. 각 값은 `{url(http/https), price_breaks [{qty 정수>0, unit_price 수>0}], currency KRW|USD, moq(정수≥1, 선택), stock, date, recheck: true}` 또는 `{unresolved: true, note}`. lcsc 값은 `code: C<숫자>` 추가.
     - `subclass`: Connector 중분류 `USB-C|Pogo|BatteryJST|PinHeader|PinSocket|FPC|Other` (`SUBCLASSES`와 같게 유지). 있으면 enum 검사. `part_class: Connector`인 부품은 2026-12-06 이후 만든 parts.select 요청에서 필수(게시판 검사, 이전 요청은 하위 호환).

@@ -315,6 +315,9 @@ def _considered(cons, mpns) -> list:
         return ["considered는 목록이어야 함"]
     errs, cand = [], set()
     for i, c in enumerate(cons):
+        if _d(c) and isinstance(c.get("mpn"), (int, float)):  # 숫자뿐인 품번은 YAML이 숫자로 읽는다
+            errs.append(f"considered[{i}].mpn {c['mpn']}: 문자열이어야 함 — 숫자만 있는 품번은 따옴표로 감싼다 (예: \"{c['mpn']}\")")
+            continue
         if not _d(c) or not isinstance(c.get("mpn"), str) or _blank(c.get("mpn")) or _blank(c.get("reason")):
             errs.append(f"considered[{i}]: {{mpn, manufacturer, found_by, outcome, reason}}이어야 함")
             continue

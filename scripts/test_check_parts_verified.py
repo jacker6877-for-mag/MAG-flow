@@ -162,6 +162,7 @@ good(lambda d: cons(d)["considered"].append(dict(mpn="OTHER", found_by="codex", 
 assert any("found_by" in m for m in bad(lambda d: cons(d, found_by="gpt")))
 assert any("candidate로 없음" in m for m in bad(lambda d: cons(d, outcome="excluded")))
 assert any("considered[0]" in m for m in bad(lambda d: cons(d, reason="")))
+assert any("문자열" in m and "따옴표" in m for m in bad(lambda d: d.update(considered=cons(d)["considered"] + [dict(mpn=2042811100, manufacturer="M", found_by="claude", outcome="excluded", reason="r")])))
 bad(lambda d: d.update(considered={"mpn": "x"}))
 good(lambda d: P(d)["approval"].update(note="5V 상시전원용"))
 bad(lambda d: P(d)["approval"].update(note=3))

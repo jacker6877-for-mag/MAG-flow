@@ -756,6 +756,8 @@ def _message(project, req):
     parts = []
     if kind == "revise":
         parts.append(f"사용자 수정 요청: {req.get('answer_note')}")
+    if kind == "retry":
+        parts.append(f"사용자 재시도: 이전 결과가 게시판 검사에서 거부됨 — {req.get('answer_note')}. 이미 만든 파일을 재사용하고 이 오류만 고쳐 같은 결과를 다시 낸다.")
     if kind in ("answer", "limit"):
         parts.append(f"사용자 답: {', '.join(req.get('answers') or [])}")
         kid = bus_core.load(project, req["companion"]) if req.get("companion_deferred") and req.get("companion") else None
@@ -996,6 +998,18 @@ def revise(project, req_id, note: str) -> dict:
             raise ValueError(f"수정 요청할 승인 카드 없음: {req_id} ({req['status']})")
         req["answers"], req["resume_kind"], req["answer_note"] = None, "revise", note
         bus_core.transition(project, req, "open", "user", f"사용자 수정 요청: {note}")
+        return req
+
+
+def retry(project, req_id) -> dict:
+    """failed로 닫힌 요청을 같은 세션 재개로 다시 연다(사용자 결정). 거부 사유를 지시문에 넣고 시도 횟수를 0으로."""
+    with bus_core.state_lock(project):
+        req = bus_core.load(project, req_id)
+        if req["status"] != "failed" or not req.get("session_id"):
+            raise ValueError(f"재시도할 수 있는 failed 요청이 아님(세션 필요): {req_id} ({req['status']})")
+        req["attempt"], req["answers"], req["resume_kind"] = 0, None, "retry"
+        req["answer_note"], req["card"] = req.get("detail") or "", None
+        bus_core.transition(project, req, "open", "user", f"사용자 재시도: {req['answer_note']}")
         return req
 
 

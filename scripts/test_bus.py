@@ -2186,6 +2186,25 @@ class ReviseTest(BusTestBase):
         with self.assertRaises(ValueError):
             self.flow.revise(self.p, req["req_id"], "또")  # 카드가 없다
 
+    def test_retry_failed_resumes_same_session(self):
+        bad = {"status": "needs_approval", "approvals": "x"}  # 형식 오류 → 재시도 상한까지 실패
+        self.script({"parts.verify": [bad] * 5 + [{"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual(got["status"], "failed")
+        sid = got["session_id"]
+        with self.assertRaises(ValueError):
+            self.flow.retry(self.p, self.post("parts.verify", [self.SPEC])["req_id"])  # failed 아님
+        got = self.flow.retry(self.p, req["req_id"])
+        self.assertEqual((got["status"], got["resume_kind"], got["attempt"]), ("open", "retry", 0))
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["session_id"]), ("done", sid))
+        msg = [m for m in self.messages() if "사용자 재시도" in m]
+        self.assertTrue(msg)  # 실패 재시도 때도 같은 지시를 다시 보낸다
+        self.assertIn("approvals", msg[0])  # 거부 사유가 지시문에 들어간다
+
     def test_revise_cli(self):
         import bus
         req = self.card_run()

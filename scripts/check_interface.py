@@ -93,6 +93,23 @@ def _part_box(path):
     return b.extmin.x, b.extmin.y, b.extmax.x, b.extmax.y
 
 
+def _part_openings(path):
+    """부품 DXF OPENING 레이어 원 [(cx, cy, r)] — 부품 안의 빈 관통 구멍(링 엔코더 가운데 등)."""
+    # shortcut: 원만 읽는다, 사각 구멍 부품이 나오면 폴리라인도 읽는다
+    return [(*tuple(e.dxf.center)[:2], e.dxf.radius) for e in ezdxf.readfile(path).modelspace()
+            if e.dxf.layer == "OPENING" and e.dxftype() == "CIRCLE"]
+
+
+def _in_opening(box, openings, part):
+    """box(배치된 사각형) 네 모서리가 part의 OPENING 원 하나 안에 모두 있으면 True."""
+    corners = ((box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3]))
+    for cx, cy, r in openings:
+        c = place_point(cx, cy, part)
+        if all(math.dist(c, q) <= r for q in corners):
+            return True
+    return False
+
+
 def _placed_box(box, part):
     """부품 상자 네 모서리를 place_point로 변환한 외접 사각형(임의 각도에선 보수적)."""
     x0, y0, x1, y1 = box
@@ -137,7 +154,7 @@ def _check_board(b, root, other_refs, errs, warns):
             err("dxf", "외곽 불일치")
 
     parts = b.get("fixed_parts") or []
-    boxes = {}
+    boxes, openings = {}, {}
     for p in parts:
         f = root / p["dxf"] if p.get("dxf") else None
         if not f or not f.is_file():
@@ -146,12 +163,13 @@ def _check_board(b, root, other_refs, errs, warns):
             box = _part_box(f)
             if box:
                 boxes[p["ref"]] = _placed_box(box, p)
+            openings[p["ref"]] = _part_openings(f)
         if p.get("mate") and p["mate"] not in other_refs:
             err(f"fixed_parts[{p['ref']}]", f"mate {p['mate']} 없음")
     for i, p in enumerate(parts):
         for q in parts[i + 1:]:
             if p.get("side", "top") == q.get("side", "top") and p["ref"] in boxes and q["ref"] in boxes \
-                    and _overlap(boxes[p["ref"]], boxes[q["ref"]]):
+                    and _overlap(boxes[p["ref"]], boxes[q["ref"]])                     and not _in_opening(boxes[q["ref"]], openings[p["ref"]], p)                     and not _in_opening(boxes[p["ref"]], openings[q["ref"]], q):
                 err("fixed_parts", f"{p['ref']}↔{q['ref']} 겹침")
 
     if not (b.get("placement_dxf") and (root / b["placement_dxf"]).is_file()):

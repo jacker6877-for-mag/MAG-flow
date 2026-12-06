@@ -9,6 +9,7 @@
 | `body[]` | `{box: {x:[a,b], y:[a,b], z:[a,b]}, p}` 또는 `{cyl: {x, y, r, z:[z0,z1]}, p}` |
 | `pads[]` | `{name, x, y, w, h, p}` 패드 중심·크기 |
 | `holes[]` | `{x, y, dia, p}` |
+| `openings[]` | 선택. `{x, y, dia, p}` 부품 안 빈 관통 구멍(링 엔코더 가운데 등) → DXF `OPENING` 원. 그 안에 다른 부품을 두면 `check_interface` 겹침에서 빠진다 |
 | `pin1` | 1번 핀 패드 이름 (pads에 있어야 함) |
 
 규칙

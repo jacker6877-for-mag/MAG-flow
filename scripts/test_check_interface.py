@@ -139,6 +139,22 @@ class T(unittest.TestCase):
         self.assertIn("main/fixed_parts: A↔B 겹침", e)
         self.assertNotIn("main/fixed_parts: A↔C 겹침", e)
 
+    def test_part_inside_ring_opening(self):
+        # 링 부품(바깥 r14, OPENING r8.5, 원점에서 (0,7.6) 떨어진 중심, rot 270): 구멍 안 스위치는 통과, 링에 걸친 스위치는 겹침
+        d = ezdxf.new()
+        msp = d.modelspace()
+        msp.add_circle((0, 7.6), 14, dxfattribs={"layer": "BODY"})
+        msp.add_circle((0, 7.6), 8.5, dxfattribs={"layer": "OPENING"})
+        d.saveas(self.root / "ring.dxf")
+        rect_dxf(self.root / "sw.dxf", 4.2, 3.2, pad=False)
+        mk = lambda ref, f, x, y, rot=0: {"ref": ref, "x": x, "y": y, "side": "top", "dxf": f, "rot": rot}
+        # rot 270: (0,7.6) -> (7.6, 0) 이동 → 구멍 중심 (31, 31)
+        self.iface["boards"][0]["fixed_parts"] = [mk("ENC1", "ring.dxf", 23.4, 31, 270), mk("SW1", "sw.dxf", 31, 31),
+                                                  mk("SW2", "sw.dxf", 38, 31)]
+        e = self.run_check()[0]
+        self.assertNotIn("main/fixed_parts: ENC1↔SW1 겹침", e)
+        self.assertIn("main/fixed_parts: ENC1↔SW2 겹침", e)
+
     def test_side_default_top(self):
         self.iface["boards"][0]["fixed_parts"] = [
             {"ref": "A", "x": 24, "y": 3, "dxf": "j1.dxf"}, {"ref": "B", "x": 28, "y": 3, "dxf": "u1.dxf", "side": "top"}]

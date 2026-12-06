@@ -45,6 +45,14 @@ class T(unittest.TestCase):
         self.assertEqual(cpp.check(dims(), self.t / "p.dxf"), [])
         self.assertEqual({e.dxf.layer for e in ezdxf.readfile(self.t / "p.dxf").modelspace()}, LAYERS)
 
+    def test_opening_layer(self):
+        d = dims()
+        d["openings"] = [{"x": 0, "y": 7.6, "dia": 17.0, "p": 2}]
+        mech_dxf.part_dxf(d, self.t / "o.dxf")
+        c = [e for e in ezdxf.readfile(self.t / "o.dxf").modelspace() if e.dxf.layer == "OPENING"]
+        self.assertEqual([(tuple(e.dxf.center)[:2], e.dxf.radius) for e in c], [((0, 7.6), 8.5)])
+        self.assertEqual(cpp.check(d, self.t / "o.dxf"), [])
+
     def test_missing_page(self):
         d = dims()
         del d["pads"][0]["p"]

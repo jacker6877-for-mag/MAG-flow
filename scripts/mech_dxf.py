@@ -1,5 +1,5 @@
 """사용: python scripts/mech_dxf.py part <dims.yaml> <out.dxf> | outline <interface.yaml> <board_id> <out.dxf> | placement <interface.yaml> <board_id> <out.dxf> [--root R]
-yaml(dims·interface)에서 DXF를 직접 쓴다 (ezdxf). 레이어: BODY PADS CENTER PIN1 HOLES.
+yaml(dims·interface)에서 DXF를 직접 쓴다 (ezdxf). 레이어: BODY PADS CENTER PIN1 HOLES (+ 선택 OPENING).
 부품 DXF는 부품 원점(패드 패턴 중심) 기준, 배치 DXF는 보드 좌표.
 """
 import math
@@ -42,6 +42,8 @@ def part_dxf(dims, out):
             msp.add_circle((p["x"], p["y"]), 0.15, dxfattribs=at("PIN1"))
     for h in dims.get("holes") or []:
         msp.add_circle((h["x"], h["y"]), h["dia"] / 2, dxfattribs=at("HOLES"))
+    for o in dims.get("openings") or []:  # 부품 안 빈 관통 구멍 (check_interface 겹침 예외)
+        msp.add_circle((o["x"], o["y"]), o["dia"] / 2, dxfattribs=at("OPENING"))
     msp.add_line((-0.5, 0), (0.5, 0), dxfattribs=at("CENTER"))
     msp.add_line((0, -0.5), (0, 0.5), dxfattribs=at("CENTER"))
     d.saveas(out)

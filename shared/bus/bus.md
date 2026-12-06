@@ -73,6 +73,7 @@ python scripts/bus.py run  --project <p> --agents sch-pcb,parts
 - **사양 요약 (설계 18.2, 다른 에이전트가 읽는 곳):** `done`으로 받은 뒤 게시판이 승인 부품마다 `02-PCB/05-Datasheet/specs/<order_mpn>.yaml`을 쓴다(`ds_figure.write_specs`, 비교표 `compare.yaml`에서). 한 부품 약 25줄: `mpn, order_mpn, part_class, datasheet, source, approval, spec{<데이터시트 영어 항목>: "값 | 조건 | p.쪽"}, figures`. 다른 에이전트는 부품 사양이 필요하면 **이 파일만 먼저 읽고**(Glob `02-PCB/05-Datasheet/specs/*.yaml`), 없는 항목만 `datasheet` PDF의 그 쪽을 연다. `parts_verified`·비교표 HTML은 읽지 않는다. 실패는 `bus.log`에만.
 - **비교표 검사 (설계 18장):** `needs_approval`인데 핵심 부품이 `approval.by: pending`이면 `considered[]`와 `02-PCB/05-Datasheet/compare_<req_id>.html`, `02-PCB/_temp/<req_id>/compare.yaml`·`verify.json`이 있어야 하고, `compare.yaml`의 `codex.status`가 done|failed|skip이어야 한다(done이면 `diff.json`도). 없으면 결과 거부(재시도). 비교표 도구는 `scripts/ds_figure.py`(parts는 Bash로 이것만 실행 가능).
 - **`codex.parts_compare`:** parts가 `requests[]`로 올린다(입력 `kind: compare` = `_temp/<req_id>/compare.yaml`). `codex_agent.py`가 Claude 값·문구를 지운 빈 표로 Codex에게 같은 PDF에서 독립 추출시키고 `codex_compare.yaml`을 쓴 뒤 `ds_figure.diff`로 `diff.json`을 남긴다.
+- **질문이 여럿인 카드:** 결과 `approvals`가 둘 이상이면(각 `id`가 달라야 함, 아니면 결과 거부) 카드 `questions[]`에 모두 담기고 `status`가 Q1, Q2…로 모두 보여 준다. 답은 질문마다 번호를 `/`로 나눈다: `answer <id> 1/2,3` (Q1에 1번, Q2에 2·3번). `multi`가 아닌 질문은 하나만. 재개 지시문은 "사용자 답: [<질문 id>] <선택지>, …". 질문이 하나면 예전과 같다.
 - **답 메모:** `bus.py answer <id> <번호> --note "..."` → 요청 `answer_note` → 재개 지시문에 "사용자 메모: …". parts는 `approval.note`에 적는다.
 
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)

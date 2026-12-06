@@ -943,6 +943,45 @@ class TickTest(BusTestBase):
         self.assertIn("사용자 답: A, B\n사용자 메모: A는 5V 상시전원용", self.messages()[-1])
         self.assertIsNone(self.get(req)["answer_note"])
 
+    def test_multi_question_card(self):  # 2026-12-07: 질문이 둘 이상이면 카드가 모두 보여 주고 질문마다 답을 받는다
+        import contextlib
+        import io
+        import types
+        import bus
+        ask = {"status": "needs_approval", "approvals": [
+            {"id": "models", "question": "부품 모델 승인?", "options": ["승인", "거절"]},
+            {"id": "layout", "question": "배치 충돌 처리?", "options": ["MINI", "WROOM", "케이스 확대"], "multi": True}]}
+        self.script({"parts.verify": [ask, {"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        card = self.get(req)["card"]
+        self.assertEqual((card["question"], card["options"]), ("부품 모델 승인?", ["승인", "거절"]))  # 첫 질문은 예전 자리에도
+        self.assertEqual([q["id"] for q in card["questions"]], ["models", "layout"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            bus.cmd_status(None, self.p, self.reg)
+        text = out.getvalue()
+        self.assertIn("Q1. 부품 모델 승인?", text)
+        self.assertIn("Q2. 배치 충돌 처리? (여러 개 선택)", text)
+        self.assertIn("      3. 케이스 확대", text)
+        for bad in ([["승인"]], [["승인"], []], [["승인", "거절"], ["MINI"]], [["승인"], ["없음"]], ["승인", "MINI"]):
+            with self.assertRaises(ValueError):
+                self.flow.answer(self.p, req["req_id"], bad)
+        with self.assertRaises(ValueError):  # CLI: 질문 수만큼 / 로 나눠야 한다
+            bus.cmd_answer(types.SimpleNamespace(req_id=req["req_id"], numbers="1", file=None, note=None), self.p, self.reg)
+        bus.cmd_answer(types.SimpleNamespace(req_id=req["req_id"], numbers="1/1,3", file=None, note=None), self.p, self.reg)
+        self.assertEqual(self.get(req)["answers"], ["[models] 승인", "[layout] MINI", "[layout] 케이스 확대"])
+        self.run_idle()
+        self.assertIn("사용자 답: [models] 승인, [layout] MINI, [layout] 케이스 확대", self.messages()[-1])
+
+    def test_multi_question_bad_format(self):
+        for ap in ([{"id": "a", "question": "?", "options": ["A", "B"]}, {"id": "a", "question": "?", "options": ["A", "B"]}],
+                   [{"id": "a", "question": "?", "options": ["A", "B"]}, {"id": "b", "question": "?"}]):
+            self.script({"parts.verify": [{"status": "needs_approval", "approvals": ap}] * 3})
+            req = self.post("parts.verify", [self.SPEC])
+            self.run_idle()
+            self.assertIn("approvals 형식", self.get(req)["detail"])
+
     def test_gate_answer(self):
         ins = []
         for kind in self.reg["topics"]["gate.gate_1"]["needs"]:

@@ -20,7 +20,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bas
 - 입력은 받은 `inputs`와 spec만 쓴다. 다른 에이전트 상태를 가정하지 않는다.
 - 필수 입력이 없으면 추측하지 않고 `status: blocked` + `missing[{kind, why}]`.
 - 다른 담당의 값이 필요하면 `requests[]` + `status: waiting`.
-- 사용자 판단은 `approvals[]` + `status: needs_approval`.
+- 사용자 판단은 `approvals[]` + `status: needs_approval`. 질문이 여럿이면 `id`를 모두 다르게 한다. 재개 답은 "사용자 답: [<id>] <선택지>, …"로 질문 id가 붙어 온다.
 - 결과 JSON: `<P>/99-Agent/<task_id>.json`, `schemas/agent-result.schema.json` 형식. 필수 `task_id, agent: mech, status, summary, created`. `artifacts[].path`는 `<P>` 기준 상대 경로.
 - 수치·부품 치수에는 출처(데이터시트 쪽 번호, 규격 번호)를 남긴다. 추측으로 채우지 않는다.
 

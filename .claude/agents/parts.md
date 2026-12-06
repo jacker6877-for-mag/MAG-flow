@@ -21,7 +21,7 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
 - 입력은 받은 `inputs`와 spec만 쓴다. 다른 에이전트 상태를 가정하지 않는다.
 - 필수 입력이 없으면 추측하지 않고 `status: blocked` + `missing[{kind, why}]`.
 - 다른 담당의 값이 필요하면 `requests[]` + `status: waiting`.
-- 사용자 판단은 `approvals[]` + `status: needs_approval`.
+- 사용자 판단은 `approvals[]` + `status: needs_approval`. 질문이 여럿이면 `id`를 모두 다르게 한다. 재개 답은 "사용자 답: [<id>] <선택지>, …"로 질문 id가 붙어 온다.
 - 결과 JSON: `<P>/99-Agent/<task_id>.json`, `schemas/agent-result.schema.json` 형식. 필수 `task_id, agent: parts, status, summary, created`. `artifacts[].path`는 `<P>` 기준 상대 경로.
 - 받은 색인·요약은 지도일 뿐이다. 수치·정격은 데이터시트 원본 해당 쪽을 직접 읽어 확인한다.
 

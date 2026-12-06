@@ -75,6 +75,14 @@ def cmd_status(a, project, reg):
              or (r.get("card") or {}).get("kind") == "closed"]  # 사용자가 올린 요청의 blocked/failed (설계 7.1)
     for r in cards:
         card = r.get("card") or {}
+        qs = card.get("questions")
+        if qs:
+            print(f"  {r['req_id']}  질문 {len(qs)}개 — 답: 질문마다 번호를 / 로 나눔 (예: 1/2,3)")
+            for n, q in enumerate(qs, 1):
+                print(f"    Q{n}. {q['question']}{' (여러 개 선택)' if q.get('multi') else ''}")
+                for i, o in enumerate(q["options"], 1):
+                    print(f"      {i}. {o}")
+            continue
         print(f"  {r['req_id']}  {card.get('question', r['topic'])}")
         for i, o in enumerate(card.get("options", []), 1):
             print(f"    {i}. {o}")
@@ -111,17 +119,29 @@ def cmd_status(a, project, reg):
         print("  없음")
 
 
-def cmd_answer(a, project, reg):
-    req = bus_core.load(project, a.req_id)
-    options = (req.get("card") or {}).get("options", [])
+def _pick(options, numbers):
     try:
-        picks = [options[int(n) - 1] for n in a.numbers.split(",")]
-        if any(int(n) < 1 for n in a.numbers.split(",")):
+        if any(int(n) < 1 for n in numbers.split(",")):
             raise IndexError
+        return [options[int(n) - 1] for n in numbers.split(",")]
     except (ValueError, IndexError):
-        raise ValueError(f"번호가 선택지 밖입니다: {a.numbers} (선택지 {len(options)}개)")
+        raise ValueError(f"번호가 선택지 밖입니다: {numbers} (선택지 {len(options)}개)")
+
+
+def cmd_answer(a, project, reg):
+    card = bus_core.load(project, a.req_id).get("card") or {}
+    qs = card.get("questions")
+    if qs:  # 질문이 여럿: "1/2,3" = Q1에 1번, Q2에 2·3번
+        parts = a.numbers.split("/")
+        if len(parts) != len(qs):
+            raise ValueError(f"질문 {len(qs)}개마다 번호를 / 로 나눠 주세요 (예: {'/'.join(['1'] * len(qs))}): {a.numbers}")
+        picks = [_pick(q["options"], n) for q, n in zip(qs, parts)]
+        shown = " / ".join(", ".join(p) for p in picks)
+    else:
+        picks = _pick(card.get("options", []), a.numbers)
+        shown = ", ".join(picks)
     got = bus_flow.answer(project, a.req_id, picks, a.file, a.note)
-    print(f"{a.req_id}: {', '.join(picks)} -> {got['status']}")
+    print(f"{a.req_id}: {shown} -> {got['status']}")
 
 
 def cmd_revise(a, project, reg):

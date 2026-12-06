@@ -303,9 +303,11 @@ def _check_result(project, reg, req, owner):
     if st == "needs_approval":
         ap = res.get("approvals")
         first = ap[0] if isinstance(ap, list) and ap else None
-        if not (isinstance(first, dict) and _is_str(first.get("question")) and isinstance(first.get("options"), list)
-                and all(_is_str(o) for o in first["options"])):
+        if not first or not all(isinstance(q, dict) and _is_str(q.get("question")) and isinstance(q.get("options"), list)
+                                and all(_is_str(o) for o in q["options"]) for q in ap):
             return None, "결과 JSON 오류: approvals 형식"
+        if len(ap) > 1 and (not all(_is_str(q.get("id")) for q in ap) or len({q["id"] for q in ap}) < len(ap)):
+            return None, "결과 JSON 오류: approvals 형식 (질문이 여럿이면 id가 모두 달라야 함)"
         if req["topic"] == "parts.select" and first.get("id") == "method-select":  # 방식 카드: 근거 파일 필수
             err = _methods_missing(project, req["req_id"], need_choice=False)
             if err:
@@ -555,8 +557,11 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
     if st == "blocked":
         req["missing"] = res.get("missing") if isinstance(res.get("missing"), list) else []
     elif st == "needs_approval":
-        a = res["approvals"][0]
-        req["card"] = {"question": a["question"], "options": a["options"]}
+        ap = res["approvals"]
+        req["card"] = {"question": ap[0]["question"], "options": ap[0]["options"]}
+        if len(ap) > 1:  # 질문이 여럿: 카드가 모두 보여 주고 질문마다 답을 받는다
+            req["card"]["questions"] = [{"id": q["id"], "question": q["question"], "options": q["options"],
+                                         "multi": bool(q.get("multi"))} for q in ap]
     elif st == "waiting":
         req["waiting_on"], ancestors, r = ([req["companion"]] if req.get("companion") else []), set(), req
         while r:
@@ -950,7 +955,9 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
         closed_card = card.get("kind") == "closed" and req["status"] in ("blocked", "failed")
         if not closed_card and (req["status"] not in ("needs_approval", "unhandled") or bus_core.is_closed(req)):
             raise ValueError(f"답할 카드 없음: {req_id} ({req['status']})")
-        if not choices or any(c not in card.get("options", []) for c in choices):
+        if card.get("questions"):
+            choices = _question_answers(card["questions"], choices)
+        elif not choices or any(c not in card.get("options", []) for c in choices):
             raise ValueError(f"선택지에 없음: {choices} (선택지: {card.get('options')})")
         if closed_card:  # 사용자가 결과를 봤다: 카드만 내리고 상태는 그대로
             req["card"] = None
@@ -984,6 +991,18 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
             req["answer_note"] = (note or "").strip() or None
             bus_core.transition(project, req, "open", "user", f"사용자 답: {', '.join(choices)}")
         return req
+
+
+def _question_answers(questions, picks) -> list[str]:
+    """여러 질문 카드의 답: picks는 질문마다 고른 선택지 목록. 재개 지시문용 "[<id>] <선택지>" 목록으로 바꾼다."""
+    if not isinstance(picks, list) or len(picks) != len(questions) or not all(isinstance(p, list) for p in picks):
+        raise ValueError(f"질문 {len(questions)}개마다 답이 있어야 합니다: {picks}")
+    out = []
+    for q, got in zip(questions, picks):
+        if not got or (not q.get("multi") and len(got) != 1) or any(c not in q["options"] for c in got):
+            raise ValueError(f"{q['id']} 답 오류: {got} (선택지: {q['options']}{', 여러 개' if q.get('multi') else ', 하나만'})")
+        out += [f"[{q['id']}] {c}" for c in got]
+    return out
 
 
 def revise(project, req_id, note: str) -> dict:

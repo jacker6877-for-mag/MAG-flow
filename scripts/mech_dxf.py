@@ -124,7 +124,28 @@ def land_prims(dims):
     m = dims.get("pin1_mark") or _pin1_mark(dims)
     if m:
         out["silk"]["circles"].append([m["x"], m["y"], m["r"]])
+    out["silk_area"] = _silk_area(out["silk"])
     return out
+
+
+def _silk_area(silk, w=SILK_LW / 100):
+    """실크 선 → 선폭 w 띠 사각형 [[x,y]×4] 목록 (STEP에 남길 두께 0 면용; 호·원은 짧은 선분으로 근사)."""
+    segs = [l for l in silk["lines"]]
+    for a in silk["arcs"]:
+        p = _arc_points({"start": a[0:2], "mid": a[2:4], "end": a[4:6]})
+        segs += [[*p[i], *p[i + 1]] for i in range(len(p) - 1)]
+    for cx, cy, r in silk["circles"]:
+        p = [(cx + r * math.cos(2 * math.pi * i / 24), cy + r * math.sin(2 * math.pi * i / 24)) for i in range(25)]
+        segs += [[*p[i], *p[i + 1]] for i in range(24)]
+    quads = []
+    for x1, y1, x2, y2 in segs:
+        L = math.dist((x1, y1), (x2, y2))
+        if L < 1e-9:
+            continue
+        ux, uy = (x2 - x1) / L * w / 2, (y2 - y1) / L * w / 2  # 양 끝도 w/2 늘려 이음매를 메운다
+        nx, ny = -uy, ux
+        quads.append([[x1 - ux + nx, y1 - uy + ny], [x2 + ux + nx, y2 + uy + ny], [x2 + ux - nx, y2 + uy - ny], [x1 - ux - nx, y1 - uy - ny]])
+    return quads
 
 
 def part_dxf(dims, out):

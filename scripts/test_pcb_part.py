@@ -250,3 +250,14 @@ class CliT(unittest.TestCase):
             self.assertEqual(bad.returncode, 1)
             self.assertIn("보드 id 없음", bad.stderr)
             self.assertTrue((d / "o.dxf").is_file() and (d / "pl.dxf").is_file())
+
+
+class SilkAreaTest(unittest.TestCase):
+    def test_line_to_strip(self):  # STEP 두께 0 면용: 실크 선 → 폭 0.2 띠 (끝도 0.1씩)
+        from scripts import mech_dxf
+        q = mech_dxf._silk_area({"lines": [[0, 0, 1, 0]], "arcs": [], "circles": []})
+        self.assertEqual(len(q), 1)
+        xs, ys = [p[0] for p in q[0]], [p[1] for p in q[0]]
+        self.assertAlmostEqual(min(xs), -0.1); self.assertAlmostEqual(max(xs), 1.1)
+        self.assertAlmostEqual(min(ys), -0.1); self.assertAlmostEqual(max(ys), 0.1)
+        self.assertEqual(len(mech_dxf._silk_area({"lines": [], "arcs": [], "circles": [[0, 0, 0.3]]})), 24)

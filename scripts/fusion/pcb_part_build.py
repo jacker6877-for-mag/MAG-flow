@@ -1,6 +1,7 @@
 # Fusion 스크립트 템플릿 (make_part.py가 __DIMS_JSON__, __LAND_JSON__, __MODEL__, __STEP__ 치환). 단위: dims mm → Fusion cm.
 # 원본 STEP(__MODEL__)이 있으면 가져와 랜드 패턴 원점으로 옮기고, 없으면 dims body로 만든다(openings는 뺀다).
 # 어느 쪽이든 PCB 접촉면(z=0)에 랜드 패턴 스케치 LAND_<mpn>(패드·드릴·구멍·실크)를 넣는다 (2026-12-08 사용자 결정: 스케치).
+# Fusion STEP 내보내기는 스케치를 빼므로(2026-12-08 실측) 같은 모양을 두께 0 면(패치)으로 컴포넌트 LAND_<mpn>에도 넣는다 (사용자 결정).
 import adsk.core, adsk.fusion, json
 # __LIB:agent_doc__
 
@@ -53,6 +54,35 @@ def _sketch(root):
     return sk
 
 
+def _faces(root):
+    """랜드 패턴(패드·드릴·구멍 + 실크 띠)을 두께 0 면으로: 컴포넌트 LAND_<mpn>. 부품 bbox 측정에는 넣지 않는다."""
+    P = adsk.core.Point3D.create
+    occ = root.occurrences.addNewComponent(adsk.core.Matrix3D.create())
+    comp = occ.component
+    comp.name = "LAND_" + DIMS["mpn"]
+    sk = comp.sketches.add(comp.xYConstructionPlane)
+    sk.name = "LANDFACE_" + DIMS["mpn"]
+    c = sk.sketchCurves
+    sk.isComputeDeferred = True
+    for kind in ("pads", "drill", "holes"):
+        g = LAND[kind]
+        for x1, y1, x2, y2 in g["lines"]:
+            c.sketchLines.addByTwoPoints(P(x1 / 10, y1 / 10, 0), P(x2 / 10, y2 / 10, 0))
+        for x1, y1, xm, ym, x2, y2 in g["arcs"]:
+            c.sketchArcs.addByThreePoints(P(x1 / 10, y1 / 10, 0), P(xm / 10, ym / 10, 0), P(x2 / 10, y2 / 10, 0))
+        for x, y, r in g["circles"]:
+            c.sketchCircles.addByCenterRadius(P(x / 10, y / 10, 0), r / 10)
+    for q in LAND.get("silk_area") or []:
+        for i in range(4):
+            (x1, y1), (x2, y2) = q[i], q[(i + 1) % 4]
+            c.sketchLines.addByTwoPoints(P(x1 / 10, y1 / 10, 0), P(x2 / 10, y2 / 10, 0))
+    sk.isComputeDeferred = False
+    pf = comp.features.patchFeatures
+    for i in range(sk.profiles.count):
+        pf.add(pf.createInput(sk.profiles.item(i), adsk.fusion.FeatureOperations.NewBodyFeatureOperation))
+    return comp
+
+
 def run(_context):
     doc = new_agent_doc()
     try:
@@ -78,6 +108,7 @@ def run(_context):
             occ.component.bRepBodies.add(_body(tbm, adsk.core.Point3D.create))
             bodies = [occ.bRepBodies.item(i) for i in range(occ.bRepBodies.count)]
         _sketch(root)
+        _faces(root)
         em = design.exportManager
         if not em.execute(em.createSTEPExportOptions(STEP, root)):
             raise RuntimeError("STEP 내보내기 실패: " + STEP)

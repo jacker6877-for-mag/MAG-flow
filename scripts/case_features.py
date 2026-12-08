@@ -16,6 +16,7 @@ except ImportError:
 GAP = 0.2          # MECH-S07 노출 부품 개구부 한쪽 틈
 WALL = 1.0         # MECH-S04
 HOLE = 1.8         # MECH-S15 자가탭 하혈
+REST_L = 1.5       # MECH-S19 PCB 거치 리브가 PCB 홀 가장자리 밖으로 나오는 길이 (PCB가 리브 위에 얹힘)
 ORDER = {"boss": 0, "pcb_rib": 1, "opening": 2, "pocket": 3}
 NEAR = 1.0         # 외곽 변 근접 판정 거리
 RIB_W = WALL       # 리브 폭 = 벽 최소 두께 (MECH-S04 ≥ 1.0)
@@ -106,8 +107,9 @@ def case_features(iface, root):
         bid = b["id"]
         for h in b.get("mounting_holes") or []:
             x, y = tf(h["x"], h["y"])
-            out.append({"kind": "boss", "board": bid, "x": x, "y": y, "od": HOLE + 2 * WALL, "hole": HOLE,
-                        "z_top": zb, "rule": "MECH-S15"})
+            # MECH-S19: PCB 홀(볼트+3.4)에 보스가 틈(GAP)을 두고 들어가 PCB 윗면까지 올라오고, 옆면 리브 4개가 PCB 아래면을 받친다
+            out.append({"kind": "boss", "board": bid, "x": x, "y": y, "od": h["dia"] - 2 * GAP, "hole": HOLE,
+                        "z_top": o[2], "rest_z": zb, "rest_r": h["dia"] / 2 + REST_L, "rest_w": RIB_W, "rule": "MECH-S15/S19"})
         for part in b.get("fixed_parts") or []:
             bodies = [_box(i) for i in _dims(part, root).get("body") or []]
             if not bodies:

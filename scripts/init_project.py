@@ -8,7 +8,7 @@ from pathlib import Path
 
 TREE = {
     "00-Spec": ["01-Concept", "02-Input"],
-    "01-Case": ["01-Backup", "02-STEP", "03-PCB", "04-Components", "05-Parts"],
+    "01-Case": ["01-Backup", "02-STEP", "03-PCB", "04-Components", "05-Assembly"],
     "02-PCB": ["01-Backup", "02-견적", "03-BOM", "04-Project", "05-Datasheet",
                "06-JLCPCB 전달자료", "07-Reference"],
     "03-Firmware": [],

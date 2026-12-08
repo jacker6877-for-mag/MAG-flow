@@ -27,7 +27,7 @@ class T(unittest.TestCase):
         self.iface = {"version": 1, "boards": [{
             "id": "main", "pose": {"origin": [0, 0, 0], "rot_deg": [0, 0, 0]}, "thickness_mm": 1.6,
             "outline": outline(), "max_height_top_mm": 8, "max_height_bottom_mm": 2,
-            "mounting_holes": [{"x": x, "y": y, "dia": 2.2, "screw": "M2"} for x in (3, 47) for y in (3, 37)],
+            "mounting_holes": [{"x": x, "y": y, "dia": 5.4, "screw": "M2"} for x in (3, 47) for y in (3, 37)],
             "fixed_parts": [{"ref": "J1", "mpn": "A", "type": "USB-C", "x": 24, "y": 3, "side": "top", "rot": 0, "dxf": "j1.dxf"}]}]}
 
     def feats(self, iface=None):
@@ -47,7 +47,9 @@ class T(unittest.TestCase):
     def test_boss_per_hole(self):
         b = self.of("boss")
         self.assertEqual(len(b), 4)
-        self.assertTrue(all(abs(x["od"] - 3.8) < 1e-9 and x["hole"] == 1.8 and x["rule"] == "MECH-S15" for x in b))
+        # MECH-S19: 보스 od = PCB 홀 5.4 − 2×0.2, PCB 윗면(z 0)까지, 리브가 PCB 아래면(-1.6)을 홀 밖 1.5mm까지 받침
+        self.assertTrue(all(abs(x["od"] - 5.0) < 1e-9 and x["hole"] == 1.8 and x["z_top"] == 0 and abs(x["rest_z"] + 1.6) < 1e-9
+                            and abs(x["rest_r"] - 4.2) < 1e-9 for x in b))
 
     def test_opening_usb(self):
         (o,) = self.of("opening")

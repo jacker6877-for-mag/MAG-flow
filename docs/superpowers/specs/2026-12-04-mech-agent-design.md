@@ -108,7 +108,7 @@ architecture.md 2장 지적 3번("기구 ↔ PCB 사이 인터페이스 정의 �
 2. 표준 부품은 `parts_lib.py`로 생성. PCB는 5.1의 PCB 조립체(주요 부품 실장)를 쓰고, 모델 없는 부품 영역은 `max_height_*` 상자로 둔다.
 3. `mech_check.py` 실행 → `_temp/<task_id>/check.json`. L2 위반은 규칙 ID·사유 기록.
 4. MECH-S14 이미지 6장(정면·후면·상단·3각도·분해도) → 승인 카드.
-5. 승인 후 최종 STEP을 `05-Parts/`(부품별 + 조립), 표준 부품 STEP을 `04-Components/`에 둔다.
+5. 승인 후 최종 STEP을 `05-Assembly/`(부품별 + 조립), 표준 부품 STEP을 `04-Components/`에 둔다.
 
 ### 5.3 `mech.fit` — 실제 PCB와 간섭 검사 (새 단계 `mech_fit`)
 입력: sch-pcb가 내보낸 부품 포함 PCB 조립 STEP(`01-Case/03-PCB/`), 승인된 케이스 STEP.

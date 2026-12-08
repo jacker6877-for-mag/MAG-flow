@@ -55,7 +55,7 @@ def _rib(comp, f):
 def apply_features(comp, features, floor_z, wall=1.0):
     """features: scripts/case_features.case_features 결과(케이스 좌표 mm). 적용 순서는 목록 순서와 무관하게
     boss → pcb_rib → opening → pocket (컷을 마지막에).
-    floor_z: 케이스 바닥 윗면 z. 보스는 floor_z부터 PCB 아래면(boss.z_top)까지.
+    floor_z: 케이스 바닥 윗면 z. 보스는 floor_z부터 PCB 윗면(boss.z_top)까지 PCB 홀을 지나고, 십자 리브(rest_r·rest_w)가 PCB 아래면(rest_z)을 받친다.
     wall: 케이스 벽 두께 (기본 1.0, MECH-S04). 개구부 컷 깊이 = (외곽에서 벽 안쪽면까지 opening.depth) + wall + 1.0.
     boss: 원기둥 합치기 + Ø hole 구멍 컷. pcb_rib: 외곽 오프셋 링을 [z0,z1]에 돌출. pocket: 상자 컷."""
     order = {"boss": 0, "pcb_rib": 1, "opening": 2, "pocket": 3}
@@ -63,6 +63,10 @@ def apply_features(comp, features, floor_z, wall=1.0):
         k = f["kind"]
         if k == "boss":
             _join(comp, _tcyl(f["x"], f["y"], floor_z, f["z_top"], f["od"]))
+            if f.get("rest_z"):  # MECH-S19 옆면 거치 리브 4개 (PCB 아래면까지)
+                r, w = f["rest_r"], f["rest_w"]
+                _join(comp, _tbox(f["x"] - r, f["y"] - w / 2, floor_z, f["x"] + r, f["y"] + w / 2, f["rest_z"]))
+                _join(comp, _tbox(f["x"] - w / 2, f["y"] - r, floor_z, f["x"] + w / 2, f["y"] + r, f["rest_z"]))
             _cut(comp, _tcyl(f["x"], f["y"], floor_z, f["z_top"], f["hole"]))
         elif k == "opening":
             u0, v0, u1, v1 = f["rect"]

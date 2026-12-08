@@ -204,6 +204,14 @@ class T(unittest.TestCase):
         d["pads"][0]["y"] += 0.045  # 2026-12-08 실측 오류 크기
         self.assertTrue(any("원본과 다름 y" in e for e in cpp.check(d, None)))
 
+    def test_svg_view(self):
+        d = dims()
+        d["pads"][2].update(shape="oval", type="tht", drill={"w": 0.6, "h": 1.0})
+        mech_dxf.part_dxf(d, self.t / "p.dxf")
+        mech_dxf.svg([self.t / "p.dxf"], self.t / "p.svg")
+        s = (self.t / "p.svg").read_text(encoding="utf-8")
+        self.assertTrue(s.startswith("<svg") and " A" in s and 'stroke-width="0.2"' in s)  # 호(oval)·실크 선폭
+
     def test_outline_dxf_passes_check_interface(self):
         from scripts import check_interface as ci
         from scripts.test_check_interface import outline

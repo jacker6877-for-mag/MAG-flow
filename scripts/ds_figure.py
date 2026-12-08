@@ -472,7 +472,7 @@ def build_html(cmp_path, out) -> str:
     href, odir = {}, Path(out).resolve().parent
     for p in cmp["parts"]:
         # 로컬 PDF의 절대 file:// 주소 + #page=N (사용자 요청: 웹이 아니라 로컬 PDF). 05-Datasheet 확정 사본 우선 — _temp는 정리되므로
-        final = sorted(odir.glob(f"*_{p['mpn']}.pdf"))
+        final = sorted(odir.glob(f"*_{p['mpn']}.pdf")) or sorted(odir.glob(f"*/*_{p['mpn']}.pdf"))  # 부품명 폴더
         pdf = final[0] if final else Path(p.get("pdf") or "")
         pdf = pdf if pdf.is_absolute() else REPO / pdf
         href[p["mpn"]] = (pdf.resolve().as_uri() if pdf.is_file() else None, p.get("url"))
@@ -578,9 +578,9 @@ def _write_group_specs(root, ds, pv, cmp, html_name, out, parts_cost):
             if line:
                 spec[("Package " if r["id"] in pkg else "") + name] = line
         ap = p.get("approval") or {}
-        pdf = sorted(ds.glob(f"*_{order}.pdf"))
+        pdf = sorted(ds.glob(f"*/*_{order}.pdf")) or sorted(ds.glob(f"*_{order}.pdf"))  # 부품명 폴더 우선
         doc = {"mpn": m, "order_mpn": order, "part_class": cmp.get("part_class"),
-               "datasheet": f"02-PCB/05-Datasheet/{pdf[0].name}" if pdf else None,
+               "datasheet": pdf[0].relative_to(root).as_posix() if pdf else None,
                "source": html_name,
                "approval": " ".join(str(x) for x in (ap.get("date"), ap.get("by"), ap.get("note")) if x),
                "spec": spec, "figures": " · ".join(figs)}

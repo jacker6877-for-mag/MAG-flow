@@ -1,4 +1,4 @@
-"""승인된 부품의 데이터시트를 02-PCB/05-Datasheet/에 내려받고 datasheets.json에 기록한다."""
+"""승인된 부품의 데이터시트를 02-PCB/05-Datasheet/<order_mpn>/에 내려받고 datasheets.json에 기록한다 (부품명 폴더, 2026-12-08 사용자)."""
 import datetime
 import hashlib
 import json
@@ -69,7 +69,8 @@ def fetch_approved(project, rel, get=None) -> dict:
         ent = {"file": None, "sha256": None, "url": url, "date": datetime.date.today().isoformat(), "error": None}
         if note:
             ent["note"] = note
-        if (d / name).resolve().parent != d.resolve():
+        sub = _safe(key)  # 부품명 폴더
+        if sub in (".", "..") or (d / sub / name).resolve().parent.parent != d.resolve():
             got[key] = {**ent, "error": "파일 이름이 05-Datasheet 밖을 가리킴"}
             continue
         old = index.get(key) or {}
@@ -81,8 +82,8 @@ def fetch_approved(project, rel, get=None) -> dict:
             if not u:
                 continue
             try:  # 네트워크·형식 오류는 기록하고 다음 주소로
-                ent["sha256"] = _download(get, u, d / n)
-                ent["file"] = f"{DS_DIR}/{n}"
+                ent["sha256"] = _download(get, u, d / sub / n)
+                ent["file"] = f"{DS_DIR}/{sub}/{n}"
                 if is_copy:
                     ent.update(copy=True, copy_url=u)
                 break

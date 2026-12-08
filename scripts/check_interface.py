@@ -16,6 +16,10 @@ except ImportError:  # python scripts/check_interface.py 로 직접 실행
     from mech_dxf import place_point
 
 TOL = 0.01  # yaml↔DXF 좌표 허용 오차(mm)
+PCB_T = 1.6        # MECH-S20 PCB 두께 고정 (2026-12-08 사용자 원칙)
+HOLE_ADD = 3.4     # MECH-S19 PCB 조립 홀 지름 = 볼트 + 3.4 (M2 → 5.4)
+USB_RECESS = 1.0   # MECH-S18 USB-C 앞면은 케이스 외벽에서 1mm 안쪽
+USB_TOL = 0.1
 
 
 def load(path):
@@ -122,9 +126,26 @@ def _overlap(a, b):
     return min(a[2], b[2]) - max(a[0], b[0]) > 1e-6 and min(a[3], b[3]) - max(a[1], b[1]) > 1e-6
 
 
-def _check_board(b, root, other_refs, errs, warns):
+def _to_case(pt, b):
+    """보드 좌표 → 케이스 좌표 (pose: z축 회전 후 원점 이동)."""
+    pose = b.get("pose") or {}
+    o, rz = (pose.get("origin") or [0, 0, 0]), math.radians((pose.get("rot_deg") or [0, 0, 0])[2])
+    return (pt[0] * math.cos(rz) - pt[1] * math.sin(rz) + o[0], pt[0] * math.sin(rz) + pt[1] * math.cos(rz) + o[1])
+
+
+def _usb_face(box, b, case_poly):
+    """배치된 USB 몸체 상자 네 변 중점 가운데 케이스 외벽에 가장 가까운 것 → (외벽까지 거리, 케이스 안인지)."""
+    x0, y0, x1, y1 = box
+    mids = [_to_case(m, b) for m in (((x0 + x1) / 2, y0), ((x0 + x1) / 2, y1), (x0, (y0 + y1) / 2), (x1, (y0 + y1) / 2))]
+    m = min(mids, key=lambda q: _edge_dist(q, case_poly))
+    return _edge_dist(m, case_poly), _inside(m, case_poly)
+
+
+def _check_board(b, root, other_refs, errs, warns, case_poly=None):
     bid = b["id"]
     err = lambda item, why: errs.append(f"{bid}/{item}: {why}")
+    if b.get("thickness_mm") != PCB_T:
+        err("thickness_mm", f"MECH-S20 PCB 두께는 {PCB_T} 고정 (지금 {b.get('thickness_mm')})")
 
     segs = b.get("outline") or []
     ends = [_ends(s) for s in segs]
@@ -137,6 +158,12 @@ def _check_board(b, root, other_refs, errs, warns):
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     for i, h in enumerate(b.get("mounting_holes") or []):
         p = (h["x"], h["y"])
+        try:
+            want = float(str(h.get("screw", "")).upper().lstrip("M")) + HOLE_ADD
+        except ValueError:
+            want = None
+        if want is None or abs(h.get("dia", 0) - want) > TOL:
+            err(f"mounting_holes[{i}]", f"MECH-S19 조립 홀 지름은 볼트+{HOLE_ADD} ({h.get('screw')} → {want if want else '?'}), 지금 {h.get('dia')}")
         if not _inside(p, poly):
             err(f"mounting_holes[{i}]", "외곽 밖")
             continue
@@ -166,10 +193,19 @@ def _check_board(b, root, other_refs, errs, warns):
             openings[p["ref"]] = _part_openings(f)
         if p.get("mate") and p["mate"] not in other_refs:
             err(f"fixed_parts[{p['ref']}]", f"mate {p['mate']} 없음")
+        if "usb" in str(p.get("type", "")).lower() and p["ref"] in boxes:  # MECH-S18
+            if not case_poly:
+                err(f"fixed_parts[{p['ref']}]", "MECH-S18 USB 위치 검사에 케이스 외곽(case.outer) 필요")
+            else:
+                d, ins = _usb_face(boxes[p["ref"]], b, case_poly)
+                if not ins or abs(d - USB_RECESS) > USB_TOL:
+                    err(f"fixed_parts[{p['ref']}]", f"MECH-S18 USB 앞면은 케이스 외벽에서 {USB_RECESS}mm 안쪽 (지금 {'밖으로 ' if not ins else ''}{d:.2f}mm)")
     for i, p in enumerate(parts):
         for q in parts[i + 1:]:
             if p.get("side", "top") == q.get("side", "top") and p["ref"] in boxes and q["ref"] in boxes \
-                    and _overlap(boxes[p["ref"]], boxes[q["ref"]])                     and not _in_opening(boxes[q["ref"]], openings[p["ref"]], p)                     and not _in_opening(boxes[p["ref"]], openings[q["ref"]], q):
+                    and _overlap(boxes[p["ref"]], boxes[q["ref"]]) \
+                    and not _in_opening(boxes[q["ref"]], openings[p["ref"]], p) \
+                    and not _in_opening(boxes[p["ref"]], openings[q["ref"]], q):
                 err("fixed_parts", f"{p['ref']}↔{q['ref']} 겹침")
 
     if not (b.get("placement_dxf") and (root / b["placement_dxf"]).is_file()):
@@ -185,10 +221,33 @@ def _check_board(b, root, other_refs, errs, warns):
 def check(iface, root):
     root, errs, warns = Path(root), [], []
     boards = iface.get("boards") or []
+    outer = (iface.get("case") or {}).get("outer")
+    case_poly = outline_points({"outline": outer}) if outer else None
     for b in boards:
         others = {p["ref"] for o in boards if o is not b for p in o.get("fixed_parts") or []}
-        _check_board(b, root, others, errs, warns)
+        _check_board(b, root, others, errs, warns, case_poly)
+    _check_functions(iface, root, errs)
     return errs, warns
+
+
+def _check_functions(iface, root, errs):
+    """요구사항 기능마다 배치된 부품이 있어야 한다 (2026-12-08 원칙: 기능에 해당하는 모든 부품이 PCB에 실장).
+    spec functions[]가 있으면 interface.yaml functions[{function, refs}]의 refs가 모두 fixed_parts에 있어야 한다."""
+    spec = Path(root) / "00-Spec" / "spec.yaml"
+    try:
+        want = [f.get("function") for f in (load(spec).get("functions") or []) if isinstance(f, dict)] if spec.is_file() else []
+    except (yaml.YAMLError, OSError, AttributeError):
+        return errs.append("functions: spec.yaml 읽기 실패")
+    if not want:
+        return
+    placed = {p["ref"] for b in iface.get("boards") or [] for p in b.get("fixed_parts") or []}
+    have = {f.get("function"): f.get("refs") or [] for f in iface.get("functions") or [] if isinstance(f, dict)}
+    for fn in want:
+        refs = have.get(fn)
+        if not refs:
+            errs.append(f"functions/{fn}: 배치된 부품 없음 (interface.yaml functions[{{function, refs}}])")
+        elif missing := [r for r in refs if r not in placed]:
+            errs.append(f"functions/{fn}: fixed_parts에 없는 ref {', '.join(missing)}")
 
 
 def default_root(yaml_path):

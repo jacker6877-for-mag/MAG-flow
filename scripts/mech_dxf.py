@@ -1,4 +1,5 @@
 """사용: python scripts/mech_dxf.py part <dims.yaml> <out.dxf> | outline <interface.yaml> <board_id> <out.dxf> | placement <interface.yaml> <board_id> <out.dxf> [--root R]
+     | svg <out.svg> <dxf> [<dxf> ...]  (확인용 그림: 부품 DXF는 데이터시트 랜드 패턴 그림과 나란히 본다)
 yaml(dims·interface)에서 DXF를 직접 쓴다 (ezdxf). 레이어: BODY PADS(실제 패드 모양) DRILL SILK(선폭 0.2) PIN1(실크 1번 핀 표시) CENTER HOLES OPENING.
 부품 DXF는 부품 원점(랜드 패턴 바깥 사각형 중심) 기준, 배치 DXF는 보드 좌표.
 """
@@ -212,6 +213,54 @@ def placement_dxf(board, root, out):
     d.saveas(out)
 
 
+COLORS = {"BODY": "#888", "PADS": "#c33", "DRILL": "#222", "PIN1": "#a0a", "SILK": "#a0a", "HOLES": "#080",
+          "OPENING": "#f80", "CENTER": "#aaa"}
+
+
+def svg(dxfs, out, width=800):
+    """DXF 여러 개를 한 SVG로 (사람 확인용: 데이터시트 랜드 패턴 그림과 나란히 본다). Y 위 → SVG Y 아래로 뒤집는다."""
+    els, xs, ys = [], [], []
+    for f in dxfs:
+        for e in ezdxf.readfile(f).modelspace():
+            c, t = COLORS.get(e.dxf.layer, "#000"), e.dxftype()
+            sw = 0.2 if e.dxf.layer in ("SILK", "PIN1") else 0.05
+            if t == "LWPOLYLINE":
+                pts = e.get_points("xyb")
+                d, n = f"M{pts[0][0]:.4f},{-pts[0][1]:.4f}", len(pts)
+                for i in range(n if e.closed else n - 1):
+                    (x1, y1, b), (x2, y2, _) = pts[i], pts[(i + 1) % n]
+                    if b:
+                        r = math.dist((x1, y1), (x2, y2)) / 2 * (1 + b * b) / (2 * abs(b))
+                        d += f" A{r:.4f},{r:.4f} 0 {int(abs(b) > 1)} {int(b < 0)} {x2:.4f},{-y2:.4f}"
+                    else:
+                        d += f" L{x2:.4f},{-y2:.4f}"
+                    xs += [x1, x2]
+                    ys += [y1, y2]
+                els.append(f'<path d="{d}{" Z" if e.closed else ""}" fill="none" stroke="{c}" stroke-width="{sw}"/>')
+            elif t == "CIRCLE":
+                x, y, r = e.dxf.center.x, e.dxf.center.y, e.dxf.radius
+                xs += [x - r, x + r]
+                ys += [y - r, y + r]
+                els.append(f'<circle cx="{x:.4f}" cy="{-y:.4f}" r="{r:.4f}" fill="none" stroke="{c}" stroke-width="{sw}"/>')
+            elif t == "LINE":
+                a, b = e.dxf.start, e.dxf.end
+                xs += [a.x, b.x]
+                ys += [a.y, b.y]
+                els.append(f'<line x1="{a.x:.4f}" y1="{-a.y:.4f}" x2="{b.x:.4f}" y2="{-b.y:.4f}" stroke="{c}" stroke-width="{sw}"/>')
+            elif t == "ARC":
+                pts = [(e.dxf.center.x + e.dxf.radius * math.cos(math.radians(a)), e.dxf.center.y + e.dxf.radius * math.sin(math.radians(a)))
+                       for a in (e.dxf.start_angle, e.dxf.end_angle)]
+                span = (e.dxf.end_angle - e.dxf.start_angle) % 360
+                xs += [e.dxf.center.x - e.dxf.radius, e.dxf.center.x + e.dxf.radius]
+                ys += [e.dxf.center.y - e.dxf.radius, e.dxf.center.y + e.dxf.radius]
+                els.append(f'<path d="M{pts[0][0]:.4f},{-pts[0][1]:.4f} A{e.dxf.radius:.4f},{e.dxf.radius:.4f} 0 {int(span > 180)} 0 '
+                           f'{pts[1][0]:.4f},{-pts[1][1]:.4f}" fill="none" stroke="#000" stroke-width="0.1"/>')
+    x0, x1, y0, y1 = min(xs) - 1, max(xs) + 1, min(ys) - 1, max(ys) + 1
+    grid = "".join(f'<line x1="{x}" y1="{-y1}" x2="{x}" y2="{-y0}" stroke="#eee" stroke-width="0.02"/>' for x in range(math.ceil(x0), math.floor(x1) + 1))
+    Path(out).write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.3f} {-y1:.3f} {x1 - x0:.3f} {y1 - y0:.3f}" '
+                         f'width="{width}" style="background:#fff">{grid}{"".join(els)}</svg>', encoding="utf-8")
+
+
 if __name__ == "__main__":
     import sys
     sys.stdout.reconfigure(encoding="utf-8")
@@ -219,11 +268,15 @@ if __name__ == "__main__":
     import argparse
     import yaml
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=["part", "outline", "placement"])
+    ap.add_argument("cmd", choices=["part", "outline", "placement", "svg"])
     ap.add_argument("src")
     ap.add_argument("rest", nargs="+")  # part: out / 그 외: board_id out
     ap.add_argument("--root")
     a = ap.parse_args()
+    if a.cmd == "svg":  # svg <out.svg> <dxf...>
+        svg(a.rest, a.src)
+        print(f"쓴 파일: {a.src}")
+        sys.exit(0)
     y = yaml.safe_load(Path(a.src).read_text(encoding="utf-8"))
     if a.cmd == "part":
         part_dxf(y, a.rest[0])

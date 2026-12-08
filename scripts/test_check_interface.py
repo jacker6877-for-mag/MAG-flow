@@ -66,11 +66,14 @@ class T(unittest.TestCase):
             "id": "main", "pose": {"origin": [0, 0, 0], "rot_deg": [0, 0, 0]}, "thickness_mm": 1.6,
             "outline": outline(), "max_height_top_mm": 8, "max_height_bottom_mm": 2,
             "dxf": "outline.dxf",
-            "mounting_holes": [{"x": x, "y": y, "dia": 2.2, "screw": "M2"} for x in (3, 47) for y in (3, 37)],
+            "mounting_holes": [{"x": x, "y": y, "dia": 5.4, "screw": "M2"} for x in (3, 47) for y in (3, 37)],
             "fixed_parts": [
                 {"ref": "J1", "mpn": "A", "type": "USB-C", "x": 24, "y": 3, "side": "top", "rot": 0, "dxf": "j1.dxf"},
                 {"ref": "SW1", "mpn": "B", "type": "SW", "x": 35, "y": 25, "side": "bottom", "rot": 90, "dxf": "sw1.dxf"}],
-            "placement_dxf": "placement.dxf", "keepouts": []}]}
+            "placement_dxf": "placement.dxf", "keepouts": []}],
+            # 케이스 외곽: J1 몸체 앞면(y=-0.5)에서 1mm 바깥 (MECH-S18)
+            "case": {"outer": [{"line": [[-2, -1.5], [52, -1.5]]}, {"line": [[52, -1.5], [52, 42]]},
+                               {"line": [[52, 42], [-2, 42]]}, {"line": [[-2, 42], [-2, -1.5]]}]}}
 
     def run_check(self):
         return ci.check(self.iface, self.root)
@@ -87,7 +90,7 @@ class T(unittest.TestCase):
         self.assertIn("main/mounting_holes[0]: 외곽 밖", self.run_check()[0])
 
     def test_s11_center(self):
-        self.iface["boards"][0]["mounting_holes"].append({"x": 25, "y": 20, "dia": 2.2, "screw": "M2"})
+        self.iface["boards"][0]["mounting_holes"].append({"x": 25, "y": 20, "dia": 5.4, "screw": "M2"})
         e, w = self.run_check()
         self.assertEqual(e, [])
         self.assertTrue(any("MECH-S11" in m for m in w))
@@ -154,6 +157,38 @@ class T(unittest.TestCase):
         e = self.run_check()[0]
         self.assertNotIn("main/fixed_parts: ENC1↔SW1 겹침", e)
         self.assertIn("main/fixed_parts: ENC1↔SW2 겹침", e)
+
+    def test_pcb_thickness_fixed(self):  # MECH-S20
+        self.iface["boards"][0]["thickness_mm"] = 1.0
+        self.assertIn("main/thickness_mm: MECH-S20 PCB 두께는 1.6 고정 (지금 1.0)", self.run_check()[0])
+
+    def test_hole_dia_rule(self):  # MECH-S19: M2 → 5.4, M3 → 6.4
+        h = self.iface["boards"][0]["mounting_holes"]
+        h[0]["dia"] = 2.3
+        h[1].update(screw="M3", dia=6.4)
+        e = self.run_check()[0]
+        self.assertTrue(any(m.startswith("main/mounting_holes[0]: MECH-S19") for m in e))
+        self.assertFalse(any(m.startswith("main/mounting_holes[1]") for m in e))
+
+    def test_usb_recess(self):  # MECH-S18: USB 앞면 = 외벽에서 1mm 안쪽
+        self.assertEqual(self.run_check()[0], [])
+        self.iface["case"]["outer"][0]["line"] = [[-2, -3.9], [52, -3.9]]
+        self.iface["case"]["outer"][1]["line"][0] = [52, -3.9]
+        self.iface["case"]["outer"][3]["line"][1] = [-2, -3.9]
+        self.assertIn("main/fixed_parts[J1]: MECH-S18 USB 앞면은 케이스 외벽에서 1.0mm 안쪽 (지금 3.40mm)", self.run_check()[0])
+        del self.iface["case"]
+        self.assertIn("main/fixed_parts[J1]: MECH-S18 USB 위치 검사에 케이스 외곽(case.outer) 필요", self.run_check()[0])
+
+    def test_functions_coverage(self):  # 기능마다 배치된 부품
+        (self.root / "00-Spec").mkdir()
+        (self.root / "00-Spec" / "spec.yaml").write_text(yaml.safe_dump({"functions": [{"function": "충전"}, {"function": "입력"}]},
+                                                                      allow_unicode=True), encoding="utf-8")
+        self.iface["functions"] = [{"function": "충전", "refs": ["J1"]}, {"function": "입력", "refs": ["SW9"]}]
+        e = self.run_check()[0]
+        self.assertIn("functions/입력: fixed_parts에 없는 ref SW9", e)
+        self.assertFalse(any(m.startswith("functions/충전") for m in e))
+        del self.iface["functions"]
+        self.assertIn("functions/충전: 배치된 부품 없음 (interface.yaml functions[{function, refs}])", self.run_check()[0])
 
     def test_side_default_top(self):
         self.iface["boards"][0]["fixed_parts"] = [

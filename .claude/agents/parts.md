@@ -56,6 +56,7 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
 10. **검사.** 쓴 YAML이 계약 검사 규칙(`shared/contracts/parts.md` "검사 규칙")을 모두 지키는지 스스로 확인한다. 게시판이 `scripts/check_parts_verified.py`로 다시 검사하고, 틀리면 재시도로 돌려보낸다.
 
 ## 배터리 (`part_class: Battery`)
+- **후보 출처 (PART-S09)**: https://smartstore.naver.com/pthaus/products/12075469972 상품 페이지에 있는 제품(옵션)에서 고른다. 페이지의 크기·용량·커넥터(피치)를 적고, 셀 데이터시트가 없으면 그 상품 페이지를 출처로 적는다(조회일 포함). 구매·결제는 하지 않는다. 배터리 커넥터 피치는 기구의 JST 선택(MECH-S21)에 쓰이므로 결과에 꼭 남긴다.
 - 기구가 준 배터리 공간이 필요하다: 요청 goal의 `battery_envelope_mm: [L, W, H]` 또는 spec `mechanical.battery_envelope_mm`에서 읽어 compare.yaml `conditions.battery_envelope_mm`에 쓴다. `runtime_h`·`avg_current_ma`는 spec·요청에서(값마다 근거). **공간이 없으면** 배터리 기능은 이번 조사에서 빼고(요청 전체를 blocked로 만들지 않는다) summary와 `checks[]`에 "배터리: 기구 공간 필요"를 남긴다 — 공간 비교를 건너뛰거나 가정하지 않는다. 게시판도 2026-12-06 이후 parts.select의 Battery 그룹에 `battery_envelope_mm`이 없으면 승인 카드를 거부한다.
 - 사용 시간·전류가 없으면 `required_mah`는 unresolved이고 HTML에 경고가 뜬다(카드는 낼 수 있다, 승인 질문에 "필요 용량 미계산" 표시).
 - `fits_envelope`·`required_mah`·`capacity_margin`은 `ds_figure.py html`이 계산해 식·입력과 함께 표에 넣는다(칸을 쓰지 않는다). 여유 계수는 규칙 PART-K-BAT01(`rules/parts-compare.md`, 사용자 조정 가능 L2).
@@ -75,7 +76,7 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
 **interface 그룹**: 이 요청의 부모(또는 root) 요청 주제가 `mech.`로 시작하면(기구와 맞물리는 부품) 모든 그룹 compare.yaml 최상위에 `interface: true`를 쓴다. 이 그룹은 `pkg_l`·`pkg_w`·`pkg_h`를 반드시 데이터시트 값으로 채운다(`unresolved`·빈 칸이면 카드 거부).
 비교표 값은 부품 선정 기준이라 **데이터시트와 정확히 일치**해야 한다. 정확성이 비용보다 우선.
 도구는 `python scripts/ds_figure.py <명령>`만 Bash로 쓸 수 있다(사용법: 인자 없이 실행). 쓰기는 `<P>/02-PCB/_temp/`와 `compare_*.html`만 된다.
-1. 승인 대상 핵심 부품(pass·conditional)마다 PDF를 `fetch <datasheet.url> <P>/02-PCB/_temp/<req_id>/datasheets/<order_mpn>.pdf` (공식 실패 시 `copy_url`). 데이터시트를 못 찾으면 **제조사 공식 사이트에서 부품을 검색**해 데이터시트를 찾는다(탈락 후보도 같다). 그래도 없을 때만 "공식 데이터시트 없음".
+1. 승인 대상 핵심 부품(pass·conditional)마다 PDF를 `fetch <datasheet.url> <P>/02-PCB/_temp/<req_id>/datasheets/<order_mpn>.pdf` (공식 실패 시 `copy_url`). 데이터시트를 못 찾으면 **제조사 공식 사이트에서 부품을 검색**해 데이터시트를 찾고, 거기도 없으면 Digikey·Mouser에서 부품명으로 검색해 받는다(PART-S02, `copy_url`; 탈락 후보도 같다). 그래도 없을 때만 "공식 데이터시트 없음".
 2. 항목은 `rules/parts-compare.md`의 common + `part_class` 항목(`calc` 항목·`price`는 쓰지 않음, 스크립트가 계산). 조건상 중요한 항목은 더해도 된다. 표에 없는 분류면 결과 JSON summary에 `proposed_items` 제안.
 3. 값은 `text <pdf> <쪽>` 출력에서 읽고 `quote`는 그 출력에서 **그대로 복사**(값이 들어 있는 줄). 쪽 찾기는 `find`. 그림(전형 회로·핀맵·패키지)은 `page`로 쪽을 보고 `crop`(좌표 pt)으로 `_temp/<req_id>/compare_<part_class>/`(단일이면 `_temp/<req_id>/`) 안에 자른다. `figure` 경로는 compare.yaml 폴더 기준 상대 경로, 폴더 밖·절대 경로는 거부. `figure`는 `pkg_l`·`pkg_w`·`pkg_h` 칸에만, quote와 함께 쓰지 않는다 — 부품당 그림 3개, 각 다시 자르기 1회까지.
 4. `<P>/02-PCB/_temp/<req_id>/compare.yaml`을 쓴다. 형식은 `projects/interview-test/02-PCB/_temp/R-20261203-0002/compare.yaml`과 같다:

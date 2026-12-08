@@ -6,8 +6,8 @@ stages:
   schematic:    {owner: sch-pcb, needs: [interface, parts_candidates], gives: [netlist]}
   mech_detail:  {owner: mech,    needs: [interface],                 gives: [case_step]}
   parts_2:      {owner: parts,   needs: [netlist],                   gives: [parts_verified]}
-  pcb:          {owner: sch-pcb, needs: [parts_verified, interface], gives: [kicad_pcb, pinmap]}
-  mech_fit:     {owner: mech,    needs: [kicad_pcb, case_step],      gives: [fit_report]}
+  pcb:          {owner: sch-pcb, needs: [parts_verified, interface], gives: [kicad_pcb, pinmap, pcb_step]}
+  mech_fit:     {owner: mech,    needs: [interface, pcb_step, case_step], gives: [fit_report]}
   gate_pinmap:  {gate: user,     needs: [pinmap, fit_report]}
   firmware:     {owner: fw,      needs: [gate_pinmap],               gives: [fw_src]}
   bom:          {owner: bom,     needs: [gate_pinmap, parts_verified], gives: [bom_csv]}

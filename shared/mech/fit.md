@@ -1,6 +1,6 @@
 # mech.fit — 실제 PCB와 간섭 검사 (설계 5.3, 단계 `mech_fit`)
 
-입력(라벨 고정): `interface`(interface.yaml)와 `pcb_step`(sch-pcb가 내보낸 부품 포함 PCB 조립 STEP, `01-Case/03-PCB/`). 승인된 케이스 STEP은 `01-Case/05-Parts/`. 없으면 `blocked` + `missing`.
+입력(라벨 고정): `interface`(interface.yaml)와 `pcb_step`(sch-pcb가 `pcb` 단계에서 함께 내보낸 부품 포함 PCB 조립 STEP, `01-Case/03-PCB/`). 파이프라인 단계 요청은 `case_step`도 함께 준다. 승인된 케이스 STEP은 `01-Case/05-Parts/`. 없으면 `blocked` + `missing`.
 sch-pcb가 배치 끝(배선 전)에 요청하는 중간 확인도 같은 절차다 [D27].
 
 1. `<P>/01-Case/_temp/<task_id>/steps.json`에 케이스(`CASE_<이름>`)·PCB(`PCB_<이름>`)·표준 부품(`BOLT_...`)을 올린다.

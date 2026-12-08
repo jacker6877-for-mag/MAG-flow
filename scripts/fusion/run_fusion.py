@@ -162,6 +162,24 @@ def guard():
         sys.exit(3)
 
 
+CLOSE_AGENT_DOCS = """import adsk.core
+def run(_context):
+    ds = adsk.core.Application.get().documents
+    for d in [ds.item(i) for i in range(ds.count)]:
+        if d.attributes.itemByName("hw-agent", "owner") is not None:  # D23: 에이전트 소유 문서만 닫는다
+            d.close(False)
+"""
+
+
+def close_agent_docs():
+    """새 모델을 만들기 전에 지난 실행의 에이전트 문서를 닫아 쌓이지 않게 한다. 실패해도 실행은 계속 (닫기는 덤)."""
+    try:
+        fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": CLOSE_AGENT_DOCS}}},
+                 sid=fmcp.session(), timeout=30)
+    except (OSError, ValueError, KeyError, TypeError):
+        print("지난 에이전트 문서 닫기 실패 (계속 진행)")
+
+
 def kill_if_safe():
     """강제 종료는 사용자 문서가 없다고 확인됐을 때만 (D23). 알 수 없으면 종료하지 않는다."""
     docs = foreign_docs()
@@ -249,6 +267,8 @@ def main(script, params, concept, mode, out, history=False, views=False):
     SHOT_DIR = Path(out).resolve().parent
     ensure_fusion()
     guard()
+    if mode == "build":  # explode는 열린 모델을 쓰므로 build 때만 닫는다 (문서는 최대 1개 남음)
+        close_agent_docs()
     step = str(Path(out).with_suffix(".step").resolve())
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     src = inline_libs(Path(script).read_text(encoding="utf-8"))

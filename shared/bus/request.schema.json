@@ -41,7 +41,13 @@
     "card": {
       "type": ["object", "null"],
       "required": ["question", "options"],
-      "properties": {"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}}
+      "properties": {"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}},
+                     "multi": {"type": "boolean"}, "kind": {"type": "string"},
+                     "questions": {"type": "array", "description": "질문이 여럿일 때 전부 (첫 질문은 question·options에도)",
+                                   "items": {"type": "object", "required": ["id", "question", "options"],
+                                             "properties": {"id": {"type": "string"}, "question": {"type": "string"},
+                                                            "options": {"type": "array", "items": {"type": "string"}},
+                                                            "multi": {"type": "boolean"}}}}}
     },
     "resolution": {"type": ["string", "null"]},
     "detail": {"type": "string"},

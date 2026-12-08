@@ -32,7 +32,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bas
 | `mech.fit` | interface, pcb_step → `fit_report` | `shared/mech/fit.md` |
 | `mech.revise` | case_step → `case_step` | `shared/mech/revise.md` |
 - `mech.fit`의 입력은 요청자가 `interface`와 `pcb_step`으로 이름을 붙여 보낸다(`kind` 라벨). 라벨이 다르거나 없으면 `blocked` + `missing`.
-- 파이프라인 단계 `mech_fit`(needs `kicad_pcb`, `case_step` → gives `fit_report`)는 `mech.fit`이 처리한다.
+- 파이프라인 단계 `mech_fit`(needs `interface`, `pcb_step`, `case_step` → gives `fit_report`)는 `mech.fit`이 처리한다. `pcb_step`은 `pcb` 단계(sch-pcb)가 함께 낸다.
 - mech가 쓰는 산출물: `placement.dxf`, `fit_report.json`, 부품·외곽 DXF, STEP, `interface.yaml`.
 
 ## 작업 폴더

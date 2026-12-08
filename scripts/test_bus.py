@@ -70,7 +70,7 @@ class RegistryTest(unittest.TestCase):
                                  ("revise", ["case_step"], "case_step")):
             self.assertEqual(t[f"mech.{name}"], {"owner": "mech", "needs": needs, "returns": ret})
         st = self.reg["stages"]
-        self.assertEqual(st["mech_fit"], {"owner": "mech", "needs": ["kicad_pcb", "case_step"], "gives": ["fit_report"]})
+        self.assertEqual(st["mech_fit"], {"owner": "mech", "needs": ["interface", "pcb_step", "case_step"], "gives": ["fit_report"]})
         self.assertEqual(st["gate_pinmap"]["needs"], ["pinmap", "fit_report"])
         self.assertEqual(self.reg["artifacts"]["placement.dxf"], {"writer": "mech"})
         self.assertEqual(self.reg["artifacts"]["fit_report.json"], {"writer": "mech"})
@@ -924,8 +924,9 @@ class TickTest(BusTestBase):
         self.run_idle()
         got = self.get(req)
         self.assertEqual((got["status"], got["card"]), ("needs_approval", {"question": "어느 쪽?", "options": ["A", "B"]}))
-        with self.assertRaises(ValueError):
-            self.flow.answer(self.p, req["req_id"], ["C"])
+        for bad in (["C"], ["A", "B"]):  # 선택지 밖 / multi 아닌데 둘
+            with self.assertRaises(ValueError):
+                self.flow.answer(self.p, req["req_id"], bad)
         self.flow.answer(self.p, req["req_id"], ["A"])
         self.run_idle()
         got = self.get(req)
@@ -933,10 +934,13 @@ class TickTest(BusTestBase):
         self.assertIn("사용자 답: A", self.messages()[-1])
 
     def test_approval_answer_note(self):  # 설계 18장 Q5: 승인 메모가 재개 지시문에 간다
-        ask = {"status": "needs_approval", "approvals": [{"id": "q1", "question": "승인?", "options": ["A", "B"]}]}
+        ask = {"status": "needs_approval", "approvals": [{"id": "q1", "question": "승인?", "options": ["A", "B"], "multi": True}]}
         self.script({"parts.verify": [ask, {"status": "done"}]})
         req = self.post("parts.verify", [self.SPEC])
         self.run_idle()
+        for bad in (["A", "A"],):  # 같은 선택지 중복
+            with self.assertRaises(ValueError):
+                self.flow.answer(self.p, req["req_id"], bad)
         self.flow.answer(self.p, req["req_id"], ["A", "B"], note="  A는 5V 상시전원용  ")
         self.assertEqual(self.get(req)["answer_note"], "A는 5V 상시전원용")
         self.run_idle()
@@ -964,7 +968,7 @@ class TickTest(BusTestBase):
         self.assertIn("Q1. 부품 모델 승인?", text)
         self.assertIn("Q2. 배치 충돌 처리? (여러 개 선택)", text)
         self.assertIn("      3. 케이스 확대", text)
-        for bad in ([["승인"]], [["승인"], []], [["승인", "거절"], ["MINI"]], [["승인"], ["없음"]], ["승인", "MINI"]):
+        for bad in ([["승인"]], [["승인"], []], [["승인", "거절"], ["MINI"]], [["승인"], ["없음"]], ["승인", "MINI"], [["승인"], ["MINI", "MINI"]]):
             with self.assertRaises(ValueError):
                 self.flow.answer(self.p, req["req_id"], bad)
         with self.assertRaises(ValueError):  # CLI: 질문 수만큼 / 로 나눠야 한다
@@ -1401,10 +1405,11 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(state["gates"]["gate_pinmap"], "passed")
         self.assertNotIn("gate_pinmap", state["review"])
 
-    PCB_ARTS = [{"type": "kicad_pcb", "path": "01-Case/kicad_pcb.yaml"}, {"type": "pinmap", "path": "01-Case/pinmap.yaml"}]
+    PCB_ARTS = [{"type": "kicad_pcb", "path": "01-Case/kicad_pcb.yaml"}, {"type": "pinmap", "path": "01-Case/pinmap.yaml"},
+                {"type": "pcb_step", "path": "01-Case/pcb_step.yaml"}]
 
     def _pcb_in_review(self, arts, extra=None):
-        for k in ("parts_verified", "interface", "kicad_pcb", "pinmap"):
+        for k in ("parts_verified", "interface", "kicad_pcb", "pinmap", "pcb_step"):
             self.provide(k)
         self.assertNotIn("pcb", self.ready())  # gives가 모두 있다
         self.provide("parts_verified", "v2\n")
@@ -2000,7 +2005,8 @@ class MethodCardTest(BusTestBase):
         f.write_text(data if isinstance(data, str) else yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
 
     def run_card(self, topic, card, methods=None, created=None):
-        self.script({topic: [{"status": "needs_approval", "approvals": [card], "artifacts": [] if card["id"] == "method-select" else [
+        cards = card if isinstance(card, list) else [card]
+        self.script({topic: [{"status": "needs_approval", "approvals": cards, "artifacts": [] if cards[0]["id"] == "method-select" else [
             {"type": "parts_verified_yaml", "path": PartsResultTest.OK, "summary": "s", "index": []}]}] * 3})
         d = copy.deepcopy(BASE)
         d["considered"] = [{"mpn": p["mpn"], "manufacturer": "x", "found_by": "claude", "outcome": "candidate", "reason": "r"}
@@ -2021,6 +2027,12 @@ class MethodCardTest(BusTestBase):
         self.assertEqual(self.run_card("parts.select", self.METHOD)["status"], "failed")
         got = self.run_card("parts.select", self.METHOD, {"functions": [{"function": "a", "choice": ""}]})
         self.assertEqual(got["status"], "needs_approval")
+
+    def test_method_card_second_question(self):  # 방식 질문이 둘째여도 근거 파일 검사
+        other = {"id": "other", "question": "q2", "options": ["a", "b"]}
+        got = self.run_card("parts.select", [other, self.METHOD])
+        self.assertEqual(got["status"], "failed")
+        self.assertIn("방식 카드 오류", got["detail"])
 
     def test_parts_card_needs_choices(self):
         card = {"id": "parts-approval", "question": "q", "options": ["x"]}
@@ -2116,6 +2128,14 @@ class CompareGroupTest(BusTestBase):
         self.group("Battery", ["A"], figs=(), conditions={"battery_envelope_mm": [40, 20, 6]})
         self.assertIsNone(self.flow._compare_missing(self.p, self.rid, self.data, battery_env=True))
         self.group("Battery", ["A"], figs=(), conditions={"battery_envelope_mm": [40, 20, 6], "runtime_h": 8})  # runtime 빠짐은 거부 아님
+        self.assertIsNone(self.flow._compare_missing(self.p, self.rid, self.data, battery_env=True))
+
+    def test_antenna_envelope_required(self):  # 2026-12-06: 외장 안테나는 기구 공간(antenna_envelope_mm)에 맞춰 고른다
+        self.data = {"parts": [{"mpn": "A", "part_class": "Antenna", "core": True, "approval": {"by": "pending"}}]}
+        self.group("Antenna", ["A"], figs=())
+        self.assertIsNone(self.flow._compare_missing(self.p, self.rid, self.data))
+        self.assertIn("antenna_envelope_mm", self.flow._compare_missing(self.p, self.rid, self.data, battery_env=True))
+        self.group("Antenna", ["A"], figs=(), conditions={"antenna_envelope_mm": [30, 8, 1]})
         self.assertIsNone(self.flow._compare_missing(self.p, self.rid, self.data, battery_env=True))
 
     def test_pair_group_required(self):

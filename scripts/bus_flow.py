@@ -308,7 +308,7 @@ def _check_result(project, reg, req, owner):
             return None, "결과 JSON 오류: approvals 형식"
         if len(ap) > 1 and (not all(_is_str(q.get("id")) for q in ap) or len({q["id"] for q in ap}) < len(ap)):
             return None, "결과 JSON 오류: approvals 형식 (질문이 여럿이면 id가 모두 달라야 함)"
-        if req["topic"] == "parts.select" and first.get("id") == "method-select":  # 방식 카드: 근거 파일 필수
+        if req["topic"] == "parts.select" and any(q.get("id") == "method-select" for q in ap):  # 방식 카드: 근거 파일 필수
             err = _methods_missing(project, req["req_id"], need_choice=False)
             if err:
                 return None, f"방식 카드 오류: {err}"
@@ -352,8 +352,9 @@ def _compare_group_missing(project, tmp, html, want_class=None, interface=False,
         return "Codex 대조 기록 없음: ds_figure.py diff 필요", None
     if want_class and cmp.get("part_class") != want_class:
         return f"{tmp.name}/compare.yaml part_class가 {cmp.get('part_class')}: {want_class}여야 함 (분류마다 따로, Other로 섞지 않음)", None
-    if battery_env and cmp.get("part_class") == "Battery" and not (cmp.get("conditions") or {}).get("battery_envelope_mm"):
-        return f"{tmp.name}/compare.yaml conditions.battery_envelope_mm 없음: Battery 비교는 기구 공간 필요 (blocked, missing battery_envelope)", None
+    for cls, key in (("Battery", "battery_envelope_mm"), ("Antenna", "antenna_envelope_mm")):  # 기구 공간에 맞춰 고르는 분류
+        if battery_env and cmp.get("part_class") == cls and not (cmp.get("conditions") or {}).get(key):
+            return f"{tmp.name}/compare.yaml conditions.{key} 없음: {cls} 비교는 기구 공간 필요 (blocked, missing {key[:-3]})", None
     try:  # 모든 그룹: 검증 기록에 오류가 남으면 승인 카드 거부
         ver = json.loads((tmp / "verify.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -559,6 +560,8 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
     elif st == "needs_approval":
         ap = res["approvals"]
         req["card"] = {"question": ap[0]["question"], "options": ap[0]["options"]}
+        if ap[0].get("multi"):
+            req["card"]["multi"] = True
         if len(ap) > 1:  # 질문이 여럿: 카드가 모두 보여 주고 질문마다 답을 받는다
             req["card"]["questions"] = [{"id": q["id"], "question": q["question"], "options": q["options"],
                                          "multi": bool(q.get("multi"))} for q in ap]
@@ -957,8 +960,8 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
             raise ValueError(f"답할 카드 없음: {req_id} ({req['status']})")
         if card.get("questions"):
             choices = _question_answers(card["questions"], choices)
-        elif not choices or any(c not in card.get("options", []) for c in choices):
-            raise ValueError(f"선택지에 없음: {choices} (선택지: {card.get('options')})")
+        elif not choices or any(c not in card.get("options", []) for c in choices) or len(set(choices)) < len(choices):
+            raise ValueError(f"선택지에 없음 또는 중복: {choices} (선택지: {card.get('options')})")
         if closed_card:  # 사용자가 결과를 봤다: 카드만 내리고 상태는 그대로
             req["card"] = None
             bus_core.transition(project, req, req["status"], "user", "확인")
@@ -987,6 +990,8 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
         elif card.get("kind") == "limit":
             _answer_limit(project, req, "취소" in choices)
         else:
+            if not card.get("questions") and not card.get("multi") and len(choices) > 1:
+                raise ValueError(f"하나만 고르는 질문입니다: {choices}")
             req["answers"], req["resume_kind"] = list(choices), "answer"
             req["answer_note"] = (note or "").strip() or None
             bus_core.transition(project, req, "open", "user", f"사용자 답: {', '.join(choices)}")
@@ -999,7 +1004,7 @@ def _question_answers(questions, picks) -> list[str]:
         raise ValueError(f"질문 {len(questions)}개마다 답이 있어야 합니다: {picks}")
     out = []
     for q, got in zip(questions, picks):
-        if not got or (not q.get("multi") and len(got) != 1) or any(c not in q["options"] for c in got):
+        if not got or (not q.get("multi") and len(got) != 1) or any(c not in q["options"] for c in got) or len(set(got)) < len(got):
             raise ValueError(f"{q['id']} 답 오류: {got} (선택지: {q['options']}{', 여러 개' if q.get('multi') else ', 하나만'})")
         out += [f"[{q['id']}] {c}" for c in got]
     return out

@@ -83,7 +83,7 @@ def cmd_status(a, project, reg):
                 for i, o in enumerate(q["options"], 1):
                     print(f"      {i}. {o}")
             continue
-        print(f"  {r['req_id']}  {card.get('question', r['topic'])}")
+        print(f"  {r['req_id']}  {card.get('question', r['topic'])}{' (여러 개 선택)' if card.get('multi') else ''}")
         for i, o in enumerate(card.get("options", []), 1):
             print(f"    {i}. {o}")
     if not cards:

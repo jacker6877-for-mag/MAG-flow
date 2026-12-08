@@ -173,6 +173,23 @@ class HangShotTest(unittest.TestCase):
         self.assertIn("뷰", str(c.exception.code))
         cap.assert_called_once()
 
+    def test_build_closes_old_agent_docs(self):
+        import base64
+        sent = []
+
+        def rpc(method, params=None, **kw):
+            sent.append(params["arguments"].get("object", {}).get("script", ""))
+            if params["arguments"].get("queryType") == "screenshot":
+                return {"result": {"content": [{"type": "image", "data": base64.b64encode(b"x").decode()}]}}, "sid"
+            return {"result": {"content": [{"type": "text", "text": "ok"}]}}, "sid"
+
+        for mode, want in (("build", True), ("explode", False)):
+            sent.clear()
+            with (tempfile_script() as sc, mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"),
+                  mock.patch.object(fmcp, "session", return_value="sid"), mock.patch.object(fmcp, "rpc", side_effect=rpc)):
+                run_fusion.main(sc, sc, "A", mode, str(Path(sc).with_name("o.png")))
+            self.assertEqual(sent[0] == run_fusion.CLOSE_AGENT_DOCS, want, mode)
+
     def test_failing_capture_returns_none(self):
         with mock.patch.object(subprocess, "run", side_effect=OSError("no powershell")):
             self.assertIsNone(REAL_CAPTURE(tempfile.gettempdir()))

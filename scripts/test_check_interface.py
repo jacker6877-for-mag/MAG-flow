@@ -158,6 +158,18 @@ class T(unittest.TestCase):
         self.assertNotIn("main/fixed_parts: ENC1↔SW1 겹침", e)
         self.assertIn("main/fixed_parts: ENC1↔SW2 겹침", e)
 
+    def test_circle_corner_not_overlap(self):  # 2026-12-08: 원 몸체의 외접 사각형 모서리에 든 부품은 겹침 아님 (링 엔코더 ↔ LED)
+        d = ezdxf.new()
+        d.modelspace().add_circle((0, 0), 14, dxfattribs={"layer": "BODY"})
+        d.saveas(self.root / "disk.dxf")
+        rect_dxf(self.root / "led.dxf", 2, 2, pad=False)
+        mk = lambda ref, f, x, y: {"ref": ref, "x": x, "y": y, "side": "top", "dxf": f, "rot": 0}
+        self.iface["boards"][0]["fixed_parts"] = [mk("ENC1", "disk.dxf", 30, 30), mk("LED1", "led.dxf", 41.5, 41.5),
+                                                  mk("LED2", "led.dxf", 40, 30)]
+        e = self.run_check()[0]
+        self.assertNotIn("main/fixed_parts: ENC1↔LED1 겹침", e)  # 중심 거리 16.3 > 14+1.4
+        self.assertIn("main/fixed_parts: ENC1↔LED2 겹침", e)
+
     def test_pcb_thickness_fixed(self):  # MECH-S20
         self.iface["boards"][0]["thickness_mm"] = 1.0
         self.assertIn("main/thickness_mm: MECH-S20 PCB 두께는 1.6 고정 (지금 1.0)", self.run_check()[0])

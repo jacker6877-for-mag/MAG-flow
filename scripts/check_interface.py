@@ -97,6 +97,72 @@ def _part_box(path):
     return b.extmin.x, b.extmin.y, b.extmax.x, b.extmax.y
 
 
+def _part_shapes(path):
+    """부품 DXF의 BODY·PADS 도형마다 볼록 다각형 점 목록 (원·호·bulge는 잘게 나눈다).
+    부품 전체 외접 사각형으로 비교하면 링 엔코더 사각형 모서리가 링 밖 LED를 덮어 거짓 겹침이 났다 (2026-12-08 실측)."""
+    from ezdxf import path as dxfpath
+    out = []
+    for e in ezdxf.readfile(path).modelspace():
+        if e.dxf.layer not in ("BODY", "PADS"):
+            continue
+        try:
+            pts = [(v.x, v.y) for v in dxfpath.make_path(e).flattening(0.05)]
+        except (TypeError, ValueError):
+            continue
+        if len(pts) >= 3:
+            out.append(_hull(pts))
+    return out
+
+
+def _hull(pts):
+    pts = sorted(set(pts))
+    if len(pts) < 3:
+        return pts
+    cross = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for q in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], q) <= 0:
+            lo.pop()
+        lo.append(q)
+    for q in reversed(pts):
+        while len(hi) >= 2 and cross(hi[-2], hi[-1], q) <= 0:
+            hi.pop()
+        hi.append(q)
+    return lo[:-1] + hi[:-1]
+
+
+def _convex_overlap(a, b):
+    """두 볼록 다각형이 1e-6보다 깊게 겹치면 True (분리축 정리)."""
+    for poly in (a, b):
+        for i in range(len(poly)):
+            (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % len(poly)]
+            nx, ny = y1 - y2, x2 - x1
+            n = math.hypot(nx, ny)
+            if n < 1e-12:
+                continue
+            pa = [(x * nx + y * ny) / n for x, y in a]
+            pb = [(x * nx + y * ny) / n for x, y in b]
+            if min(max(pa), max(pb)) - max(min(pa), min(pb)) <= 1e-6:
+                return False
+    return True
+
+
+def _shapes_overlap(sa, sb, open_a, open_b, pa, pb):
+    """배치된 도형 목록끼리 겹침. 상대 부품 OPENING 원 안에 통째로 든 도형은 뺀다."""
+    def inside(poly, openings, part):
+        xs, ys = [q[0] for q in poly], [q[1] for q in poly]
+        return _in_opening((min(xs), min(ys), max(xs), max(ys)), openings, part)
+    for a in sa:
+        if inside(a, open_b, pb):
+            continue
+        ba = (min(q[0] for q in a), min(q[1] for q in a), max(q[0] for q in a), max(q[1] for q in a))
+        for b in sb:
+            bb = (min(q[0] for q in b), min(q[1] for q in b), max(q[0] for q in b), max(q[1] for q in b))
+            if _overlap(ba, bb) and not inside(b, open_a, pa) and _convex_overlap(a, b):
+                return True
+    return False
+
+
 def _part_openings(path):
     """부품 DXF OPENING 레이어 원 [(cx, cy, r)] — 부품 안의 빈 관통 구멍(링 엔코더 가운데 등)."""
     # shortcut: 원만 읽는다, 사각 구멍 부품이 나오면 폴리라인도 읽는다
@@ -181,7 +247,7 @@ def _check_board(b, root, other_refs, errs, warns, case_poly=None):
             err("dxf", "외곽 불일치")
 
     parts = b.get("fixed_parts") or []
-    boxes, openings = {}, {}
+    boxes, openings, shapes = {}, {}, {}
     for p in parts:
         f = root / p["dxf"] if p.get("dxf") else None
         if not f or not f.is_file():
@@ -191,6 +257,7 @@ def _check_board(b, root, other_refs, errs, warns, case_poly=None):
             if box:
                 boxes[p["ref"]] = _placed_box(box, p)
             openings[p["ref"]] = _part_openings(f)
+            shapes[p["ref"]] = [[place_point(x, y, p) for x, y in poly] for poly in _part_shapes(f)]
         if p.get("mate") and p["mate"] not in other_refs:
             err(f"fixed_parts[{p['ref']}]", f"mate {p['mate']} 없음")
         if "usb" in str(p.get("type", "")).lower() and p["ref"] in boxes:  # MECH-S18
@@ -204,8 +271,7 @@ def _check_board(b, root, other_refs, errs, warns, case_poly=None):
         for q in parts[i + 1:]:
             if p.get("side", "top") == q.get("side", "top") and p["ref"] in boxes and q["ref"] in boxes \
                     and _overlap(boxes[p["ref"]], boxes[q["ref"]]) \
-                    and not _in_opening(boxes[q["ref"]], openings[p["ref"]], p) \
-                    and not _in_opening(boxes[p["ref"]], openings[q["ref"]], q):
+                    and _shapes_overlap(shapes[p["ref"]], shapes[q["ref"]], openings[p["ref"]], openings[q["ref"]], p, q):
                 err("fixed_parts", f"{p['ref']}↔{q['ref']} 겹침")
 
     if not (b.get("placement_dxf") and (root / b["placement_dxf"]).is_file()):

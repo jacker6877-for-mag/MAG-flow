@@ -160,9 +160,10 @@ def _run(project: Path, req: dict, work: Path, prompt=None, parse=None):
     return (data, None) if data else (None, "codex 출력에서 yaml 블록을 읽지 못함")
 
 
-def build_footprint_prompt(dims: dict) -> str:
+def build_footprint_prompt(dims: dict, pdf: str) -> str:
+    """pdf: Codex(cwd=저장소)가 열 수 있는 경로. dims의 datasheet는 프로젝트 기준이라 그대로 주면 못 연다 (2026-12-08 실측)."""
     pages = sorted({p.get("p") for p in dims.get("pads") or [] if p.get("p")})
-    blank = {"mpn": dims["mpn"], "pdf": dims["datasheet"], "pages": pages, "pads": [p["name"] for p in dims.get("pads") or []]}
+    blank = {"mpn": dims["mpn"], "pdf": pdf, "pages": pages, "pads": [p["name"] for p in dims.get("pads") or []]}
     return (
         "부품 데이터시트의 권장 랜드 패턴(Recommended PCB Layout / Land Pattern)에서 패드를 독립적으로 읽는다. 주어진 PDF만 근거로 쓴다. 웹 검색 금지.\n"
         "PDF 쪽 텍스트는 `python -X utf8 scripts/ds_figure.py text <pdf> <쪽>`, 그림은 `python -X utf8 scripts/ds_figure.py crop <pdf> <쪽> ...`으로 본다.\n"
@@ -180,9 +181,9 @@ def parse_footprint(text: str):
         data = yaml.safe_load(blocks[-1]) if blocks else None
     except yaml.YAMLError:
         return None
-    ok = isinstance(data, dict) and isinstance(data.get("pads"), list) and \
+    ok = isinstance(data, dict) and isinstance(data.get("pads"), list) and data["pads"] and \
         all(isinstance(p, dict) and {"name", "x", "y", "w", "h"} <= p.keys() for p in data["pads"])
-    return data if ok else None
+    return data if ok else None  # 빈 pads(PDF를 못 연 경우 등)는 실패 — 대조한 척하지 않는다
 
 
 def _footprint(project: Path, req: dict):
@@ -194,7 +195,11 @@ def _footprint(project: Path, req: dict):
     if not src.resolve().is_relative_to(project.resolve()):
         return None, None, f"프로젝트 밖 경로: {given}"
     dims = yaml.safe_load(src.read_text(encoding="utf-8"))
-    data, why = _run(project, req, src.parent, build_footprint_prompt(dims), parse_footprint)
+    pdf = (project / dims["datasheet"]).resolve()
+    if not pdf.is_file():
+        return None, None, f"데이터시트 없음: {dims['datasheet']}"
+    pdf = pdf.relative_to(bus_flow.REPO).as_posix() if pdf.is_relative_to(bus_flow.REPO) else pdf.as_posix()
+    data, why = _run(project, req, src.parent, build_footprint_prompt(dims, pdf), parse_footprint)
     if why:
         return None, None, why
     mpn = dims["mpn"]

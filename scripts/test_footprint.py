@@ -56,6 +56,11 @@ class KicadImportTest(unittest.TestCase):
         self.assertEqual(new["body"], dims["body"])
         self.assertNotIn("old", [p["name"] for p in new["pads"]])
 
+    def test_diff_rotation_equivalent(self):  # rot 90 w0.4×h0.8 = rot 0 w0.8×h0.4 (Espressif 원본 대조 2026-12-08)
+        a = [{"name": "1", "x": 0, "y": 0, "w": 0.8, "h": 0.4, "rot": 0}]
+        b = [{"name": "1", "x": 0, "y": 0, "w": 0.4, "h": 0.8, "rot": 90}]
+        self.assertEqual(footprint.diff(a, b)["same"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

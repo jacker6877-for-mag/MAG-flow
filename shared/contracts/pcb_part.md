@@ -6,7 +6,7 @@
 ## 원본 우선 (MECH-S23, 2026-12-08 사용자)
 1. **KiCad 설치 라이브러리**: `python scripts/footprint.py find <검색어>` → `python scripts/footprint.py kicad <라이브러리:이름> <mpn>.dims.yaml`. pads·holes·silk·pin1·pin1_mark·origin_shift·source를 원본에서 채운다 (body·mpn·datasheet는 그대로).
 2. **제조사 파일**(웹에서 먼저 찾는다: 랜드 패턴 `.kicad_mod`/DXF, STEP). `.kicad_mod`면 1과 같은 명령, source.kind를 `vendor`로 바꾼다. STEP은 `step_source`.
-3. **데이터시트 치수** (원본이 없을 때만): 값마다 쪽 번호 `p`. 그 뒤 게시판 `codex.footprint`로 Codex가 따로 읽어 `<mpn>.fp_diff.json`(불일치·누락 0)을 만들어야 검사를 통과한다.
+3. **데이터시트 치수** (원본이 없을 때만): 값마다 쪽 번호 `p`. 그 뒤 게시판 `codex.footprint`로 Codex가 따로 읽어 `<mpn>.fp_diff.json`을 만든다(쪽 그림을 함께 받는다). Codex 판독도 틀릴 수 있으므로(2026-12-08 SKRP: Codex가 패드 안쪽 끝을 중심으로 읽음) 불일치·미추출마다 `resolved: [{name, key(미추출이면 생략), why}]`에 도면 치수 계산식 근거를 적어야 통과한다. Codex 쪽이 맞으면 dims를 고치고 다시 요청한다. 판정은 부품 모델 승인 카드에 모두 보여 사용자가 최종 확인한다 (2026-12-08 사용자 결정).
 
 ## 필드
 

@@ -164,7 +164,18 @@ class T(unittest.TestCase):
     def test_fp_diff_mismatch_rejected(self):
         d = dims()
         (self.t / f"{d['mpn']}.fp_diff.json").write_text('{"mismatch": [{"name": "A1", "key": "y"}], "missing": []}', encoding="utf-8")
-        self.assertTrue(any("Codex 대조 불일치 1" in e for e in cpp.check(d, None, base=self.t)))
+        self.assertTrue(any("Codex 대조 미판정 1건: A1.y" in e for e in cpp.check(d, None, base=self.t)))
+
+    def test_fp_diff_resolved_passes(self):  # 2026-12-08 사용자: 불일치는 근거(계산식) 기록 + 승인 카드 확인으로 통과
+        d = dims()
+        f = self.t / f"{d['mpn']}.fp_diff.json"
+        f.write_text('{"mismatch": [{"name": "A1", "key": "y"}], "missing": ["B1"], '
+                     '"resolved": [{"name": "A1", "key": "y", "why": "(2.8+1.5)/4 = 1.075, p2"}, {"name": "B1", "why": ""}]}', encoding="utf-8")
+        errs = cpp.check(d, None, base=self.t)
+        self.assertTrue(any("미판정 1건: B1(미추출)" in e for e in errs), errs)  # 빈 why는 판정 아님
+        f.write_text('{"mismatch": [{"name": "A1", "key": "y"}], "missing": ["B1"], '
+                     '"resolved": [{"name": "A1", "key": "y", "why": "(2.8+1.5)/4 = 1.075, p2"}, {"name": "B1", "why": "도면 p2 패드 B1 3.0x1.0"}]}', encoding="utf-8")
+        self.assertFalse([e for e in cpp.check(d, None, base=self.t) if "Codex" in e])
 
     def test_openings_validated(self):  # I2: 겹침 예외를 주는 원은 출처·크기·DXF 일치 검사
         d = dims()

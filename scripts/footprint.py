@@ -160,6 +160,13 @@ def from_kicad(path):
     return out
 
 
+def _eff(p):
+    """회전을 반영한 x·y 방향 크기 (90°·270°면 w↔h)."""
+    if round(float(p.get("rot") or 0)) % 180 == 90:
+        return {**p, "w": p["h"], "h": p["w"]}
+    return p
+
+
 def diff(ours, theirs, tol=0.01):
     """두 패드 목록 대조 (각자 랜드 패턴 중심으로 옮긴 뒤 이름별 가장 가까운 것끼리). {same, mismatch[], missing[]}."""
     def centered(pads):
@@ -174,6 +181,7 @@ def diff(ours, theirs, tol=0.01):
             continue
         q = min(cand, key=lambda q: math.dist((p["x"], p["y"]), (q["x"], q["y"])))
         pool.remove(q)
+        p, q = _eff(p), _eff(q)  # 회전 90°인 w×h와 회전 0인 h×w는 같은 패드 (Espressif 원본 대조, 2026-12-08)
         bad = [k for k in ("x", "y", "w", "h") if abs(float(p[k]) - float(q[k])) > tol]
         if bad:
             out["mismatch"] += [{"name": p["name"], "key": k, "ours": round(p[k], 4), "codex": round(float(q[k]), 4)} for k in bad]

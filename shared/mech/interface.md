@@ -7,7 +7,7 @@
 2. **부품 모델** [D8·D9·D10, MECH-S23] — 부품마다 (`<mpn>` = 주문 품번 `order_mpn`, 작업은 `<P>/01-Case/03-PCB/parts/`, 형식 `shared/contracts/pcb_part.md`):
    1. **라이브러리 먼저**: `python scripts/check_pcb_part.py find <mpn>` — exit 0이면 출력된 `shared/mech/parts/<mpn>/` 파일을 복사하고 6번(검사)으로 간다.
    2. **원본 랜드 패턴**: `python scripts/footprint.py find <제조사 품번 일부>` → 있으면 `python scripts/footprint.py kicad <라이브러리:이름> <mpn>.dims.yaml`. 없으면 제조사 웹에서 랜드 패턴·STEP을 찾는다(내려받기는 사용자 승인 `approvals[]`). 원본 값은 손으로 고치지 않는다.
-   3. **body**: 데이터시트 외형 도면(`python scripts/ds_figure.py` page·crop)에서 `body[]`(쪽 번호 `p`)를 쓴다. 원본이 없을 때만 패드·구멍도 도면에서 읽는다 — 도면 치수가 패드 **중심 간격**인지 **바깥 끝**인지 치수선을 확인한다(2026-12-08 MINI 패드 열 ±6.6 오판 원인). 그 뒤 게시판 `codex.footprint`(needs: dims)를 요청해 `<mpn>.fp_diff.json`이 불일치 0이 될 때까지 고친다. 안테나 영역은 모듈 데이터시트 keepout을 `interface.yaml` `keepouts`로 옮긴다.
+   3. **body**: 데이터시트 외형 도면(`python scripts/ds_figure.py` page·crop)에서 `body[]`(쪽 번호 `p`)를 쓴다. 원본이 없을 때만 패드·구멍도 도면에서 읽는다 — 도면 치수가 패드 **중심 간격**인지 **바깥 끝**인지 치수선을 확인한다(2026-12-08 MINI 패드 열 ±6.6 오판 원인). 그 뒤 게시판 `codex.footprint`(needs: dims)를 요청한다. 불일치·미추출마다 도면을 다시 보고, Codex가 맞으면 dims를 고쳐 다시 요청하고, 우리 값이 맞으면 `fp_diff.json` `resolved[]`에 계산식 근거(why)를 적는다. 승인 카드에 판정 목록을 붙인다. 안테나 영역은 모듈 데이터시트 keepout을 `interface.yaml` `keepouts`로 옮긴다.
    4. DXF: `python scripts/mech_dxf.py part <mpn>.dims.yaml <mpn>.dxf` (패드 실제 모양·드릴·실크·1번 핀).
    5. STEP: `python scripts/fusion/make_part.py <mpn>.dims.yaml <mpn>.step` (원본 STEP이 있으면 그것을 옮겨 쓰고, PCB 접촉면에 랜드 패턴 스케치). 종료 코드 0 정상 / 1 bbox 불일치(dims 확인) / 2 Fusion 실패(원인 보고) / 3 사용자 문서 열림(blocked, 사용자에게 묻기).
    6. 검사: `python scripts/check_pcb_part.py <mpn>.dims.yaml <mpn>.dxf` — exit 1이면 고친다.

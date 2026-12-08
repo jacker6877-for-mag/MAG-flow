@@ -127,9 +127,18 @@ def _source(dims, base):
                 d = json.loads(f.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 return errs + [f"{f.name} 읽기 실패"]
-            if d.get("mismatch") or d.get("missing"):
-                errs.append(f"Codex 대조 불일치 {len(d.get('mismatch') or [])}·미추출 {len(d.get('missing') or [])}: {f.name}")
+            errs += _unresolved(d, f.name)
     return errs
+
+
+def _unresolved(d, name):
+    """불일치·미추출마다 판정 기록 resolved[{name, key(미추출이면 생략), why}]이 있어야 통과.
+    why에는 도면 치수 계산식(예: (5.2+3.1)/4 = 2.075, p2)을 쓴다. Codex 쪽이 맞으면 dims를 고치고 codex.footprint를 다시 한다.
+    판정은 부품 모델 승인 카드에서 사용자가 최종 확인한다 (2026-12-08 사용자 결정: Codex 판독도 틀림 — SKRP 실측)."""
+    done = {(str(r.get("name")), r.get("key")) for r in d.get("resolved") or [] if str(r.get("why") or "").strip()}
+    left = [f"{m['name']}.{m['key']}" for m in d.get("mismatch") or [] if (str(m["name"]), m["key"]) not in done]
+    left += [f"{n}(미추출)" for n in d.get("missing") or [] if (str(n), None) not in done]
+    return [f"Codex 대조 미판정 {len(left)}건: {', '.join(left[:8])} — {name} resolved[]에 근거(why) 기록"] if left else []
 
 
 def check(dims, dxf=None, base=None):

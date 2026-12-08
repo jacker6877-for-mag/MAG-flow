@@ -117,13 +117,13 @@ def parse_output(text: str):
     return None
 
 
-def CODEX_CMD(prompt: str, last_msg: Path) -> list:
-    """codex exec 명령. 프롬프트는 stdin(마지막 "-")으로 준다."""
+def CODEX_CMD(prompt: str, last_msg: Path, images=()) -> list:
+    """codex exec 명령. 프롬프트는 stdin(마지막 "-")으로 준다. images: 첫 프롬프트에 붙일 그림(도면 쪽)."""
     exe = bus_flow.codex_exe()
     if exe is None:
         raise FileNotFoundError("codex 실행 파일 없음")
     return [exe, "exec", "--skip-git-repo-check", "-s", "read-only", "--ephemeral", "--strict-config",
-            "-c", 'web_search="live"', "-o", str(last_msg), "-"]
+            "-c", 'web_search="live"', "-o", str(last_msg), *[a for i in images for a in ("-i", str(i))], "-"]
 
 
 def _write(project: Path, task_id: str, status: str, summary: str, artifacts=None) -> None:
@@ -136,14 +136,15 @@ def _write(project: Path, task_id: str, status: str, summary: str, artifacts=Non
     out.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _run(project: Path, req: dict, work: Path, prompt=None, parse=None):
-    """(결과 dict, 실패 사유). 성공이면 사유 None."""
-    last_msg = work / "codex_last_message.txt"
+def _run(project: Path, req: dict, work: Path, prompt=None, parse=None, images=()):
+    """(결과 dict, 실패 사유). 성공이면 사유 None. 로그·마지막 메시지는 요청마다 따로 (같은 폴더 동시 실행이 서로 덮어씀, 2026-12-08 실측)."""
+    rid = req.get("req_id") or "codex"
+    last_msg, log_f = work / f"codex_{rid}_last.txt", work / f"codex_{rid}.log"
     last_msg.unlink(missing_ok=True)
     prompt = prompt or build_prompt(req, bus_flow._prefix(project))
     try:
-        cmd = CODEX_CMD(prompt, last_msg)
-        with open(work / "codex.log", "w", encoding="utf-8", errors="replace") as log:
+        cmd = CODEX_CMD(prompt, last_msg, *([images] if images else []))
+        with open(log_f, "w", encoding="utf-8", errors="replace") as log:
             proc = subprocess.run(cmd, input=prompt, text=True, encoding="utf-8", stdout=log,
                                   stderr=subprocess.STDOUT, cwd=bus_flow.REPO, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -151,7 +152,7 @@ def _run(project: Path, req: dict, work: Path, prompt=None, parse=None):
     except OSError as e:
         return None, str(e)
     if proc.returncode != 0:
-        return None, f"codex 종료 코드 {proc.returncode} (로그: {work / 'codex.log'})"
+        return None, f"codex 종료 코드 {proc.returncode} (로그: {log_f})"
     try:
         text = last_msg.read_text(encoding="utf-8", errors="replace")  # 깨진 바이트 하나로 결과 전체를 잃지 않는다
     except OSError:
@@ -170,6 +171,7 @@ def build_footprint_prompt(dims: dict, pdf: str) -> str:
         "- 패드마다 {name, x, y, w, h, shape: rect|roundrect|circle|oval, rot, drill: {dia}|{w,h}(관통일 때)}. 단위 mm, 좌표는 위에서 본(Top view) 기준 Y 위쪽 +.\n"
         "- 원점은 아무 곳이나 좋다(대조할 때 랜드 패턴 중심으로 옮긴다). w는 x 방향, h는 y 방향 크기.\n"
         "- 치수가 패드 중심 간인지 바깥끝인지 도면 화살표로 확인한다. 직접 표기가 없는 값은 계산식(예: 피치 × 개수)을 note에 쓴다. 추측 금지, 못 읽으면 그 패드는 빼고 note.\n"
+        "랜드 패턴 쪽 그림(200 dpi)을 첨부했다. 패드 위치는 그림의 치수선으로 읽는다. 위치를 못 읽은 패드는 x·y를 0으로 쓰지 말고 빼고 note에 적는다.\n"
         "출력은 ```yaml 블록 하나, 최상위 키 pads: [...].\n\n"
         + yaml.safe_dump(blank, allow_unicode=True, sort_keys=False)
     )
@@ -186,6 +188,23 @@ def parse_footprint(text: str):
     return data if ok else None  # 빈 pads(PDF를 못 연 경우 등)는 실패 — 대조한 척하지 않는다
 
 
+def _page_images(pdf: Path, dims: dict, out: Path) -> list:
+    """랜드 패턴 쪽(패드 p)을 PNG로 — Codex는 PDF 글자만 읽고 도면 그림은 못 봐서 위치를 비웠다(2026-12-08 실측). 못 그리면 빈 목록."""
+    pages = sorted({p.get("p") for p in dims.get("pads") or [] if p.get("p")})
+    try:
+        import pymupdf
+        doc = pymupdf.open(pdf)
+        out.mkdir(parents=True, exist_ok=True)
+        got = []
+        for n in pages:
+            f = out / (re.sub(r"[^\w.-]", "-", dims["mpn"]) + f"_p{n}.png")
+            doc[int(n) - 1].get_pixmap(dpi=200).save(str(f))
+            got.append(f)
+        return got
+    except Exception:
+        return []
+
+
 def _footprint(project: Path, req: dict):
     """codex.footprint: 데이터시트로 만든 dims.yaml의 패드를 Codex가 따로 읽고 대조해 <mpn>.fp_diff.json을 dims 옆에 쓴다."""
     given = next((i["path"] for i in req.get("inputs") or [] if i.get("kind") == "dims"), None)
@@ -199,7 +218,9 @@ def _footprint(project: Path, req: dict):
     if not pdf.is_file():
         return None, None, f"데이터시트 없음: {dims['datasheet']}"
     pdf = pdf.relative_to(bus_flow.REPO).as_posix() if pdf.is_relative_to(bus_flow.REPO) else pdf.as_posix()
-    data, why = _run(project, req, src.parent, build_footprint_prompt(dims, pdf), parse_footprint)
+    full = Path(pdf) if Path(pdf).is_absolute() else bus_flow.REPO / pdf
+    data, why = _run(project, req, src.parent, build_footprint_prompt(dims, pdf), parse_footprint,
+                     _page_images(full, dims, src.parent / "_codex"))
     if why:
         return None, None, why
     mpn = dims["mpn"]

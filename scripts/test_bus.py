@@ -2598,6 +2598,16 @@ class CodexAgentTest(BusTestBase):
         self.assertIn("pages:" + chr(10) + "- 4", seen[0])
         self.assertIn((self.p / "x.pdf").resolve().as_posix(), seen[0])  # Codex(cwd=저장소)가 열 수 있는 경로
 
+    def test_footprint_attaches_page_images(self):  # 2026-12-08: Codex는 도면 그림을 못 봐서 쪽 이미지를 -i로 붙인다
+        orig = bus_flow.codex_exe
+        bus_flow.codex_exe = lambda: "codex"
+        try:
+            cmd = self.ca.CODEX_CMD("p", Path("last.txt"), [Path("a_p5.png")])
+        finally:
+            bus_flow.codex_exe = orig
+        self.assertEqual(cmd[cmd.index("-i") + 1], "a_p5.png")
+        self.assertEqual(cmd[-1], "-")
+
     def test_footprint_empty_pads_fails(self):  # 2026-12-08: Codex가 PDF를 못 열면 pads: [] → 대조 통과가 아니라 실패
         self.assertIsNone(self.ca.parse_footprint("```yaml" + chr(10) + "pads: []" + chr(10) + "```"))
 

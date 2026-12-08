@@ -771,8 +771,8 @@ def _message(project, req):
         kid = bus_core.load(project, req["companion"]) if req.get("companion_deferred") and req.get("companion") else None
         if kind == "answer" and req.get("companion_deferred") and (req.get("companion_skip") or (kid and not bus_core.is_closed(kid))):
             parts.append(_companion_line(req, pre).rstrip())  # 방식 카드 답으로 막 시작한 Codex 동반 요청, 또는 시작 실패(skip) 알림
-        if req.get("answer_note"):
-            parts.append(f"사용자 메모: {req['answer_note']}")
+    if kind not in ("revise", "retry") and req.get("answer_note"):  # 하위 결과 재개에도 사용자 메모를 싣는다 (2026-12-08)
+        parts.append(f"사용자 메모: {req['answer_note']}")
     kids = req.get("waiting_on", [])
     if kind in ("children", "limit") and kids:
         lines = []
@@ -1022,6 +1022,17 @@ def revise(project, req_id, note: str) -> dict:
             raise ValueError(f"수정 요청할 승인 카드 없음: {req_id} ({req['status']})")
         req["answers"], req["resume_kind"], req["answer_note"] = None, "revise", note
         bus_core.transition(project, req, "open", "user", f"사용자 수정 요청: {note}")
+        return req
+
+
+def note(project, req_id, text) -> dict:
+    """닫히지 않은 요청에 사용자 메모를 남긴다. 다음 재개 지시문에 실린 뒤 지워진다 (2026-12-08)."""
+    with bus_core.state_lock(project):
+        req = bus_core.load(project, req_id)
+        if bus_core.is_closed(req):
+            raise ValueError(f"닫힌 요청: {req_id} ({req['status']})")
+        req["answer_note"] = "; ".join(x for x in (req.get("answer_note"), (text or "").strip()) if x) or None
+        bus_core.save(project, req)
         return req
 
 

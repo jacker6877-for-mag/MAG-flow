@@ -2264,6 +2264,13 @@ class ReviseTest(BusTestBase):
         self.assertTrue(msg)  # 실패 재시도 때도 같은 지시를 다시 보낸다
         self.assertIn("approvals", msg[0])  # 거부 사유가 지시문에 들어간다
 
+    def test_note_reaches_children_resume(self):  # 2026-12-08: 하위 결과로 재개할 때도 사용자 메모가 지시문에 실린다
+        req = self.post("parts.verify", [self.SPEC])
+        self.flow.note(self.p, req["req_id"], "원본 파일은 _vendor/에 있음")
+        got = self.get(req)
+        got.update(resume_kind="children", waiting_on=[], task_id="T-1")
+        self.assertIn("사용자 메모: 원본 파일은 _vendor/에 있음", self.flow._message(self.p, got))
+
     def test_revise_cli(self):
         import bus
         req = self.card_run()

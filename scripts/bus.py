@@ -154,6 +154,11 @@ def cmd_retry(a, project, reg):
     print(f"{a.req_id}: 재시도 -> {got['status']}")
 
 
+def cmd_note(a, project, reg):
+    bus_flow.note(project, a.req_id, a.note)
+    print(f"{a.req_id}: 메모 저장 (다음 재개 지시문에 들어감)")
+
+
 def cmd_provide(a, project, reg):
     bus_pipeline.provide(project, reg, a.kind, a.path)
     print(f"{a.kind} = {a.path}")
@@ -204,6 +209,8 @@ def build_parser():
     p = add("revise", cmd_revise, "req_id")
     p.add_argument("--note", required=True, help="사용자 수정 요청 (승인 카드 대신): 같은 세션이 재개돼 문서를 고친다")
     add("retry", cmd_retry, "req_id")
+    p = add("note", cmd_note, "req_id")
+    p.add_argument("--note", required=True, help="기다리는 요청에 사용자 메모: 다음 재개 지시문에 '사용자 메모'로 들어간다")
     add("provide", cmd_provide, "kind", "path")
     add("next", cmd_next)
     p = add("start", cmd_start, "stage")

@@ -2599,12 +2599,13 @@ class CodexAgentTest(BusTestBase):
         self.assertIn((self.p / "x.pdf").resolve().as_posix(), seen[0])  # Codex(cwd=저장소)가 열 수 있는 경로
 
     def test_footprint_attaches_page_images(self):  # 2026-12-08: Codex는 도면 그림을 못 봐서 쪽 이미지를 -i로 붙인다
-        orig = bus_flow.codex_exe
-        bus_flow.codex_exe = lambda: "codex"
+        bf = self.ca.bus_flow
+        orig = bf.codex_exe
+        bf.codex_exe = lambda: "codex"
         try:
             cmd = self.ca.CODEX_CMD("p", Path("last.txt"), [Path("a_p5.png")])
         finally:
-            bus_flow.codex_exe = orig
+            bf.codex_exe = orig
         self.assertEqual(cmd[cmd.index("-i") + 1], "a_p5.png")
         self.assertEqual(cmd[-1], "-")
 

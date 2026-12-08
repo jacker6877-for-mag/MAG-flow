@@ -16,6 +16,7 @@ import yaml
 import bus_core
 import bus_flow
 import ds_figure
+import footprint
 
 TIMEOUT = 900
 
@@ -159,6 +160,51 @@ def _run(project: Path, req: dict, work: Path, prompt=None, parse=None):
     return (data, None) if data else (None, "codex 출력에서 yaml 블록을 읽지 못함")
 
 
+def build_footprint_prompt(dims: dict) -> str:
+    pages = sorted({p.get("p") for p in dims.get("pads") or [] if p.get("p")})
+    blank = {"mpn": dims["mpn"], "pdf": dims["datasheet"], "pages": pages, "pads": [p["name"] for p in dims.get("pads") or []]}
+    return (
+        "부품 데이터시트의 권장 랜드 패턴(Recommended PCB Layout / Land Pattern)에서 패드를 독립적으로 읽는다. 주어진 PDF만 근거로 쓴다. 웹 검색 금지.\n"
+        "PDF 쪽 텍스트는 `python -X utf8 scripts/ds_figure.py text <pdf> <쪽>`, 그림은 `python -X utf8 scripts/ds_figure.py crop <pdf> <쪽> ...`으로 본다.\n"
+        "- 패드마다 {name, x, y, w, h, shape: rect|roundrect|circle|oval, rot, drill: {dia}|{w,h}(관통일 때)}. 단위 mm, 좌표는 위에서 본(Top view) 기준 Y 위쪽 +.\n"
+        "- 원점은 아무 곳이나 좋다(대조할 때 랜드 패턴 중심으로 옮긴다). w는 x 방향, h는 y 방향 크기.\n"
+        "- 치수가 패드 중심 간인지 바깥끝인지 도면 화살표로 확인한다. 직접 표기가 없는 값은 계산식(예: 피치 × 개수)을 note에 쓴다. 추측 금지, 못 읽으면 그 패드는 빼고 note.\n"
+        "출력은 ```yaml 블록 하나, 최상위 키 pads: [...].\n\n"
+        + yaml.safe_dump(blank, allow_unicode=True, sort_keys=False)
+    )
+
+
+def parse_footprint(text: str):
+    blocks = re.findall(r"```ya?ml\s*\n(.*?)```", text, re.S)
+    try:
+        data = yaml.safe_load(blocks[-1]) if blocks else None
+    except yaml.YAMLError:
+        return None
+    ok = isinstance(data, dict) and isinstance(data.get("pads"), list) and \
+        all(isinstance(p, dict) and {"name", "x", "y", "w", "h"} <= p.keys() for p in data["pads"])
+    return data if ok else None
+
+
+def _footprint(project: Path, req: dict):
+    """codex.footprint: 데이터시트로 만든 dims.yaml의 패드를 Codex가 따로 읽고 대조해 <mpn>.fp_diff.json을 dims 옆에 쓴다."""
+    given = next((i["path"] for i in req.get("inputs") or [] if i.get("kind") == "dims"), None)
+    src = (project / given) if given else None
+    if not src or not src.is_file():
+        return None, None, f"dims 없음: {given}"
+    if not src.resolve().is_relative_to(project.resolve()):
+        return None, None, f"프로젝트 밖 경로: {given}"
+    dims = yaml.safe_load(src.read_text(encoding="utf-8"))
+    data, why = _run(project, req, src.parent, build_footprint_prompt(dims), parse_footprint)
+    if why:
+        return None, None, why
+    mpn = dims["mpn"]
+    (src.parent / f"{mpn}.codex_fp.yaml").write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    d = footprint.diff(dims["pads"], data["pads"])
+    out = src.parent / f"{mpn}.fp_diff.json"
+    out.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    return f"Codex 랜드 패턴 대조: 같음 {d['same']}, 불일치 {len(d['mismatch'])}, 미추출 {len(d['missing'])}", out, None
+
+
 def _compare(project: Path, req: dict, work: Path):
     """codex.parts_compare: (결과 요약, 산출물 경로, 실패 사유)."""
     # 요청 inputs의 compare 경로(분류별 그룹 폴더). 없으면 고정 경로 (단일 비교표 하위 호환)
@@ -186,11 +232,12 @@ def main(project: Path, req_id: str, task_id: str) -> int:
         req = bus_core.load(project, req_id)
         work = project / "02-PCB" / "_temp" / (req.get("parent") or req_id)
         work.mkdir(parents=True, exist_ok=True)
-        if req.get("topic") == "codex.parts_compare":
-            summary, out, why = _compare(project, req, work)
+        if req.get("topic") in ("codex.parts_compare", "codex.footprint"):
+            fp = req["topic"] == "codex.footprint"
+            summary, out, why = _footprint(project, req) if fp else _compare(project, req, work)
             if not why:
-                _write(project, task_id, "done", summary, [{"type": "codex_compare_yaml", "path": out.relative_to(project).as_posix(),
-                                                            "summary": summary}])
+                _write(project, task_id, "done", summary, [{"type": "fp_diff_json" if fp else "codex_compare_yaml",
+                                                            "path": out.relative_to(project).as_posix(), "summary": summary}])
             data = None
         else:
             data, why = _run(project, req, work)

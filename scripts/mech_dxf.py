@@ -1,13 +1,16 @@
 """사용: python scripts/mech_dxf.py part <dims.yaml> <out.dxf> | outline <interface.yaml> <board_id> <out.dxf> | placement <interface.yaml> <board_id> <out.dxf> [--root R]
-yaml(dims·interface)에서 DXF를 직접 쓴다 (ezdxf). 레이어: BODY PADS CENTER PIN1 HOLES (+ 선택 OPENING).
-부품 DXF는 부품 원점(패드 패턴 중심) 기준, 배치 DXF는 보드 좌표.
+yaml(dims·interface)에서 DXF를 직접 쓴다 (ezdxf). 레이어: BODY PADS(실제 패드 모양) DRILL SILK(선폭 0.2) PIN1(실크 1번 핀 표시) CENTER HOLES OPENING.
+부품 DXF는 부품 원점(랜드 패턴 바깥 사각형 중심) 기준, 배치 DXF는 보드 좌표.
 """
 import math
 from pathlib import Path
 
 import ezdxf
 
-LAYERS = ("BODY", "PADS", "CENTER", "PIN1", "HOLES")
+LAYERS = ("BODY", "PADS", "CENTER", "PIN1", "HOLES")  # 옛 기본 레이어 (check_pcb_part가 필요한 레이어를 dims로 정한다)
+ALL_LAYERS = LAYERS + ("SILK", "DRILL", "OPENING")
+SILK_LW = 20  # 실크 선폭 0.2mm (DXF lineweight 단위 1/100 mm, 사용자 원칙)
+Q = 0.41421356  # 90° 호의 bulge = tan(90°/4)
 
 
 def place_point(px, py, part):
@@ -23,10 +26,112 @@ def _rect(cx, cy, w, h):
     return [(cx - w / 2, cy - h / 2), (cx + w / 2, cy - h / 2), (cx + w / 2, cy + h / 2), (cx - w / 2, cy + h / 2)]
 
 
+def _rot(pts, cx, cy, deg):
+    """(x, y[, bulge]) 점들을 (cx, cy) 기준 deg° 반시계 회전."""
+    t = math.radians(deg)
+    c, s = math.cos(t), math.sin(t)
+    return [(cx + (p[0] - cx) * c - (p[1] - cy) * s, cy + (p[0] - cx) * s + (p[1] - cy) * c, *p[2:]) for p in pts]
+
+
+def shape_points(cx, cy, w, h, shape="rect", rot=0, rratio=0.25):
+    """패드·드릴 모양 → 닫힌 폴리라인 점 (x, y, bulge). circle은 None (원으로 그린다)."""
+    if shape == "circle" or (shape == "oval" and abs(w - h) < 1e-9):
+        return None
+    if shape == "oval":  # 양 끝 반원 (stadium)
+        r = min(w, h) / 2
+        if w >= h:
+            pts = [(cx - w / 2 + r, cy - r, 0), (cx + w / 2 - r, cy - r, 1), (cx + w / 2 - r, cy + r, 0), (cx - w / 2 + r, cy + r, 1)]
+        else:
+            pts = [(cx + r, cy - h / 2 + r, 0), (cx + r, cy + h / 2 - r, 1), (cx - r, cy + h / 2 - r, 0), (cx - r, cy - h / 2 + r, 1)]
+    elif shape == "roundrect":
+        r = min(w, h) * rratio
+        x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2
+        pts = [(x0 + r, y0, 0), (x1 - r, y0, Q), (x1, y0 + r, 0), (x1, y1 - r, Q), (x1 - r, y1, 0), (x0 + r, y1, Q), (x0, y1 - r, 0), (x0, y0 + r, Q)]
+    else:
+        pts = [(x, y, 0) for x, y in _rect(cx, cy, w, h)]
+    return _rot(pts, cx, cy, rot)
+
+
+def _shape(msp, layer, cx, cy, w, h, shape="rect", rot=0, rratio=0.25, lw=None):
+    at = {"layer": layer, **({"lineweight": lw} if lw else {})}
+    pts = shape_points(cx, cy, w, h, shape, rot, rratio)
+    if pts is None:
+        msp.add_circle((cx, cy), w / 2, dxfattribs=at)
+    else:
+        msp.add_lwpolyline(pts, format="xyb", close=True, dxfattribs=at)
+
+
+def _arc_points(a, n=16):
+    """세 점(start, mid, end) 호 → 점 목록."""
+    (x1, y1), (x2, y2), (x3, y3) = a["start"], a["mid"], a["end"]
+    d = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2))
+    if abs(d) < 1e-12:
+        return [a["start"], a["end"]]
+    ux = ((x1 ** 2 + y1 ** 2) * (y2 - y3) + (x2 ** 2 + y2 ** 2) * (y3 - y1) + (x3 ** 2 + y3 ** 2) * (y1 - y2)) / d
+    uy = ((x1 ** 2 + y1 ** 2) * (x3 - x2) + (x2 ** 2 + y2 ** 2) * (x1 - x3) + (x3 ** 2 + y3 ** 2) * (x2 - x1)) / d
+    r = math.dist((ux, uy), (x1, y1))
+    ang = lambda x, y: math.atan2(y - uy, x - ux)
+    t1, t2, t3 = ang(x1, y1), ang(x2, y2), ang(x3, y3)
+    ccw = (t2 - t1) % (2 * math.pi) < (t3 - t1) % (2 * math.pi)
+    span = (t3 - t1) % (2 * math.pi) if ccw else -((t1 - t3) % (2 * math.pi))
+    return [(ux + r * math.cos(t1 + span * i / n), uy + r * math.sin(t1 + span * i / n)) for i in range(n + 1)]
+
+
+def _poly_prims(pts, closed=True):
+    """(x, y, bulge) 폴리라인 → 선 [x1,y1,x2,y2] / 세 점 호 [x1,y1,xm,ym,x2,y2] 목록."""
+    lines, arcs = [], []
+    n = len(pts)
+    for i in range(n if closed else n - 1):
+        (x1, y1, b), (x2, y2) = pts[i][:3] if len(pts[i]) > 2 else (*pts[i], 0), pts[(i + 1) % n][:2]
+        if not b:
+            lines.append([x1, y1, x2, y2])
+            continue
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2  # 호 가운데 점: 현 중점에서 수직으로 sagitta = b × 현/2
+        dx, dy = x2 - x1, y2 - y1
+        arcs.append([x1, y1, mx + b * dy / 2, my - b * dx / 2, x2, y2])
+    return lines, arcs
+
+
+def land_prims(dims):
+    """Fusion 랜드 패턴 스케치용 도형: {pads|drill|holes|silk: {lines, arcs, circles}} (mm, Y 위)."""
+    out = {k: {"lines": [], "arcs": [], "circles": []} for k in ("pads", "drill", "holes", "silk")}
+
+    def add(key, cx, cy, w, h, shape, rot, rr=0.25):
+        pts = shape_points(cx, cy, w, h, shape, rot, rr)
+        if pts is None:
+            out[key]["circles"].append([cx, cy, w / 2])
+        else:
+            l, a = _poly_prims(pts)
+            out[key]["lines"] += l
+            out[key]["arcs"] += a
+    for p in dims.get("pads") or []:
+        add("pads", p["x"], p["y"], p["w"], p["h"], p.get("shape", "rect"), p.get("rot", 0), p.get("rratio", 0.25))
+        if dr := p.get("drill"):
+            add("drill", p["x"], p["y"], dr.get("w", dr.get("dia")), dr.get("h", dr.get("dia")), "circle" if "dia" in dr else "oval", p.get("rot", 0))
+    for h in dims.get("holes") or []:
+        out["holes"]["circles"].append([h["x"], h["y"], h["dia"] / 2])
+    for sk in dims.get("silk") or []:
+        if "line" in sk:
+            out["silk"]["lines"].append([*sk["line"][0], *sk["line"][1]])
+        elif "circle" in sk:
+            out["silk"]["circles"].append([sk["circle"]["x"], sk["circle"]["y"], sk["circle"]["r"]])
+        elif "arc" in sk:
+            a = sk["arc"]
+            out["silk"]["arcs"].append([*a["start"], *a["mid"], *a["end"]])
+        elif "poly" in sk:
+            out["silk"]["lines"] += _poly_prims([(*q, 0) for q in sk["poly"]], sk.get("closed", True))[0]
+    m = dims.get("pin1_mark") or _pin1_mark(dims)
+    if m:
+        out["silk"]["circles"].append([m["x"], m["y"], m["r"]])
+    return out
+
+
 def part_dxf(dims, out):
     d = ezdxf.new()
-    for n in LAYERS:
+    for n in ALL_LAYERS:
         d.layers.add(n)
+    for n in ("SILK", "PIN1"):
+        d.layers.get(n).dxf.lineweight = SILK_LW
     msp = d.modelspace()
     at = lambda n: {"layer": n}
     for b in dims.get("body") or []:
@@ -37,16 +142,39 @@ def part_dxf(dims, out):
             c = b["cyl"]
             msp.add_circle((c["x"], c["y"]), c["r"], dxfattribs=at("BODY"))
     for p in dims.get("pads") or []:
-        msp.add_lwpolyline(_rect(p["x"], p["y"], p["w"], p["h"]), close=True, dxfattribs=at("PADS"))
-        if p["name"] == dims.get("pin1"):
-            msp.add_circle((p["x"], p["y"]), 0.15, dxfattribs=at("PIN1"))
+        _shape(msp, "PADS", p["x"], p["y"], p["w"], p["h"], p.get("shape", "rect"), p.get("rot", 0), p.get("rratio", 0.25))
+        if dr := p.get("drill"):
+            _shape(msp, "DRILL", p["x"], p["y"], dr.get("w", dr.get("dia")), dr.get("h", dr.get("dia")),
+                   "circle" if "dia" in dr else "oval", p.get("rot", 0))
     for h in dims.get("holes") or []:
         msp.add_circle((h["x"], h["y"]), h["dia"] / 2, dxfattribs=at("HOLES"))
     for o in dims.get("openings") or []:  # 부품 안 빈 관통 구멍 (check_interface 겹침 예외)
         msp.add_circle((o["x"], o["y"]), o["dia"] / 2, dxfattribs=at("OPENING"))
+    silk = {"layer": "SILK", "lineweight": SILK_LW}
+    for s in dims.get("silk") or []:
+        if "line" in s:
+            msp.add_line(*[tuple(q) for q in s["line"]], dxfattribs=silk)
+        elif "circle" in s:
+            msp.add_circle((s["circle"]["x"], s["circle"]["y"]), s["circle"]["r"], dxfattribs=silk)
+        elif "arc" in s:
+            msp.add_lwpolyline(_arc_points(s["arc"]), dxfattribs=silk)
+        elif "poly" in s:
+            msp.add_lwpolyline([tuple(q) for q in s["poly"]], close=s.get("closed", True), dxfattribs=silk)
+    m = dims.get("pin1_mark") or _pin1_mark(dims)
+    if m:
+        msp.add_circle((m["x"], m["y"]), m["r"], dxfattribs={"layer": "PIN1", "lineweight": SILK_LW})
     msp.add_line((-0.5, 0), (0.5, 0), dxfattribs=at("CENTER"))
     msp.add_line((0, -0.5), (0, 0.5), dxfattribs=at("CENTER"))
     d.saveas(out)
+
+
+def _pin1_mark(dims):
+    try:
+        from scripts import footprint
+    except ImportError:
+        import footprint
+    names = {p["name"] for p in dims.get("pads") or []}
+    return footprint.pin1_mark(dims["pads"], dims["pin1"]) if dims.get("pin1") in names else None
 
 
 def outline_dxf(board, out):
@@ -64,15 +192,18 @@ def outline_dxf(board, out):
 def placement_dxf(board, root, out):
     """각 fixed_part의 부품 DXF를 변환해 합치고, CENTER 레이어에 부품 중심 POINT를 쓴다."""
     d = ezdxf.new()
-    for n in LAYERS:
+    for n in ALL_LAYERS:
         d.layers.add(n)
     msp = d.modelspace()
     for part in board.get("fixed_parts") or []:
         pt = lambda p: place_point(p[0], p[1], part)
+        flip = -1 if part.get("side", "top") == "bottom" else 1  # 뒤집으면 호 방향(bulge)도 반대
         for e in ezdxf.readfile(Path(root) / part["dxf"]).modelspace():
             at = {"layer": e.dxf.layer}
+            if e.dxf.hasattr("lineweight"):
+                at["lineweight"] = e.dxf.lineweight
             if e.dxftype() == "LWPOLYLINE":
-                msp.add_lwpolyline([pt(p) for p in e.get_points()], close=e.closed, dxfattribs=at)
+                msp.add_lwpolyline([(*pt(p), b * flip) for *p, b in e.get_points("xyb")], format="xyb", close=e.closed, dxfattribs=at)
             elif e.dxftype() == "CIRCLE":
                 msp.add_circle(pt(tuple(e.dxf.center)), e.dxf.radius, dxfattribs=at)
             elif e.dxftype() == "LINE":

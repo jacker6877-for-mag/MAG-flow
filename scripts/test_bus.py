@@ -2577,6 +2577,25 @@ class CodexAgentTest(BusTestBase):
         self.assertNotIn("fig_typical", seen[0])
         self.assertNotIn("order_mpn", seen[0])
 
+    def test_main_footprint(self):  # 2026-12-08: 데이터시트로 만든 랜드 패턴은 Codex가 따로 읽고 대조 → <mpn>.fp_diff.json
+        d = self.p / "01-Case" / "03-PCB" / "parts"
+        d.mkdir(parents=True)
+        dims = {"mpn": "M1", "datasheet": "x.pdf", "pads": [{"name": "1", "x": -1, "y": 0, "w": 0.5, "h": 1, "p": 4},
+                                                            {"name": "2", "x": 1, "y": 0, "w": 0.5, "h": 1, "p": 4}]}
+        (d / "M1.dims.yaml").write_text(yaml.safe_dump(dims), encoding="utf-8")
+        bus_core.save(self.p, {**self.req, "topic": "codex.footprint", "inputs": [{"kind": "dims", "path": "01-Case/03-PCB/parts/M1.dims.yaml"}]})
+        out = "```yaml\npads:\n  - {name: '1', x: 0, y: 0, w: 0.5, h: 1}\n  - {name: '2', x: 2.1, y: 0, w: 0.5, h: 1}\n```"
+        self.fake(f"Path(sys.argv[1]).write_text({out!r}, encoding='utf-8')")
+        seen, orig_cmd = [], self.ca.CODEX_CMD
+        self.ca.CODEX_CMD = lambda prompt, last_msg: seen.append(prompt) or orig_cmd(prompt, last_msg)
+        rc, _, res = self.run_main()
+        self.assertEqual(res["status"], "done", res["summary"])
+        self.assertEqual(res["artifacts"][0]["type"], "fp_diff_json")
+        got = json.loads((d / "M1.fp_diff.json").read_text(encoding="utf-8"))
+        self.assertEqual({m["key"] for m in got["mismatch"]}, {"x"})  # 피치 2.1 vs 2.0
+        self.assertNotIn("x: -1", seen[0])  # Claude 좌표는 Codex에 가지 않는다
+        self.assertIn("pages:" + chr(10) + "- 4", seen[0])
+
     def test_main_parts_compare_group_dir(self):  # 분류별 그룹: inputs의 compare 경로 폴더에 결과, 그림 조각 경로만 Codex에
         import ds_figure
         grp = self.p / "02-PCB" / "_temp" / "R-000" / "compare_Connector"

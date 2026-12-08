@@ -11,3 +11,7 @@ holes:
   - {x: -2.89, y: 0.0, dia: 0.65, p: 4}
   - {x: 2.89, y: 0.0, dia: 0.65, p: 4}
 pin1: A1
+source: {kind: datasheet, file: 02-PCB/05-Datasheet/TYPE-C-31-M-12.pdf, date: '2026-12-05'}
+silk:
+  - {line: [[-4.6, -2.8], [-4.6, 2.6]]}
+  - {line: [[4.6, -2.8], [4.6, 2.6]]}

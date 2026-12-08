@@ -17,6 +17,10 @@ topics:
     owner: codex
     needs: [compare]
     returns: codex_compare_yaml
+  codex.footprint:         # 데이터시트로 만든 부품 랜드 패턴 독립 판독·대조. 입력 dims = <mpn>.dims.yaml
+    owner: codex
+    needs: [dims]
+    returns: fp_diff_json
   mech.interface:          # 기구↔PCB 계약(외곽·고정 구멍·고정 부품 위치) 작성
     owner: mech
     needs: [spec]

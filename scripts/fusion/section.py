@@ -16,10 +16,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_fusion  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import mech_dxf  # noqa: E402
+
 COLORS = (("CASE", "#6b7280"), ("WALL", "#6b7280"), ("PCB", "#15803d"), ("BATTERY", "#ea580c"), ("BOLT", "#a16207"))
 PALETTE = ("#1d4ed8", "#7c3aed", "#0891b2", "#be185d", "#4d7c0f", "#b45309", "#0f766e", "#9333ea")
 PX = 14  # mm당 픽셀
-EDGE = Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
 
 
 def color(name, i=0):
@@ -68,25 +70,6 @@ def build_svg(sec, notes=None, marks=(), title=""):
     return "\n".join(out)
 
 
-def _png(svg_path, svg):
-    """Edge headless로 같은 이름 PNG (사용자가 폰에서도 바로 본다). Edge가 없으면 None."""
-    import re
-    import subprocess
-    if not EDGE.is_file():
-        return None
-    w, h = (int(float(v)) for v in re.search(r'width="([\d.]+)" height="([\d.]+)"', svg).groups())
-    png = svg_path.with_suffix(".png")
-    png.unlink(missing_ok=True)
-    subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--screenshot={png}",
-                    f"--window-size={w},{h}", svg_path.as_uri()], capture_output=True, timeout=60)
-    import time
-    for _ in range(20):  # Edge가 끝난 뒤 조금 늦게 파일을 쓴다 (2026-12-09 실측)
-        if png.is_file():
-            return png
-        time.sleep(0.5)
-    return None
-
-
 def _mark(s):
     a, z, r, text = s.split(",", 3)
     return float(a), float(z), float(r), text
@@ -125,7 +108,7 @@ def main(argv=None):
     title = a.title or f"{'XZ' if a.axis == 'y' else 'YZ'} 단면 ({a.axis} = {a.offset} mm) — {step.name}"
     svg = build_svg(sec, notes, a.mark, title)
     out.write_text(svg, encoding="utf-8")
-    png = _png(out, svg)
+    png = mech_dxf.to_png(out)
     print(f"{out} (부품 {len(sec)}개){' / ' + str(png) if png else ''}")
     return 0
 

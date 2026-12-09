@@ -233,7 +233,7 @@ def part_coords(board):
 def placement_dxf(board, root, out):
     """각 fixed_part의 부품 DXF를 변환해 합치고, CENTER 레이어에 부품 중심 POINT, OUTLINE 레이어에 PCB 외곽을 쓴다."""
     d = ezdxf.new()
-    for n in ALL_LAYERS + ("OUTLINE",):
+    for n in ALL_LAYERS + ("OUTLINE", "REF"):
         d.layers.add(n)
     msp = d.modelspace()
     if board.get("outline"):
@@ -252,14 +252,39 @@ def placement_dxf(board, root, out):
             elif e.dxftype() == "LINE":
                 msp.add_line(pt(tuple(e.dxf.start)), pt(tuple(e.dxf.end)), dxfattribs=at)
         msp.add_point((part["x"], part["y"]), dxfattribs={"layer": "CENTER"})
+        msp.add_text(part["ref"], height=0.8, dxfattribs={"layer": "REF"}).set_placement((part["x"], part["y"]))
     d.saveas(out)
 
 
+EDGE = Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
+
+
+def to_png(svg_path):
+    """Edge headless로 같은 이름 PNG (사용자가 DXF와 함께 바로 본다, MECH-S25). Edge가 없으면 None."""
+    import re
+    svg_path = Path(svg_path).resolve()
+    svg = svg_path.read_text(encoding="utf-8")
+    import subprocess
+    if not EDGE.is_file():
+        return None
+    w, h = (int(float(v)) for v in re.search(r'width="([\d.]+)" height="([\d.]+)"', svg).groups())
+    png = svg_path.with_suffix(".png")
+    png.unlink(missing_ok=True)
+    subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--screenshot={png}",
+                    f"--window-size={w},{h}", svg_path.as_uri()], capture_output=True, timeout=60)
+    import time
+    for _ in range(20):  # Edge가 끝난 뒤 조금 늦게 파일을 쓴다 (2026-12-09 실측)
+        if png.is_file():
+            return png
+        time.sleep(0.5)
+    return None
+
+
 COLORS = {"BODY": "#888", "PADS": "#c33", "DRILL": "#222", "PIN1": "#a0a", "SILK": "#a0a", "HOLES": "#080",
-          "OPENING": "#f80", "CENTER": "#aaa", "OUTLINE": "#000"}
+          "OPENING": "#f80", "CENTER": "#aaa", "OUTLINE": "#000", "REF": "#00c"}
 
 
-def svg(dxfs, out, width=800):
+def svg(dxfs, out, width=1200):
     """DXF 여러 개를 한 SVG로 (사람 확인용: 데이터시트 랜드 패턴 그림과 나란히 본다). Y 위 → SVG Y 아래로 뒤집는다."""
     els, xs, ys = [], [], []
     for f in dxfs:
@@ -289,6 +314,9 @@ def svg(dxfs, out, width=800):
                 xs += [a.x, b.x]
                 ys += [a.y, b.y]
                 els.append(f'<line x1="{a.x:.4f}" y1="{-a.y:.4f}" x2="{b.x:.4f}" y2="{-b.y:.4f}" stroke="{c}" stroke-width="{sw}"/>')
+            elif t == "TEXT":
+                x, y = e.dxf.insert.x, e.dxf.insert.y
+                els.append(f'<text x="{x:.3f}" y="{-y:.3f}" font-size="{e.dxf.height:.2f}" fill="{c}" font-family="Arial">{e.dxf.text}</text>')
             elif t == "ARC":
                 pts = [(e.dxf.center.x + e.dxf.radius * math.cos(math.radians(a)), e.dxf.center.y + e.dxf.radius * math.sin(math.radians(a)))
                        for a in (e.dxf.start_angle, e.dxf.end_angle)]
@@ -300,7 +328,7 @@ def svg(dxfs, out, width=800):
     x0, x1, y0, y1 = min(xs) - 1, max(xs) + 1, min(ys) - 1, max(ys) + 1
     grid = "".join(f'<line x1="{x}" y1="{-y1}" x2="{x}" y2="{-y0}" stroke="#eee" stroke-width="0.02"/>' for x in range(math.ceil(x0), math.floor(x1) + 1))
     Path(out).write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.3f} {-y1:.3f} {x1 - x0:.3f} {y1 - y0:.3f}" '
-                         f'width="{width}" style="background:#fff">{grid}{"".join(els)}</svg>', encoding="utf-8")
+                         f'width="{width}" height="{width * (y1 - y0) / (x1 - x0):.0f}" style="background:#fff">{grid}{"".join(els)}</svg>', encoding="utf-8")
 
 
 if __name__ == "__main__":
@@ -317,7 +345,8 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.cmd == "svg":  # svg <out.svg> <dxf...>
         svg(a.rest, a.src)
-        print(f"쓴 파일: {a.src}")
+        png = to_png(a.src)
+        print(f"쓴 파일: {a.src}{' / ' + str(png) if png else ''}")
         sys.exit(0)
     y = yaml.safe_load(Path(a.src).read_text(encoding="utf-8"))
     if a.cmd == "part":

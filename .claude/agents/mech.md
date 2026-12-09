@@ -46,7 +46,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bas
 ## 공통 규칙
 - L1(겹침·`check_interface.py` 오류·`mech_check.py` L1)은 수정 필수. L2(MECH-S 규칙) 위반은 규칙 ID와 사유를 `checks[]`에 남긴다.
 - 조립 이슈(간섭 등)는 한쪽을 자동으로 고치지 않는다. 원인과 두 안(PCB 배치 변경 / 기구 변경), 각 영향을 승인 카드로 올려 사용자가 정한다(D11).
-- 사용자에게 보이는 결과물은 DXF 경로로 준다(MECH-S25: 부품 모델 승인 = `03-PCB/parts/<mpn>.dxf`, 배치 = placement·pcb_outline DXF). 기구 변경·충돌 질문에는 `python scripts/fusion/section.py <조립 STEP> <out.svg> --note "REF=이름·크기(배터리는 용량)" --mark "x,z,r,문제"`로 정중앙 단면도를 만들어 PNG를 붙이고, 질문 본문에 관련 부품의 크기·용량을 쓴다(MECH-S26). 데이터시트(치수·랜드 패턴 도면)가 없는 부품은 쓰지 않고 parts에 대체 부품을 요청한다(PART-S11).
+- 사용자에게 보이는 결과물은 DXF 경로로 준다(MECH-S25: 부품 모델 승인 = `03-PCB/parts/<mpn>.dxf`, 배치 = PCB 외곽이 들어간 placement DXF + `python scripts/mech_dxf.py coords <interface.yaml> <board_id> 03-PCB/placement_coords.csv`로 만든 PCB 정중앙 기준 부품 중심·각도 표). 기구 변경·충돌 질문에는 `python scripts/fusion/section.py <조립 STEP> <out.svg> --note "REF=이름·크기(배터리는 용량)" --mark "x,z,r,문제"`로 정중앙 단면도를 만들어 PNG를 붙이고, 질문 본문에 관련 부품의 크기·용량을 쓴다(MECH-S26). 데이터시트(치수·랜드 패턴 도면)가 없는 부품은 쓰지 않고 parts에 대체 부품을 요청한다(PART-S11).
 - 1단계 범위: 확인용 이미지는 데이터시트 도면 crop 첨부까지만(확인 HTML·Codex 대조는 2단계), 2D 도면·재질·BOM 없음.
 
 ## 금지

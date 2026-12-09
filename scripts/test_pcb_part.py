@@ -156,6 +156,18 @@ class T(unittest.TestCase):
                if e.dxftype() == "POINT" and e.dxf.layer == "CENTER"]
         self.assertEqual(pts, [(10.0, 5.0)])
 
+    def test_placement_outline_and_center_coords(self):
+        d = dims()
+        mech_dxf.part_dxf(d, self.t / "j1.dxf")
+        board = {"outline": [{"arc": {"center": [32.0, 31.0], "r": 31.0, "start_deg": 0, "end_deg": 360}}],
+                 "fixed_parts": [{"ref": "J1", "mpn": "X", "x": 10.0, "y": 5.0, "rot": 90, "dxf": "j1.dxf"}]}
+        mech_dxf.placement_dxf(board, self.t, self.t / "pl.dxf")
+        arcs = [e for e in ezdxf.readfile(self.t / "pl.dxf").modelspace() if e.dxf.layer == "OUTLINE"]
+        self.assertEqual(len(arcs), 1)
+        self.assertEqual(mech_dxf.part_coords(board), [("J1", "X", -22.0, -26.0, 90, "top")])
+        sq = {"outline": [{"line": [[0, 0], [40, 0]]}, {"line": [[40, 0], [40, 20]]}], "fixed_parts": []}
+        self.assertEqual(mech_dxf.board_center(sq), (20.0, 10.0))
+
     def test_source_required(self):
         d = dims()
         del d["source"]

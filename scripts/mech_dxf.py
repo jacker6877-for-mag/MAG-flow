@@ -199,24 +199,45 @@ def _pin1_mark(dims):
     return footprint.pin1_mark(dims["pads"], dims["pin1"]) if dims.get("pin1") in names else None
 
 
-def outline_dxf(board, out):
-    d = ezdxf.new()
-    msp = d.modelspace()
+def _add_outline(msp, board, at=None):
     for s in board["outline"]:
         if "line" in s:
-            msp.add_line(*s["line"])
+            msp.add_line(*s["line"], dxfattribs=at)
         else:
             a = s["arc"]
-            msp.add_arc(a["center"], a["r"], a["start_deg"], a["end_deg"])
+            msp.add_arc(a["center"], a["r"], a["start_deg"], a["end_deg"], dxfattribs=at)
+
+
+def outline_dxf(board, out):
+    d = ezdxf.new()
+    _add_outline(d.modelspace(), board)
     d.saveas(out)
 
 
+def board_center(board):
+    """PCB 정중앙: 외곽에 호가 있으면 가장 큰 호의 중심(원형 PCB), 없으면 외곽 선 끝점의 외접 사각형 중심."""
+    arcs = [s["arc"] for s in board.get("outline") or [] if "arc" in s]
+    if arcs:
+        return tuple(max(arcs, key=lambda a: a["r"])["center"][:2])
+    pts = [p for s in board.get("outline") or [] for p in s.get("line", [])]
+    return ((min(p[0] for p in pts) + max(p[0] for p in pts)) / 2, (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2)
+
+
+def part_coords(board):
+    """부품 중심 좌표를 PCB 정중앙 기준으로 (ref, mpn, x, y, rot, side) 목록. 사용자 보고·조립용."""
+    cx, cy = board_center(board)
+    return [(p["ref"], p.get("mpn", ""), round(p["x"] - cx, 3), round(p["y"] - cy, 3), p.get("rot", 0), p.get("side", "top"))
+            for p in board.get("fixed_parts") or []]
+
+
 def placement_dxf(board, root, out):
-    """각 fixed_part의 부품 DXF를 변환해 합치고, CENTER 레이어에 부품 중심 POINT를 쓴다."""
+    """각 fixed_part의 부품 DXF를 변환해 합치고, CENTER 레이어에 부품 중심 POINT, OUTLINE 레이어에 PCB 외곽을 쓴다."""
     d = ezdxf.new()
-    for n in ALL_LAYERS:
+    for n in ALL_LAYERS + ("OUTLINE",):
         d.layers.add(n)
     msp = d.modelspace()
+    if board.get("outline"):
+        _add_outline(msp, board, {"layer": "OUTLINE"})
     for part in board.get("fixed_parts") or []:
         pt = lambda p: place_point(p[0], p[1], part)
         flip = -1 if part.get("side", "top") == "bottom" else 1  # 뒤집으면 호 방향(bulge)도 반대
@@ -235,7 +256,7 @@ def placement_dxf(board, root, out):
 
 
 COLORS = {"BODY": "#888", "PADS": "#c33", "DRILL": "#222", "PIN1": "#a0a", "SILK": "#a0a", "HOLES": "#080",
-          "OPENING": "#f80", "CENTER": "#aaa"}
+          "OPENING": "#f80", "CENTER": "#aaa", "OUTLINE": "#000"}
 
 
 def svg(dxfs, out, width=800):
@@ -289,7 +310,7 @@ if __name__ == "__main__":
     import argparse
     import yaml
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=["part", "outline", "placement", "svg"])
+    ap.add_argument("cmd", choices=["part", "outline", "placement", "coords", "svg"])
     ap.add_argument("src")
     ap.add_argument("rest", nargs="+")  # part: out / 그 외: board_id out
     ap.add_argument("--root")
@@ -307,6 +328,12 @@ if __name__ == "__main__":
             sys.exit(f"보드 id 없음: {a.rest[0]} (있는 id: {', '.join(str(b['id']) for b in y['boards'])})")
         if a.cmd == "outline":
             outline_dxf(board, a.rest[1])
+        elif a.cmd == "coords":  # coords <iface> <board_id> <out.csv>: PCB 정중앙 기준 부품 중심·각도
+            import csv
+            with open(a.rest[1], "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                w.writerow(["ref", "mpn", "x_mm", "y_mm", "rot_deg", "side"])
+                w.writerows(part_coords(board))
         else:
             from check_interface import default_root
             placement_dxf(board, Path(a.root) if a.root else default_root(a.src), a.rest[1])

@@ -76,7 +76,7 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(self.reg["artifacts"]["fit_report.json"], {"writer": "mech"})
         want = ["Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)",
                 "Bash(python scripts/fusion/measure.py:*)", "Bash(python scripts/check_interface.py:*)",
-                "Bash(python scripts/check_pcb_part.py:*)", "Bash(python scripts/footprint.py:*)", "Bash(python scripts/mech_check.py:*)",
+                "Bash(python scripts/check_pcb_part.py:*)", "Bash(python scripts/footprint.py:*)", "Bash(python scripts/fusion/section.py:*)", "Bash(python scripts/mech_check.py:*)",
                 "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/mech_dxf.py:*)",
                 "Bash(python scripts/case_features.py:*)"]
         self.assertEqual(self.reg["agents"]["mech"]["allowed_tools"], want)

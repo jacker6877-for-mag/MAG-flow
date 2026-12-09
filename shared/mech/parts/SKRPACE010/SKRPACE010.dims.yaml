@@ -1,0 +1,27 @@
+mpn: SKRPACE010
+datasheet: 02-PCB/05-Datasheet/SKRPACE010/Switch_AlpsAlpine_SKRPACE010.pdf
+source: {kind: datasheet, file: 02-PCB/05-Datasheet/SKRPACE010/Switch_AlpsAlpine_SKRPACE010.pdf, date: '2026-12-08'}
+# 제조사 STEP _vendor/alps_skrp/SKRPACE010/SKRPAC.STEP (사용자 내려받기 승인 2026-12-08)은 Y가 높이 방향(bbox x ±2.30, y 0~2.5, z ±1.6)이다.
+# make_part는 원본 STEP을 이동만 하고 회전은 못 해 step_source로 쓰지 않았다 → STEP은 body로 제작. 원본 bbox가 아래 body(4.6 × 3.2 × 2.5)와 0.001mm 안에서 같음을 확인.
+# 랜드 패턴 파일은 없어 패드는 데이터시트 값 + Codex 대조(fp_diff resolved)
+# 판독 근거 (Alps SKRP 카탈로그 p2 Drawing No.1)
+#  Land Dimensions ("Viewed from mounting face"): 패드 바깥 끝 5.2, 안쪽 끝 3.1 → 패드 폭 1.05, 중심 ±2.075
+#                    세로 바깥 끝 2.8, 안쪽 끝 1.5 → 패드 높이 0.65, 중심 ±1.075 (5.2·2.8은 바깥 끝, 3.1·1.5는 안쪽 끝 치수선)
+#  Dimensions: 단자 포함 4.6, 몸체 4.2 × 3.2, 높이 1.8(커버) / 2.5(스템 윗면), 스템 3 × 2.2 (R1.1)
+#  핀 번호: Dimensions 그림의 ①좌상 ②우상 ③좌하 ④우하를 그대로 씀 (①-② 공통, ③-④ 공통, Circuit Diagram)
+body:
+- {box: {x: [-2.3, 2.3], y: [-1.6, 1.6], z: [0, 1.8]}, p: 2}
+- {box: {x: [-1.5, 1.5], y: [-1.1, 1.1], z: [1.8, 2.5]}, p: 2}
+pads:
+- {name: '1', x: -2.075, y: 1.075, w: 1.05, h: 0.65, shape: rect, rot: 0, type: smd, p: 2}
+- {name: '2', x: 2.075, y: 1.075, w: 1.05, h: 0.65, shape: rect, rot: 0, type: smd, p: 2}
+- {name: '3', x: -2.075, y: -1.075, w: 1.05, h: 0.65, shape: rect, rot: 0, type: smd, p: 2}
+- {name: '4', x: 2.075, y: -1.075, w: 1.05, h: 0.65, shape: rect, rot: 0, type: smd, p: 2}
+holes: []
+silk:
+- {line: [[-1.3, 1.8], [1.3, 1.8]]}
+- {line: [[-1.3, -1.8], [1.3, -1.8]]}
+- {line: [[-2.8, 0.5], [-2.8, -0.5]]}
+- {line: [[2.8, 0.5], [2.8, -0.5]]}
+pin1: '1'
+pin1_mark: {x: -2.075, y: 1.85, r: 0.2}

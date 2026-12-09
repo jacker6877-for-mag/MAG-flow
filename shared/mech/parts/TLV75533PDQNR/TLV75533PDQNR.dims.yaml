@@ -1,0 +1,150 @@
+mpn: TLV75533PDQNR
+datasheet: 02-PCB/05-Datasheet/TLV75533PDQNR/LDO_TexasInstruments_TLV75533PDQNR.pdf
+body:
+- box:
+    x:
+    - -0.525
+    - 0.525
+    y:
+    - -0.525
+    - 0.525
+    z:
+    - 0
+    - 0.4
+  p: 41
+pads:
+- name: ''
+  x: -0.43
+  y: 0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: ''
+  x: -0.43
+  y: 0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: ''
+  x: -0.43
+  y: -0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: ''
+  x: -0.43
+  y: -0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: ''
+  x: 0.43
+  y: 0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: ''
+  x: 0.43
+  y: 0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: ''
+  x: 0.43
+  y: -0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: ''
+  x: 0.43
+  y: -0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: '1'
+  x: -0.43
+  y: 0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: '2'
+  x: -0.43
+  y: -0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: '3'
+  x: 0.43
+  y: -0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: '4'
+  x: 0.43
+  y: 0.325
+  w: 0.148492
+  h: 0.148492
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: '5'
+  x: 0.0
+  y: -0.0
+  w: 0.58
+  h: 0.58
+  shape: roundrect
+  rot: 45.0
+  type: smd
+  rratio: 0.25
+holes: []
+silk:
+- line:
+  - - -0.5
+    - 0.74
+  - - 0.5
+    - 0.74
+- line:
+  - - -0.5
+    - -0.74
+  - - 0.5
+    - -0.74
+- circle:
+    x: -1.0
+    y: 0.45
+    r: 0.14035668847618202
+pin1: '1'
+origin_shift:
+- -0.0
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Package_SON.pretty/Texas_X2SON-4_1x1mm_P0.65mm.kicad_mod
+  footprint: Texas_X2SON-4_1x1mm_P0.65mm
+  date: '2026-12-08'
+  model: ${KICAD10_3DMODEL_DIR}/Package_SON.3dshapes/Texas_X2SON-4_1x1mm_P0.65mm.step
+pin1_mark:
+  x: -1.2042
+  y: 0.325
+  r: 0.3

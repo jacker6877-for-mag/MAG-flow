@@ -1,0 +1,109 @@
+mpn: ESP32-S3-MINI-1U-N4R2
+datasheet: 02-PCB/05-Datasheet/ESP32-S3-MINI-1U-N4R2/Module_EspressifSystems_ESP32-S3-MINI-1U-N4R2.pdf
+# 패드·실크·원점: Espressif kicad-libraries 원본 ESP32-S3-MINI-1U.kicad_mod (사용자 내려받기 승인 2026-12-08), footprint.py kicad로 가져온 값 그대로.
+#   예전 데이터시트 판독(p46)과 73개 중 72개 일치 — 다른 1개는 열 패드 61 좌상(원본 0.6×0.6, 데이터시트 판독 1.2×1.2 모따기)
+# STEP: 원본 _vendor/espressif/ESP32-S3-MINI-1U.STEP은 원점이 모듈 좌하 모서리(bbox 0~15.4, 0~15.4, z 0~2.465)라 −7.7 이동이 필요하다.
+#   make_part는 origin_shift 하나로 패드(KiCad 원점 → 우리 원점, 여기서는 0)와 STEP을 함께 옮겨 둘을 따로 줄 수 없다 → STEP은 body로 제작.
+#   원본 bbox 15.4 × 15.4 × 2.465는 body 15.4 × 15.4 × 2.4(데이터시트 2.4±0.15 안)와 맞음을 확인(2026-12-08 make_part).
+body:
+# p42 Figure 10-2: 모듈 15.4×15.4, 두께 2.4±0.15, 모듈 PCB 0.8, 실드 14×13.55(오른쪽 0.7·아래 0.5 안쪽), 커넥터 중심 왼쪽 끝+3.2·위 끝−1.6, 커넥터 높이 0.85
+- {box: {x: [-7.7, 7.7], y: [-7.7, 7.7], z: [0, 0.8]}, p: 42}
+- {box: {x: [-7.0, 7.0], y: [-7.2, 6.35], z: [0.8, 2.4]}, p: 42}
+- {box: {x: [-5.5, -3.5], y: [5.1, 7.1], z: [0.8, 1.65]}, p: 42}
+pads:
+- {name: '1', x: -7.0, y: 5.95, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '2', x: -7.0, y: 5.1, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '3', x: -7.0, y: 4.25, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '4', x: -7.0, y: 3.4, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '5', x: -7.0, y: 2.55, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '6', x: -7.0, y: 1.7, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '7', x: -7.0, y: 0.85, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '8', x: -7.0, y: -0.0, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '9', x: -7.0, y: -0.85, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '10', x: -7.0, y: -1.7, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '11', x: -7.0, y: -2.55, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '12', x: -7.0, y: -3.4, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '13', x: -7.0, y: -4.25, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '14', x: -7.0, y: -5.1, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '15', x: -7.0, y: -5.95, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '16', x: -5.95, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '17', x: -5.1, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '18', x: -4.25, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '19', x: -3.4, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '20', x: -2.55, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '21', x: -1.7, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '22', x: -0.85, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '23', x: 0.0, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '24', x: 0.85, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '25', x: 1.7, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '26', x: 2.55, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '27', x: 3.4, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '28', x: 4.25, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '29', x: 5.1, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '30', x: 5.95, y: -7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '31', x: 7.0, y: -5.95, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '32', x: 7.0, y: -5.1, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '33', x: 7.0, y: -4.25, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '34', x: 7.0, y: -3.4, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '35', x: 7.0, y: -2.55, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '36', x: 7.0, y: -1.7, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '37', x: 7.0, y: -0.85, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '38', x: 7.0, y: -0.0, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '39', x: 7.0, y: 0.85, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '40', x: 7.0, y: 1.7, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '41', x: 7.0, y: 2.55, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '42', x: 7.0, y: 3.4, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '43', x: 7.0, y: 4.25, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '44', x: 7.0, y: 5.1, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '45', x: 7.0, y: 5.95, w: 0.4, h: 0.8, shape: rect, rot: 90.0, type: smd}
+- {name: '46', x: 5.95, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '47', x: 5.1, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '48', x: 4.25, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '49', x: 3.4, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '50', x: 2.55, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '51', x: 1.7, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '52', x: 0.85, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '53', x: 0.0, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '54', x: -0.85, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '55', x: -1.7, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '56', x: -2.55, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '57', x: -3.4, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '58', x: -4.25, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '59', x: -5.1, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '60', x: -5.95, y: 7.0, w: 0.4, h: 0.8, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: -1.65, y: 1.65, w: 0.6, h: 0.6, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: -1.65, y: -0.0, w: 1.2, h: 1.2, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: -1.65, y: -1.65, w: 1.2, h: 1.2, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: 0.0, y: 1.65, w: 1.2, h: 1.2, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: 0.0, y: -0.0, w: 1.2, h: 1.2, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: 0.0, y: -1.65, w: 1.2, h: 1.2, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: 1.65, y: 1.65, w: 1.2, h: 1.2, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: 1.65, y: -0.0, w: 1.2, h: 1.2, shape: rect, rot: 0.0, type: smd}
+- {name: '61', x: 1.65, y: -1.65, w: 1.2, h: 1.2, shape: rect, rot: 0.0, type: smd}
+- {name: '62', x: -7.0, y: 7.0, w: 0.8, h: 0.8, shape: rect, rot: 180.0, type: smd}
+- {name: '63', x: -7.0, y: -7.0, w: 0.8, h: 0.8, shape: rect, rot: 180.0, type: smd}
+- {name: '64', x: 7.0, y: -7.0, w: 0.8, h: 0.8, shape: rect, rot: 180.0, type: smd}
+- {name: '65', x: 7.0, y: 7.0, w: 0.8, h: 0.8, shape: rect, rot: 180.0, type: smd}
+holes: []
+silk:
+- {line: [[-7.85, -7.85], [-7.85, -6.8]]}
+- {line: [[-7.7, 7.7], [7.7, 7.7]]}
+- {line: [[-7.7, -7.7], [-7.7, 7.7]]}
+- {line: [[-6.8, 7.85], [-8.0, 7.85]]}
+- {line: [[-6.8, -7.85], [-7.85, -7.85]]}
+- {line: [[6.8, 7.85], [7.85, 7.85]]}
+- {line: [[6.8, -7.85], [7.85, -7.85]]}
+- {line: [[7.7, 7.7], [7.7, -7.7]]}
+- {line: [[7.7, -7.7], [-7.7, -7.7]]}
+- {line: [[7.85, 7.85], [7.85, 6.8]]}
+- {line: [[7.85, -7.85], [7.85, -6.8]]}
+pin1: '1'
+origin_shift: [0.0, 0.0]
+source:
+  kind: vendor
+  file: _vendor/espressif/ESP32-S3-MINI-1U.kicad_mod
+  footprint: ESP32-S3-MINI-1U
+  url: https://github.com/espressif/kicad-libraries
+  date: '2026-12-08'
+  model: ${KICAD8_3RD_PARTY}/3dmodels/com_github_espressif_kicad-libraries/espressif.3dshapes/ESP32-S3-MINI-1U.STEP
+pin1_mark: {x: -8.1, y: 5.95, r: 0.3}

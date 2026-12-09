@@ -1,0 +1,12 @@
+{
+  "same": 0,
+  "mismatch": [
+    {"name": "1", "key": "w", "ours": 2.2, "codex": 1.2},
+    {"name": "1", "key": "h", "ours": 2.2, "codex": 1.2}
+  ],
+  "missing": [],
+  "resolved": [
+    {"name": "1", "key": "w", "why": "우리 값 유지 Ø2.20. p2 Recommended PCB Layout 라벨을 600 dpi로 확대(02-PCB/_temp/R-20261208-0001.1/CPG03_pad_zoom.png)하면 'Ø2.20'이다(Ø 다음 글자가 '2' 모양, Codex는 '1'로 읽음). 같은 쪽 그림 비율로도 확인: 패드 원 약 177 px vs 플랜지 Ø2.00 약 161 px → 2.00 × 177/161 ≈ 2.20. Ø1.20이면 몸통 Ø1.50·플랜지 Ø2.00보다 작아 플랜지 납땜 랜드로 맞지 않는다. parts_verified_R-20261209-0001 footprint note도 Ø2.20"},
+    {"name": "1", "key": "h", "why": "1.w와 같음: 원형 Ø2.20"}
+  ]
+}

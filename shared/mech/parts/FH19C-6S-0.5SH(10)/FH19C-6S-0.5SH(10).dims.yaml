@@ -1,0 +1,30 @@
+mpn: FH19C-6S-0.5SH(10)
+datasheet: 02-PCB/05-Datasheet/FH19C-6S-0.5SH(10)/Connector_HiroseElectric_FH19C-6S-0.5SH(10)_copy.pdf
+source: {kind: datasheet, file: 02-PCB/05-Datasheet/FH19C-6S-0.5SH(10)/Connector_HiroseElectric_FH19C-6S-0.5SH(10)_copy.pdf, date: '2026-12-08'}
+# 판독 근거 (Hirose FH19C 카탈로그 일본어 사본)
+#  p5 推奨ランド: 신호 랜드 0.3±0.05 × 0.8±0.05, 피치 0.5, 첫·끝 중심 간격 B
+#      고정 랜드 0.8±0.05 높이, J±0.1 = 두 고정 랜드 안쪽 끝, K±0.1 = 바깥 끝 → 폭 (K−J)/2 = 0.4, 중심 ±(J+K)/4
+#      3.3±0.05 = 신호 랜드 위 끝 ~ 고정 랜드 아래 끝 (바깥 끝 치수선)
+#  p5 표 6극: A 5.0, B 2.5, J 4.1, K 4.9 → 신호 중심 x −1.25…+1.25, 고정 랜드 중심 ±2.25, 폭 0.4
+#  y: 바깥 3.3 → 신호 랜드 중심 +1.25, 고정 랜드 중심 −1.25
+#  몸체: p3 A±0.15 = 5.0, 하우징 깊이 2.5±0.15, 높이 0.9±0.1(단자 리드 포함). p5 (0.15)·(2.5)·(3): 하우징 y −1.5~+1.0, 리드 끝 +1.5
+#  리드 두께 미기재 → 리드 구간(y +1.0~+1.5)도 하우징 높이로 덮는 외피로 둠. 열린 상태 레버(p3 (1.6))는 넣지 않음
+#  1번 핀: p3 極性マーク(△)가 왼쪽 → 왼쪽 끝 신호 랜드
+body:
+- {box: {x: [-2.5, 2.5], y: [-1.5, 1.5], z: [0, 0.9]}, p: 3}
+pads:
+- {name: '1', x: -1.25, y: 1.25, w: 0.3, h: 0.8, shape: rect, rot: 0, type: smd, p: 5}
+- {name: '2', x: -0.75, y: 1.25, w: 0.3, h: 0.8, shape: rect, rot: 0, type: smd, p: 5}
+- {name: '3', x: -0.25, y: 1.25, w: 0.3, h: 0.8, shape: rect, rot: 0, type: smd, p: 5}
+- {name: '4', x: 0.25, y: 1.25, w: 0.3, h: 0.8, shape: rect, rot: 0, type: smd, p: 5}
+- {name: '5', x: 0.75, y: 1.25, w: 0.3, h: 0.8, shape: rect, rot: 0, type: smd, p: 5}
+- {name: '6', x: 1.25, y: 1.25, w: 0.3, h: 0.8, shape: rect, rot: 0, type: smd, p: 5}
+- {name: MP, x: -2.25, y: -1.25, w: 0.4, h: 0.8, shape: rect, rot: 0, type: smd, p: 5}
+- {name: MP, x: 2.25, y: -1.25, w: 0.4, h: 0.8, shape: rect, rot: 0, type: smd, p: 5}
+holes: []
+silk:
+- {line: [[-2.7, 0.6], [-2.7, -0.6]]}
+- {line: [[2.7, 0.6], [2.7, -0.6]]}
+- {line: [[-1.8, -1.75], [1.8, -1.75]]}
+pin1: '1'
+pin1_mark: {x: -1.9, y: 1.6, r: 0.2}

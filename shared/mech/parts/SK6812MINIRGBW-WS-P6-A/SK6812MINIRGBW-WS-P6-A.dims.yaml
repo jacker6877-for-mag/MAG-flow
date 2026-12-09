@@ -1,0 +1,25 @@
+mpn: SK6812MINIRGBW-WS-P6-A
+datasheet: 02-PCB/05-Datasheet/SK6812MINIRGBW-WS-P6-A/LED_DongguanOPSCOOptoelectronicTechnology_SK6812MINIRGBW-WS-P6-A.pdf
+source: {kind: datasheet, file: 02-PCB/05-Datasheet/SK6812MINIRGBW-WS-P6-A/LED_DongguanOPSCOOptoelectronicTechnology_SK6812MINIRGBW-WS-P6-A.pdf, date: '2026-12-08'}
+# 판독 근거 (Opsco 규격서 SK6812MINIRGBW-XX-P6-A-000 Rev A/1)
+#  p6 PCB recommended pad size (TOP VIEW): 패드 폭 "1.4-6"(1.4, 6개), 열 사이 "2.0" = 두 열 패드의 안쪽 끝 간격(치수선이 왼쪽 패드 오른쪽 끝·오른쪽 패드 왼쪽 끝에 닿음)
+#    → 열 중심 ±(2.0/2 + 1.4/2) = ±1.7. 패드 높이 "0.65", 패드 사이 틈 "0.45" → 피치 1.1, 행 중심 +1.1 / 0 / −1.1
+#    "-6"·"-4" 꼬리표의 뜻은 도면에 설명 없음(개수 표기로 봄, Codex 확인 항목)
+#    핀: 왼쪽 위→아래 1 NC, 2 GND, 3 DIN / 오른쪽 위→아래 6 VDD, 5 DOUT, 4 VDD
+#  p5 Mechanical dimensions: 3.7(가로, 핀 열 방향 가로지름) × 3.5 × 1.9, 공차 ±0.1 → 3.8 × 3.6 × 2.0 외피. 패드 중심 = 몸체 중심(도면 대칭)
+#  p6 IC limit: VDD +3.7 ~ +5.5 V (3.3V 레일 직결 불가 — 회로 단계 확인)
+body:
+- {box: {x: [-1.9, 1.9], y: [-1.8, 1.8], z: [0, 2.0]}, p: 5}
+pads:
+- {name: '1', x: -1.7, y: 1.1, w: 1.4, h: 0.65, shape: rect, rot: 0, type: smd, p: 6}
+- {name: '2', x: -1.7, y: 0.0, w: 1.4, h: 0.65, shape: rect, rot: 0, type: smd, p: 6}
+- {name: '3', x: -1.7, y: -1.1, w: 1.4, h: 0.65, shape: rect, rot: 0, type: smd, p: 6}
+- {name: '4', x: 1.7, y: -1.1, w: 1.4, h: 0.65, shape: rect, rot: 0, type: smd, p: 6}
+- {name: '5', x: 1.7, y: 0.0, w: 1.4, h: 0.65, shape: rect, rot: 0, type: smd, p: 6}
+- {name: '6', x: 1.7, y: 1.1, w: 1.4, h: 0.65, shape: rect, rot: 0, type: smd, p: 6}
+holes: []
+silk:
+- {line: [[-0.8, 2.0], [0.8, 2.0]]}
+- {line: [[-0.8, -2.0], [0.8, -2.0]]}
+pin1: '1'
+pin1_mark: {x: -1.7, y: 1.95, r: 0.2}

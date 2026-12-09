@@ -1,0 +1,97 @@
+mpn: BM02B-GHS-TBT(LF)(SN)
+datasheet: 02-PCB/05-Datasheet/parts_verified_R-20261208-0006.yaml
+body:
+- box:
+    x:
+    - -2.875
+    - 2.875
+    y:
+    - -2.475
+    - 2.475
+    z:
+    - 0
+    - 4.2
+  p: 3
+pads:
+- name: '1'
+  x: -0.625
+  y: -1.95
+  w: 0.6
+  h: 1.7
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '2'
+  x: 0.625
+  y: -1.95
+  w: 0.6
+  h: 1.7
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: MP
+  x: -2.475
+  y: 1.4
+  w: 1.0
+  h: 2.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: MP
+  x: 2.475
+  y: 1.4
+  w: 1.0
+  h: 2.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+holes: []
+silk:
+- line:
+  - - -2.985
+    - -0.26
+  - - -2.985
+    - -1.86
+- line:
+  - - -2.985
+    - -1.86
+  - - -1.185
+    - -1.86
+- line:
+  - - -1.715
+    - 2.61
+  - - 1.715
+    - 2.61
+- line:
+  - - -1.185
+    - -1.86
+  - - -1.185
+    - -2.8
+- line:
+  - - 2.985
+    - -0.26
+  - - 2.985
+    - -1.86
+- line:
+  - - 2.985
+    - -1.86
+  - - 1.185
+    - -1.86
+pin1: '1'
+origin_shift:
+- -0.0
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Connector_JST.pretty/JST_GH_BM02B-GHS-TBT_1x02-1MP_P1.25mm_Vertical.kicad_mod
+  footprint: JST_GH_BM02B-GHS-TBT_1x02-1MP_P1.25mm_Vertical
+  date: '2026-12-08'
+  model: ${KICAD10_3DMODEL_DIR}/Connector_JST.3dshapes/JST_GH_BM02B-GHS-TBT_1x02-1MP_P1.25mm_Vertical.step
+pin1_mark:
+  x: -0.625
+  y: -3.5
+  r: 0.3

@@ -1,0 +1,290 @@
+mpn: USB4105-GF-A
+datasheet: 02-PCB/05-Datasheet/USB4105-GF-A/Connector_GCT_USB4105-GF-A.pdf
+body:
+- box:
+    x:
+    - -4.47
+    - 4.47
+    y:
+    - -4.815
+    - 2.535
+    z:
+    - 0
+    - 3.31
+  p: 1
+- box:
+    x:
+    - -3.5
+    - 3.5
+    y:
+    - 2.535
+    - 2.965
+    z:
+    - 0
+    - 0.2
+  p: 1
+- box:
+    x:
+    - -4.47
+    - -4.17
+    y:
+    - -2.915
+    - -1.515
+    z:
+    - -0.95
+    - 0
+  p: 1
+- box:
+    x:
+    - 4.17
+    - 4.47
+    y:
+    - -2.915
+    - -1.515
+    z:
+    - -0.95
+    - 0
+  p: 1
+- box:
+    x:
+    - -4.47
+    - -4.17
+    y:
+    - 1.115
+    - 2.815
+    z:
+    - -0.95
+    - 0
+  p: 1
+- box:
+    x:
+    - 4.17
+    - 4.47
+    y:
+    - 1.115
+    - 2.815
+    z:
+    - -0.95
+    - 0
+  p: 1
+pads:
+- name: A1
+  x: -3.2
+  y: 2.54
+  w: 0.6
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: A4
+  x: -2.4
+  y: 2.54
+  w: 0.6
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: A5
+  x: -1.25
+  y: 2.54
+  w: 0.3
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: A6
+  x: -0.25
+  y: 2.54
+  w: 0.3
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: A7
+  x: 0.25
+  y: 2.54
+  w: 0.3
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: A8
+  x: 1.25
+  y: 2.54
+  w: 0.3
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: A9
+  x: 2.4
+  y: 2.54
+  w: 0.6
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: A12
+  x: 3.2
+  y: 2.54
+  w: 0.6
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: B1
+  x: 3.2
+  y: 2.54
+  w: 0.6
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: B4
+  x: 2.4
+  y: 2.54
+  w: 0.6
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: B5
+  x: 1.75
+  y: 2.54
+  w: 0.3
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: B6
+  x: 0.75
+  y: 2.54
+  w: 0.3
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: B7
+  x: -0.75
+  y: 2.54
+  w: 0.3
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: B8
+  x: -1.75
+  y: 2.54
+  w: 0.3
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: B9
+  x: -2.4
+  y: 2.54
+  w: 0.6
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: B12
+  x: -3.2
+  y: 2.54
+  w: 0.6
+  h: 1.15
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: SH
+  x: -4.32
+  y: 1.965
+  w: 1.0
+  h: 2.1
+  shape: oval
+  rot: 0.0
+  type: tht
+  drill:
+    w: 0.6
+    h: 1.7
+- name: SH
+  x: -4.32
+  y: -2.215
+  w: 1.0
+  h: 1.8
+  shape: oval
+  rot: 0.0
+  type: tht
+  drill:
+    w: 0.6
+    h: 1.4
+- name: SH
+  x: 4.32
+  y: 1.965
+  w: 1.0
+  h: 2.1
+  shape: oval
+  rot: 0.0
+  type: tht
+  drill:
+    w: 0.6
+    h: 1.7
+- name: SH
+  x: 4.32
+  y: -2.215
+  w: 1.0
+  h: 1.8
+  shape: oval
+  rot: 0.0
+  type: tht
+  drill:
+    w: 0.6
+    h: 1.4
+holes:
+- x: -2.89
+  y: 1.465
+  dia: 0.65
+- x: 2.89
+  y: 1.465
+  dia: 0.65
+silk:
+- line:
+  - - -4.67
+    - -1.04
+  - - -4.67
+    - 0.66
+- line:
+  - - 4.67
+    - -1.04
+  - - 4.67
+    - 0.66
+pin1: A1
+origin_shift:
+- -0.0
+- -1.14
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Connector_USB.pretty/USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal.kicad_mod
+  footprint: USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal
+  date: '2026-12-08'
+  model: ${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal.step
+pin1_mark:
+  x: -4.2
+  y: 2.54
+  r: 0.3

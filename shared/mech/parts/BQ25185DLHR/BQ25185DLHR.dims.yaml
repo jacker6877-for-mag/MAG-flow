@@ -1,0 +1,28 @@
+mpn: BQ25185DLHR
+datasheet: 02-PCB/05-Datasheet/BQ25185DLHR/Charger_TexasInstruments_BQ25185DLHR.pdf
+source: {kind: datasheet, file: 02-PCB/05-Datasheet/BQ25185DLHR/Charger_TexasInstruments_BQ25185DLHR.pdf, date: '2026-12-08'}
+# 판독 근거 (TI BQ25185 데이터시트, DLH0010A)
+#  p30 LAND PATTERN EXAMPLE: 패드 10X (0.5) × 10X (0.2), 피치 8X (0.4), 두 열 중심 간격 (2.1)(치수선이 두 열 패드 중심선에 닿음) → x ±1.05
+#    1~5 왼쪽 위→아래, 6~10 오른쪽 아래→위 (그림 번호 1·5·6·10), 패드 모서리 (R0.05) TYP → roundrect rratio 0.05/0.2 = 0.25
+#    열 패드 11: (0.9) × (1.5), 가운데(SYMM). 비아 (Ø0.2)는 선택 사항이라 넣지 않음
+#  p29 외형: 가로(패드 열 가로지름) 2.1~2.3, 세로 1.9~2.1, 높이 0.8 MAX → 최댓값 2.3 × 2.1 × 0.8
+body:
+- {box: {x: [-1.15, 1.15], y: [-1.05, 1.05], z: [0, 0.8]}, p: 29}
+pads:
+- {name: '1', x: -1.05, y: 0.8, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '2', x: -1.05, y: 0.4, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '3', x: -1.05, y: 0.0, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '4', x: -1.05, y: -0.4, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '5', x: -1.05, y: -0.8, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '6', x: 1.05, y: -0.8, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '7', x: 1.05, y: -0.4, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '8', x: 1.05, y: 0.0, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '9', x: 1.05, y: 0.4, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '10', x: 1.05, y: 0.8, w: 0.5, h: 0.2, shape: roundrect, rratio: 0.25, rot: 0, type: smd, p: 30}
+- {name: '11', x: 0.0, y: 0.0, w: 0.9, h: 1.5, shape: rect, rot: 0, type: smd, p: 30}
+holes: []
+silk:
+- {line: [[-0.6, 1.25], [0.6, 1.25]]}
+- {line: [[-0.6, -1.25], [0.6, -1.25]]}
+pin1: '1'
+pin1_mark: {x: -1.75, y: 0.8, r: 0.2}

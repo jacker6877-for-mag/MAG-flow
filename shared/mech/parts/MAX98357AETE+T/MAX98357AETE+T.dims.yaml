@@ -1,0 +1,267 @@
+mpn: MAX98357AETE+T
+datasheet: 02-PCB/05-Datasheet/MAX98357AETE+T/AudioAmp_AnalogDevices(Maxim)_MAX98357AETE+T_copy.pdf
+body:
+- box:
+    x:
+    - -1.5
+    - 1.5
+    y:
+    - -1.5
+    - 1.5
+    z:
+    - 0
+    - 0.8
+  p: 37
+pads:
+- name: ''
+  x: -0.31
+  y: 0.31
+  w: 0.5
+  h: 0.5
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: ''
+  x: -0.31
+  y: -0.31
+  w: 0.5
+  h: 0.5
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: ''
+  x: 0.31
+  y: 0.31
+  w: 0.5
+  h: 0.5
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: ''
+  x: 0.31
+  y: -0.31
+  w: 0.5
+  h: 0.5
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '1'
+  x: -1.4375
+  y: 0.75
+  w: 0.825
+  h: 0.25
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '2'
+  x: -1.4375
+  y: 0.25
+  w: 0.825
+  h: 0.25
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '3'
+  x: -1.4375
+  y: -0.25
+  w: 0.825
+  h: 0.25
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '4'
+  x: -1.4375
+  y: -0.75
+  w: 0.825
+  h: 0.25
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '5'
+  x: -0.75
+  y: -1.4375
+  w: 0.25
+  h: 0.825
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '6'
+  x: -0.25
+  y: -1.4375
+  w: 0.25
+  h: 0.825
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '7'
+  x: 0.25
+  y: -1.4375
+  w: 0.25
+  h: 0.825
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '8'
+  x: 0.75
+  y: -1.4375
+  w: 0.25
+  h: 0.825
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '9'
+  x: 1.4375
+  y: -0.75
+  w: 0.825
+  h: 0.25
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '10'
+  x: 1.4375
+  y: -0.25
+  w: 0.825
+  h: 0.25
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '11'
+  x: 1.4375
+  y: 0.25
+  w: 0.825
+  h: 0.25
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '12'
+  x: 1.4375
+  y: 0.75
+  w: 0.825
+  h: 0.25
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '13'
+  x: 0.75
+  y: 1.4375
+  w: 0.25
+  h: 0.825
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '14'
+  x: 0.25
+  y: 1.4375
+  w: 0.25
+  h: 0.825
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '15'
+  x: -0.25
+  y: 1.4375
+  w: 0.25
+  h: 0.825
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '16'
+  x: -0.75
+  y: 1.4375
+  w: 0.25
+  h: 0.825
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '17'
+  x: 0.0
+  y: -0.0
+  w: 1.23
+  h: 1.23
+  shape: rect
+  rot: 0.0
+  type: smd
+holes: []
+silk:
+- line:
+  - - -1.61
+    - 1.61
+  - - -1.135
+    - 1.61
+- line:
+  - - -1.61
+    - 1.135
+  - - -1.61
+    - 1.61
+- line:
+  - - -1.61
+    - -1.61
+  - - -1.61
+    - -1.135
+- line:
+  - - -1.135
+    - -1.61
+  - - -1.61
+    - -1.61
+- line:
+  - - 1.135
+    - 1.61
+  - - 1.61
+    - 1.61
+- line:
+  - - 1.61
+    - 1.61
+  - - 1.61
+    - 1.135
+- line:
+  - - 1.61
+    - -1.135
+  - - 1.61
+    - -1.61
+- line:
+  - - 1.61
+    - -1.61
+  - - 1.135
+    - -1.61
+- poly:
+  - - -2.12
+    - 0.75
+  - - -2.45
+    - 0.51
+  - - -2.45
+    - 0.99
+  closed: true
+pin1: '1'
+origin_shift:
+- -0.0
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Package_DFN_QFN.pretty/TQFN-16-1EP_3x3mm_P0.5mm_EP1.23x1.23mm.kicad_mod
+  footprint: TQFN-16-1EP_3x3mm_P0.5mm_EP1.23x1.23mm
+  date: '2026-12-08'
+  model: ${KICAD10_3DMODEL_DIR}/Package_DFN_QFN.3dshapes/TQFN-16-1EP_3x3mm_P0.5mm_EP1.23x1.23mm.step
+pin1_mark:
+  x: -2.55
+  y: 0.75
+  r: 0.3

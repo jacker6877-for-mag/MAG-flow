@@ -1,0 +1,20 @@
+mpn: CPG-03-SMT-TR
+datasheet: 02-PCB/05-Datasheet/CPG-03-SMT-TR/Connector_SameSky_CPG-03-SMT-TR.pdf
+source: {kind: datasheet, file: 02-PCB/05-Datasheet/CPG-03-SMT-TR/Connector_SameSky_CPG-03-SMT-TR.pdf, date: '2026-12-09'}
+# 판독 근거 (Same Sky CPG-03-SMT-TR, p2 MECHANICAL DRAWING)
+#  Recommended PCB Layout (Top View): 원형 패드 Ø2.20 하나 → 원점 = 패드 중심
+#  외형: 플랜지 Ø2.00±0.05 두께 0.40, 몸통(barrel) Ø1.50±0.05 높이 2.00±0.10(보드면 기준), 플런저 Ø1.00±0.05, 압축 전 높이 3.30±0.15, 작동 2.50, 최대 압축 2.20
+#  CAP(Ø1.90 × 4.40)은 실장용 흡착 캡(그림 'CAP')이라 몸체에 넣지 않음
+#  bottom 실장 부품: z는 PCB면에서 멀어지는 높이(양수, shared/contracts/interface.md)
+#  제조사 3D·PCB Footprint 파일 링크가 있음(p2 'Additional Resources') — 내려받기는 사용자 승인 필요, 이번엔 데이터시트 + Codex 대조
+body:
+- {cyl: {x: 0, y: 0, r: 1.0, z: [0, 0.4]}, p: 2}
+- {cyl: {x: 0, y: 0, r: 0.75, z: [0.4, 2.0]}, p: 2}
+- {cyl: {x: 0, y: 0, r: 0.5, z: [2.0, 3.3]}, p: 2}
+pads:
+- {name: '1', x: 0, y: 0, w: 2.2, h: 2.2, shape: circle, rot: 0, type: smd, p: 2}
+holes: []
+silk:
+- {circle: {x: 0, y: 0, r: 1.5}}
+pin1: '1'
+pin1_mark: {x: 0, y: 1.95, r: 0.2}

@@ -1,0 +1,108 @@
+mpn: IM73A135V01XTSA1
+datasheet: 02-PCB/05-Datasheet/IM73A135V01XTSA1/Microphone_InfineonTechnologies_IM73A135V01XTSA1_copy.pdf
+body:
+- box:
+    x:
+    - -1.6775
+    - 2.3225
+    y:
+    - -1.5
+    - 1.5
+    z:
+    - 0
+    - 1.28
+  p: 11
+pads:
+- name: '1'
+  x: -1.1775
+  y: 0.85
+  w: 0.75
+  h: 0.45
+  shape: roundrect
+  rot: 270.0
+  type: smd
+  rratio: 0.25
+- name: '2'
+  x: -0.4775
+  y: 0.85
+  w: 0.75
+  h: 0.45
+  shape: roundrect
+  rot: 270.0
+  type: smd
+  rratio: 0.25
+- name: '3'
+  x: -1.1775
+  y: -0.85
+  w: 0.75
+  h: 0.45
+  shape: roundrect
+  rot: 270.0
+  type: smd
+  rratio: 0.25
+- name: '4'
+  x: -0.4775
+  y: -0.85
+  w: 0.75
+  h: 0.45
+  shape: roundrect
+  rot: 270.0
+  type: smd
+  rratio: 0.25
+- name: '5'
+  x: 0.1925
+  y: -0.0
+  w: 0.46
+  h: 0.46
+  shape: rect
+  rot: 270.0
+  type: smd
+holes:
+- x: 1.0025
+  y: -0.0
+  dia: 0.8
+silk:
+- line:
+  - - -1.8575
+    - 1.38
+  - - -1.8575
+    - -1.68
+- line:
+  - - -1.8575
+    - -1.68
+  - - 2.5025
+    - -1.68
+- line:
+  - - -1.5575
+    - 1.68
+  - - 2.5025
+    - 1.68
+- line:
+  - - 2.5025
+    - 1.68
+  - - 2.5025
+    - -1.68
+- poly:
+  - - -1.8575
+    - 1.68
+  - - -2.1375
+    - 1.68
+  - - -1.8575
+    - 1.96
+  - - -1.8575
+    - 1.68
+  closed: true
+pin1: '1'
+origin_shift:
+- 0.3225
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Sensor_Audio.pretty/Infineon_PG-LLGA-5-2.kicad_mod
+  footprint: Infineon_PG-LLGA-5-2
+  date: '2026-12-08'
+  model: ${KICAD10_3DMODEL_DIR}/Sensor_Audio.3dshapes/Infineon_PG-LLGA-5-2.step
+pin1_mark:
+  x: -2.1025
+  y: 0.85
+  r: 0.3

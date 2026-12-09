@@ -1,0 +1,303 @@
+mpn: ES8311
+datasheet: 02-PCB/05-Datasheet/ES8311/Other_EverestSemiconductor_ES8311_copy.pdf
+body:
+- box:
+    x:
+    - -1.5
+    - 1.5
+    y:
+    - -1.5
+    - 1.5
+    z:
+    - 0
+    - 0.6
+  p: 11
+pads:
+- name: ''
+  x: -0.425
+  y: 0.425
+  w: 0.69
+  h: 0.69
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: ''
+  x: -0.425
+  y: -0.425
+  w: 0.69
+  h: 0.69
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: ''
+  x: 0.425
+  y: 0.425
+  w: 0.69
+  h: 0.69
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: ''
+  x: 0.425
+  y: -0.425
+  w: 0.69
+  h: 0.69
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '1'
+  x: -1.45
+  y: 0.8
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '2'
+  x: -1.45
+  y: 0.4
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '3'
+  x: -1.45
+  y: -0.0
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '4'
+  x: -1.45
+  y: -0.4
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '5'
+  x: -1.45
+  y: -0.8
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '6'
+  x: -0.8
+  y: -1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '7'
+  x: -0.4
+  y: -1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '8'
+  x: 0.0
+  y: -1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '9'
+  x: 0.4
+  y: -1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '10'
+  x: 0.8
+  y: -1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '11'
+  x: 1.45
+  y: -0.8
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '12'
+  x: 1.45
+  y: -0.4
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '13'
+  x: 1.45
+  y: -0.0
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '14'
+  x: 1.45
+  y: 0.4
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '15'
+  x: 1.45
+  y: 0.8
+  w: 0.8
+  h: 0.2
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '16'
+  x: 0.8
+  y: 1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '17'
+  x: 0.4
+  y: 1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '18'
+  x: 0.0
+  y: 1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '19'
+  x: -0.4
+  y: 1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '20'
+  x: -0.8
+  y: 1.45
+  w: 0.2
+  h: 0.8
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.25
+- name: '21'
+  x: 0.0
+  y: -0.0
+  w: 1.7
+  h: 1.7
+  shape: rect
+  rot: 0.0
+  type: smd
+holes: []
+silk:
+- line:
+  - - -1.61
+    - 1.61
+  - - -1.16
+    - 1.61
+- line:
+  - - -1.61
+    - 1.16
+  - - -1.61
+    - 1.61
+- line:
+  - - -1.61
+    - -1.61
+  - - -1.61
+    - -1.16
+- line:
+  - - -1.16
+    - -1.61
+  - - -1.61
+    - -1.61
+- line:
+  - - 1.16
+    - 1.61
+  - - 1.61
+    - 1.61
+- line:
+  - - 1.61
+    - 1.61
+  - - 1.61
+    - 1.16
+- line:
+  - - 1.61
+    - -1.16
+  - - 1.61
+    - -1.61
+- line:
+  - - 1.61
+    - -1.61
+  - - 1.16
+    - -1.61
+- poly:
+  - - -2.12
+    - 0.8
+  - - -2.45
+    - 0.56
+  - - -2.45
+    - 1.04
+  closed: true
+pin1: '1'
+origin_shift:
+- -0.0
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Package_DFN_QFN.pretty/UQFN-20-1EP_3x3mm_P0.4mm_EP1.7x1.7mm.kicad_mod
+  footprint: UQFN-20-1EP_3x3mm_P0.4mm_EP1.7x1.7mm
+  date: '2026-12-08'
+  model: ${KICAD10_3DMODEL_DIR}/Package_DFN_QFN.3dshapes/UQFN-20-1EP_3x3mm_P0.4mm_EP1.7x1.7mm.step
+pin1_mark:
+  x: -2.55
+  y: 0.8
+  r: 0.3

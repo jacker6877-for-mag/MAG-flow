@@ -1,0 +1,41 @@
+mpn: EC28A1520401
+datasheet: 02-PCB/05-Datasheet/EC28A1520401/Encoder_AlpsAlpine_EC28A1520401.pdf
+source: {kind: datasheet, file: 02-PCB/05-Datasheet/EC28A1520401/Encoder_AlpsAlpine_EC28A1520401.pdf, date: '2026-12-08'}
+# 제조사 STEP (Alps 3D CAD ZIP ec28a1520401_3dcad.zip, 사용자 내려받기 승인 2026-12-08). 원점 = 엔코더 중심, Z 위.
+# 원본 bbox (2026-12-08 make_part): x ±14.75, y −16.2 ~ +14.0, z −3.5 ~ 15.0 → 우리 원점으로 (0, +2.125) 이동
+# 랜드 패턴 파일은 없어 패드·구멍은 데이터시트 값 + Codex 대조(fp_diff resolved)
+step_source: _vendor/alps_ec28a/EC28A1520401/EC28A1520401.STEP
+origin_shift: [0, 2.125]
+# 판독 근거 (Alps EC28A/EC28C 카탈로그, p1 제품표: EC28A1520401 = Drawing No.1, 축 길이 15.0)
+#  p2 Drawing No.1 Mounting Hole Dimensions ("Viewed from mounting side"), 엔코더 중심 = (0, 0) 기준:
+#   - 고정 탭 슬롯 2개 1.6 × 2.6, "28.9" = 두 슬롯 **바깥 끝** 간격 → 중심 x ±13.65, y 0
+#   - 2-ø1.5 구멍(위치 보스): "23" = 두 구멍 중심 간격, x 0. 각 구멍의 중심 위치 치수는 없음 → 그림 비율(위 11.55 / 아래 11.4 mm 측정)로 엔코더 중심 대칭 ±11.5로 판독
+#   - 3-ø1 단자 A·C·B: "16" = 엔코더 중심 ~ 단자 열, "5" = A~B 간격 → x −2.5 / 0 / +2.5 (원본 STEP 단자 끝 y −16.2와 맞음)
+#   - 단자·탭의 구리 랜드 크기는 도면에 없음 → 패드 = 구멍 크기(링 없음)로 두고 회로 단계에서 랜드 결정
+#  원점 = 랜드 패턴 바깥 사각형 중심: y 범위 −16.5(단자 −16 − 0.5) ~ +12.25(보스 11.5 + 0.75) → 엔코더 중심은 우리 좌표 (0, +2.125)
+#  p2 Dimensions: 바깥 ø28, 회전자 ø21.6, 가운데 빈 구멍 ø17, 베이스 두께 4, 장착면~윗면 15 (p1 Actuator length 15.0), 단자 블록 폭 10.75·중심~끝 15, 단자 길이 3-3.5, 탭 2-3.5, 보스 2-1.5
+#  고정 탭은 PCB 위에서 바깥으로 굽어 x ±14.75까지 나온다(원본 STEP bbox) → 탭 상자 x 끝 14.75, 높이는 베이스(4)까지
+body:
+- {cyl: {x: 0, y: 2.125, r: 14.0, z: [0, 4]}, p: 2}
+- {cyl: {x: 0, y: 2.125, r: 10.8, z: [4, 15]}, p: 2}
+- {box: {x: [-5.375, 5.375], y: [-12.875, -9.875], z: [0, 4]}, p: 2}
+- {box: {x: [-3.0, 3.0], y: [-14.075, -13.375], z: [-3.5, 0]}, p: 2}
+- {box: {x: [-14.75, -12.85], y: [0.825, 3.425], z: [-3.5, 4]}, p: 2}
+- {box: {x: [12.85, 14.75], y: [0.825, 3.425], z: [-3.5, 4]}, p: 2}
+- {cyl: {x: 0, y: 13.625, r: 0.75, z: [-1.5, 0]}, p: 2}
+- {cyl: {x: 0, y: -9.375, r: 0.75, z: [-1.5, 0]}, p: 2}
+pads:
+- {name: A, x: -2.5, y: -13.875, w: 1.0, h: 1.0, shape: circle, rot: 0, type: tht, drill: {dia: 1.0}, p: 2}
+- {name: C, x: 0.0, y: -13.875, w: 1.0, h: 1.0, shape: circle, rot: 0, type: tht, drill: {dia: 1.0}, p: 2}
+- {name: B, x: 2.5, y: -13.875, w: 1.0, h: 1.0, shape: circle, rot: 0, type: tht, drill: {dia: 1.0}, p: 2}
+- {name: MP, x: -13.65, y: 2.125, w: 1.6, h: 2.6, shape: rect, rot: 0, type: tht, drill: {w: 1.6, h: 2.6}, p: 2}
+- {name: MP, x: 13.65, y: 2.125, w: 1.6, h: 2.6, shape: rect, rot: 0, type: tht, drill: {w: 1.6, h: 2.6}, p: 2}
+holes:
+- {x: 0, y: 13.625, dia: 1.5, p: 2}
+- {x: 0, y: -9.375, dia: 1.5, p: 2}
+openings:
+- {x: 0, y: 2.125, dia: 17, p: 2}
+silk:
+- {arc: {start: [-10.98, -6.875], mid: [0, 16.325], end: [10.98, -6.875]}}
+pin1: A
+pin1_mark: {x: -4.0, y: -13.875, r: 0.3}

@@ -208,7 +208,7 @@ def build_parser():
     p.add_argument("--note", help="사용자 메모 (부품 승인 용도 등): 재개 지시문에 그대로 전달")
     p = add("revise", cmd_revise, "req_id")
     p.add_argument("--note", required=True, help="사용자 수정 요청 (승인 카드 대신): 같은 세션이 재개돼 문서를 고친다")
-    add("retry", cmd_retry, "req_id")
+    add("retry", cmd_retry, "req_id").description = "failed·blocked 요청을 같은 세션으로 다시 시작 (Fusion 멈춤·권한 막힘 해소 후)"
     p = add("note", cmd_note, "req_id")
     p.add_argument("--note", required=True, help="기다리는 요청에 사용자 메모: 다음 재개 지시문에 '사용자 메모'로 들어간다")
     add("provide", cmd_provide, "kind", "path")

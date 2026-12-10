@@ -2264,6 +2264,21 @@ class ReviseTest(BusTestBase):
         self.assertTrue(msg)  # 실패 재시도 때도 같은 지시를 다시 보낸다
         self.assertIn("approvals", msg[0])  # 거부 사유가 지시문에 들어간다
 
+    def test_retry_blocked_resumes_same_session(self):  # 2026-12-10: blocked도 같은 세션으로 재시작
+        blocked = {"status": "blocked", "missing": [{"kind": "goal", "why": "Fusion 멈춤"}]}
+        self.script({"parts.verify": [blocked, {"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual(got["status"], "blocked")
+        sid = got["session_id"]
+        got = self.flow.retry(self.p, req["req_id"])
+        self.assertEqual((got["status"], got["resume_kind"], got["card"]), ("open", "retry", None))
+        self.run_idle()
+        got = self.get(req)
+        self.assertEqual((got["status"], got["session_id"]), ("done", sid))
+        self.assertTrue([m for m in self.messages() if "사용자 재시도" in m])
+
     def test_note_reaches_children_resume(self):  # 2026-12-08: 하위 결과로 재개할 때도 사용자 메모가 지시문에 실린다
         req = self.post("parts.verify", [self.SPEC])
         self.flow.note(self.p, req["req_id"], "원본 파일은 _vendor/에 있음")

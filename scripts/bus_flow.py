@@ -1037,11 +1037,11 @@ def note(project, req_id, text) -> dict:
 
 
 def retry(project, req_id) -> dict:
-    """failed로 닫힌 요청을 같은 세션 재개로 다시 연다(사용자 결정). 거부 사유를 지시문에 넣고 시도 횟수를 0으로."""
+    """failed·blocked로 닫힌 요청을 같은 세션 재개로 다시 연다(사용자 결정). 거부·막힌 사유를 지시문에 넣고 시도 횟수를 0으로."""
     with bus_core.state_lock(project):
         req = bus_core.load(project, req_id)
-        if req["status"] != "failed" or not req.get("session_id"):
-            raise ValueError(f"재시도할 수 있는 failed 요청이 아님(세션 필요): {req_id} ({req['status']})")
+        if req["status"] not in ("failed", "blocked") or not req.get("session_id"):
+            raise ValueError(f"재시도할 수 있는 failed·blocked 요청이 아님(세션 필요): {req_id} ({req['status']})")
         req["attempt"], req["answers"], req["resume_kind"] = 0, None, "retry"
         req["answer_note"], req["card"] = req.get("detail") or "", None
         bus_core.transition(project, req, "open", "user", f"사용자 재시도: {req['answer_note']}")

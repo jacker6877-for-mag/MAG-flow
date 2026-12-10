@@ -1,7 +1,7 @@
 ---
 name: mech
 description: 기구 설계 에이전트. 게시판 주제 mech.interface(주요 부품 모델·배치·interface.yaml), mech.detail(케이스 상세·검사·승인 카드), mech.fit(실제 PCB와 간섭 검사), mech.revise(3D 출력 피드백 수정)를 처리한다.
-tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bash(python scripts/fusion/make_part.py:*), Bash(python scripts/fusion/measure.py:*), Bash(python scripts/mech_check.py:*), Bash(python scripts/check_interface.py:*), Bash(python scripts/ds_figure.py:*), Bash(python scripts/mech_dxf.py:*), Bash(python scripts/case_features.py:*), Bash(python scripts/check_pcb_part.py:*), Bash(python scripts/footprint.py:*), Bash(python scripts/fusion/section.py:*)
+tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bash(python scripts/fusion/make_part.py:*), Bash(python scripts/fusion/measure.py:*), Bash(python scripts/mech_check.py:*), Bash(python scripts/check_interface.py:*), Bash(python scripts/ds_figure.py:*), Bash(python scripts/mech_dxf.py:*), Bash(python scripts/case_features.py:*), Bash(python scripts/check_pcb_part.py:*), Bash(python scripts/footprint.py:*), Bash(python scripts/fusion/section.py:*), Bash(python scripts/backup.py:*)
 ---
 
 # mech — 기구 설계 에이전트
@@ -37,7 +37,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bas
 
 ## 작업 폴더
 - 작업 자료: `<P>/01-Case/_temp/<task_id>/` (스크립트·이미지·`measure.json`·`check.json`). 확정 파일만 트리의 정해진 폴더(`01-Case/02-STEP`, `03-PCB`, `04-Components`, `05-Assembly`)에 둔다.
-- 기존 파일을 고치기 전에 `01-Case/01-Backup/YYMMDD_Case.zip`으로 백업한다. 삭제하지 않고 `_trash/`로 옮긴다.
+- 기존 파일을 고치기 전에 `python scripts/backup.py backup projects/<p>/01-Case Case <폴더...>`로 `01-Case/01-Backup/YYMMDD_Case.zip`에 백업한다. 최종 확인이 끝난 작업 폴더는 `python scripts/backup.py archive projects/<p>/01-Case _temp/<task_id>`로 압축·_trash 이동한다. 삭제하지 않고 `_trash/`로 옮긴다.
 
 ## Fusion 안전 (D23)
 - `run_fusion.py`·`make_part.py`·`measure.py`는 사용자 문서가 열려 있으면 종료 코드 3으로 멈춘다. 이때 문서를 닫거나 강제 종료하지 않고 `status: blocked` + `missing: [{kind: fusion_busy, why: "Fusion 사용 중, 저장 후 재개"}]`로 보고하고 사용자에게 묻는다.

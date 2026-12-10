@@ -10,9 +10,9 @@ OUT = r"__OUT__"
 
 
 def _top(occ, skip):
-    """부품 ref = 루트 바로 아래 컴포넌트 이름. STEP 가져오기가 감싼 컴포넌트 하나(skip)는 건너뛴다."""
+    """부품 ref = 래퍼를 지난 첫 컴포넌트 이름. skip = 건너뛸 래퍼 단계 수 (STEP 가져오기·조립 STEP 재가져오기로 겹친 래퍼)."""
     names = [n.split(":")[0] for n in occ.fullPathName.split("+")]
-    return names[1] if skip and len(names) > 1 else names[0]
+    return names[min(skip, len(names) - 1)]
 
 
 def run(_context):
@@ -32,7 +32,9 @@ def run(_context):
             plane, pick = adsk.core.Plane.create(P(0, OFFSET / 10, 0), V(0, 1, 0)), lambda p: [p.x * 10, p.z * 10]
         tbm = adsk.fusion.TemporaryBRepManager.get()
         out = {}
-        skip = root.occurrences.count == 1  # 가져온 STEP 전체를 감싼 컴포넌트
+        skip, comp = 0, root  # 자식이 하나뿐인 단계 = 가져온 STEP 전체를 감싼 래퍼 (겹칠 수 있음)
+        while comp.occurrences.count == 1:
+            skip, comp = skip + 1, comp.occurrences.item(0).component
         bodies = [(b, None) for b in root.bRepBodies] + \
                  [(b, o) for o in root.allOccurrences for b in o.bRepBodies]
         for body, occ in bodies:

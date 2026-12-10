@@ -1,5 +1,7 @@
 mpn: BM02B-GHS-TBT(LF)(SN)
 datasheet: 02-PCB/05-Datasheet/parts_verified_R-20261208-0006.yaml
+datasheet_pdf: {url: "https://www.jst-mfg.com/product/pdf/eng/eGH.pdf", local: "02-PCB/05-Datasheet/BM02B-GHS-TBT(LF)(SN)/eGH.pdf", retrieved: "2026-12-10"}
+verified_2026_12_10: "PDF 원문 대조 일치 — p2 Top entry 랜드: 신호 패드 0.6 × 1.7(5.6−3.9), 피치 1.25, MP 1 × 2.8, 신호~MP 중심 3.35, MP 안쪽 끝 = 끝 신호 중심 + 1.35. p3 B 5.75(2극), 깊이 4.25+0.7, 높이 4.05+0.15. 결합 높이(플러그 포함) PCB 위 (7.3) p2"
 body:
 - box:
     x:

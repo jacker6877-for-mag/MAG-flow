@@ -37,7 +37,9 @@
 | **Agent Bus** (요청 게시판) | 완료 | `scripts/bus*.py`, `shared/bus/` |
 | **토큰 절감** (색인·요약·실행 설정) | 완료, 측정·승인 반영 | 설계 13장, `shared/bus/agents.yaml` |
 | **부품 검증 에이전트 (parts)** | 구현 완료, 실측 5차 완료 (승인·비교표·사양 요약) | `.claude/agents/parts.md`, 아래 절 |
-| 회로·기구·BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
+| **기구 설계 에이전트 (mech)** | 구현 완료, interview-test 실사용 중 (케이스 C2·조립도·단면도) | `.claude/agents/mech.md`, `shared/mech/`, `scripts/fusion/` |
+| 공용 부품 라이브러리 (STEP·DXF·dims) | 18종 등록 (원본 STEP 우선, MECH-S23) | `shared/mech/parts/` |
+| 회로·BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
 | 메인 감독 에이전트 | 마지막 | — |
 
 ## Agent Bus (요청 게시판)
@@ -129,12 +131,13 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 | `CLAUDE.md` | 에이전트 공통 규칙 (규칙 우선순위, 작업 원칙, 프로젝트 폴더 트리) |
 | `docs/` | `HANDOFF.md`(진행 상황), `architecture.md`(v0.5), `superpowers/specs·plans`(설계·구현 계획), `evaluations/`(평가·측정) |
 | `rules/` | L2 Soft 규칙, 부품 판정 기준(`parts-criteria.md`), 비교표 항목(`parts-compare.md`) |
-| `.claude/agents/` | 하위 에이전트 정의 (`parts.md`) |
+| `.claude/agents/` | 하위 에이전트 정의 (`parts.md`, `mech.md`) |
 | `schemas/` | 에이전트 결과 JSON 스키마 |
 | `shared/bus/` | 게시판 등록부(topics·artifacts·pipeline·agents), 요청 스키마, 설명서 |
-| `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`) |
+| `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`), 기구 `interface.md`·`pcb_part.md` |
 | `shared/kicad/` | KiCad 풋프린트 이름 목록 |
-| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `parts_cost.py`, `ds_figure.py`(비교표·사양 요약), `kicad_footprints.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
+| `shared/mech/` | 기구 주제별 작업 설명(interface·detail·fit·revise), 공용 부품 라이브러리 `parts/` |
+| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `parts_cost.py`, `ds_figure.py`(비교표·사양 요약), `kicad_footprints.py`, 기구(`fusion/`·`mech_check.py`·`check_interface.py`·`check_pcb_part.py`·`mech_dxf.py`·`case_features.py`·`footprint.py`), `backup.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
 | `.claude/skills/` | `/requirements-interview` |
 | `templates/` | 프로젝트 템플릿 |
 

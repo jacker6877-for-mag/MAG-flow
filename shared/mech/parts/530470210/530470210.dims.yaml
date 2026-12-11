@@ -1,0 +1,163 @@
+mpn: '530470210'
+datasheet: 02-PCB/05-Datasheet/parts_verified_R-20261211-0001.yaml
+datasheet_pdf: {url: "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/530/53047/530470210_sd.pdf", local: "02-PCB/05-Datasheet/530470210/Connector_Molex_530470210_copy.pdf", doc: "530470000-SD rev B sheet 1 (LCSC 사본)", retrieved: "2026-12-11"}
+# STEP = Molex 제조사 원본 (MECH-S23, R-20261211-0004.1에서 데이터시트 치수 상자 모델을 교체; 이전 파일 01-Backup/261211_Case_3.zip, 라이브러리 _trash):
+#   원본 0530470210.stp — Molex 제품 페이지 https://www.molex.com/en-us/products/part-detail/530470210 → 3D Model STEP AP242,
+#   TraceParts PartNumber 90-31012024-079118, PartVersion 1.0.6, 2026-12-11 사용자 내려받음 (_vendor/molex/0530470210.txt).
+#   원본 좌표: X = 핀 열(핀 중심 ±0.625), Y = 높이(아래로 +: 끼움면 y 1.0, PCB 접촉면 y 5.2, tail 끝 y 7.5), Z = 깊이 0~3.2(핀 중심 z 1.155).
+#   단면 실측(_temp/R-20261211-0004.1/slices.txt)으로 PCB 면·핀 위치를 찾아 KiCad 모델 좌표(1번 핀 원점, Y 위, Z=0 PCB 윗면)로
+#   회전(X 그대로, Y = z − 1.15, Z = 5.2 − y)해 굳힌 파일 = step_source (align_step.py). 그 뒤 make_part가 origin_shift만큼 옮긴다.
+#   방향 근거: 핀 열에서 1.15 떨어진 면(원본 z=0)이 −Y = KiCad fab 윤곽 y −1.15 쪽 (530470000-SD p1 SECTION X-X '1.15').
+#   2핀 원본은 X 방향 좌우 대칭(slices.txt x 단면)이라 1번/2번 핀 구분 형상 없음.
+# body (p1 = 530470000-SD sheet 1, 원본 STEP bbox와 대조: 차 0.000mm):
+#   폭 A 4.25 (chart 530470210), 깊이 3.2 (top view), PCB 위 높이 4.2 (front view).
+#   깊이 방향 위치: 핀 열에서 한쪽 면까지 1.15 (SECTION X-X '1.15') → y −1.15 ~ +2.05. 원본 STEP 실측 1.155 (단면 bbox 0.01 분해능).
+#   KiCad fab 윤곽(실크 윤곽 4.47 × 3.42 = fab + 0.11, y −1.26~2.16)과 같다.
+#   핀: 0.32 ±0.05 각 (front view), PC tail 2.3 ±0.5 (SECTION X-X) — 원본 STEP tail 2.3 (y 5.2→7.5). 최대 2.8은 간섭 검사에서 따로 봄.
+#   끼운 높이 (5.2)·끼운 하우징 51021-0200 평면 = 헤더 4.25(D) × 3.2 안 (p1 MATED CONNECTOR) — body에는 넣지 않고 간섭 검사에서 봄.
+step_source: _vendor/molex/0530470210_kicad.step
+body:
+- box: {x: [-2.125, 2.125], y: [-1.15, 2.05], z: [0, 4.2]}
+  p: 1
+- box: {x: [-0.785, -0.465], y: [-0.16, 0.16], z: [-2.3, 0]}
+  p: 1
+- box: {x: [0.465, 0.785], y: [-0.16, 0.16], z: [-2.3, 0]}
+  p: 1
+pads:
+- name: '1'
+  x: -0.625
+  y: -0.0
+  w: 0.8
+  h: 1.3
+  shape: roundrect
+  rot: 0.0
+  type: tht
+  rratio: 0.25
+  drill:
+    dia: 0.5
+- name: '2'
+  x: 0.625
+  y: -0.0
+  w: 0.8
+  h: 1.3
+  shape: oval
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.5
+holes: []
+silk:
+- line:
+  - - -2.525
+    - -1.55
+  - - -2.525
+    - -0.55
+- line:
+  - - -2.525
+    - -1.55
+  - - -1.525
+    - -1.55
+- line:
+  - - -1.925
+    - 0.8
+  - - -1.725
+    - 0.8
+- line:
+  - - -1.925
+    - -0.0
+  - - -1.925
+    - 0.8
+- line:
+  - - -1.725
+    - 1.65
+  - - 0.0
+    - 1.65
+- line:
+  - - -1.725
+    - 0.8
+  - - -1.725
+    - 1.65
+- line:
+  - - -1.725
+    - -0.0
+  - - -1.925
+    - -0.0
+- line:
+  - - -1.725
+    - -0.75
+  - - -1.725
+    - -0.0
+- line:
+  - - 0.0
+    - -0.75
+  - - -1.725
+    - -0.75
+- line:
+  - - 0.0
+    - -0.75
+  - - 1.725
+    - -0.75
+- line:
+  - - 1.725
+    - 1.65
+  - - 0.0
+    - 1.65
+- line:
+  - - 1.725
+    - 0.8
+  - - 1.725
+    - 1.65
+- line:
+  - - 1.725
+    - -0.0
+  - - 1.925
+    - -0.0
+- line:
+  - - 1.725
+    - -0.75
+  - - 1.725
+    - -0.0
+- line:
+  - - 1.925
+    - 0.8
+  - - 1.725
+    - 0.8
+- line:
+  - - 1.925
+    - -0.0
+  - - 1.925
+    - 0.8
+- poly:
+  - - -2.235
+    - 2.16
+  - - 2.235
+    - 2.16
+  - - 2.235
+    - -1.26
+  - - -2.235
+    - -1.26
+  closed: true
+pin1: '1'
+origin_shift:
+- -0.625
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Connector_Molex.pretty/Molex_PicoBlade_53047-0210_1x02_P1.25mm_Vertical.kicad_mod
+  footprint: Molex_PicoBlade_53047-0210_1x02_P1.25mm_Vertical
+  date: '2026-12-11'
+  model: ${KICAD10_3DMODEL_DIR}/Connector_Molex.3dshapes/Molex_PicoBlade_53047-0210_1x02_P1.25mm_Vertical.step
+step_origin:
+  kind: vendor
+  vendor: Molex
+  url: https://www.molex.com/en-us/products/part-detail/530470210
+  format: STEP AP242 (TraceParts 1.0.6, PartNumber 90-31012024-079118)
+  file: _vendor/molex/0530470210.stp
+  retrieved: '2026-12-11'
+  aligned: _vendor/molex/0530470210_kicad.step
+  transform_mm: "X = x, Y = z - 1.15, Z = 5.2 - y (원본 → KiCad 1번 핀 원점: X = x + 0.625), 그 뒤 origin_shift (-0.625, 0)"
+  replaced: "이전 STEP = dims body 상자 모델(데이터시트 치수, MECH-S23 위반 — 2026-12-11 사용자 지적) → 01-Backup/261211_Case_3.zip, shared/mech/parts/_trash/530470210_*"
+pin1_mark:
+  x: -1.725
+  y: -0.0
+  r: 0.3

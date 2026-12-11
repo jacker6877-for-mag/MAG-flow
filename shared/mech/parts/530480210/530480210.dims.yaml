@@ -1,0 +1,127 @@
+mpn: '530480210'
+datasheet: "미확보 — Molex 530480000-SD 도면을 아직 받지 않음 (body는 Molex 원본 STEP 실측, 아래 주석). 사용 전 도면 대조 필요 (PART-S11)"
+# PART-S13 앵글형 지정 부품 (1.25 피치 배터리 커넥터 앵글형 = Molex 530480210). 이 프로젝트 J4에는 쓰지 않는다(J4 = 530470210 수직형).
+# STEP = Molex 제조사 원본 (MECH-S23): 0530480210.stp — https://www.molex.com/en-us/products/part-detail/530480210 → 3D Model STEP AP242,
+#   TraceParts PartNumber 90-31012024-079198, PartVersion 1.0.5(.txt 표기; 요청 문장의 1.0.6과 다름), 2026-12-11 사용자 내려받음.
+#   .txt DESIGN: "1.25mm Pitch, PicoBlade PCB Header, Single Row, Right-Angle, Through Hole, ... 2 Circuits, Tray, 2.30mm PC Tail Length".
+#   원본 좌표: X = 핀 열(핀 중심 ±0.625), Y = 깊이(끼움면 y 1.0, 핀(tail) 중심 y 5.45, 뒤끝 y 6.5), Z = 높이(PCB 접촉면 z −0.3 = 양옆 받침 아랫면,
+#   하우징 위 z 3.2, tail 끝 z −2.6). PCB 면 근거: 받침 아랫면 −0.3 ~ tail 끝 −2.6 = 2.3 = .txt "2.30mm PC Tail Length".
+#   KiCad 모델 좌표로 이동만(X + 0.625, Y − 5.45, Z + 0.3, 회전 없음) → step_source. 방향 근거: KiCad fab 윤곽 y −4.45~+1.05(실크 −4.56~1.16 = fab ± 0.11)
+#   = 원본 끼움면 쪽 4.45, 뒤쪽 1.05와 같음 → 끼움면이 −Y.
+# body: 원본 STEP 실측값 (slices.txt / align 결과 bbox, 0.01mm 분해능). 데이터시트 쪽 번호가 아니다(p: STEP).
+#   하우징 4.25 × 5.5(y −4.45~1.05) × 3.5(PCB 위), 핀 0.32 각(단면 x 0.47~0.79, y 5.28~5.62 → 0.32 ± bbox 여유), tail 2.3.
+body:
+- box: {x: [-2.125, 2.125], y: [-4.45, 1.05], z: [0, 3.5]}
+  p: "STEP 실측 (0530480210.stp, 데이터시트 미확보)"
+- box: {x: [-0.785, -0.465], y: [-0.16, 0.16], z: [-2.3, 0]}
+  p: "STEP 실측 (0530480210.stp, 데이터시트 미확보)"
+- box: {x: [0.465, 0.785], y: [-0.16, 0.16], z: [-2.3, 0]}
+  p: "STEP 실측 (0530480210.stp, 데이터시트 미확보)"
+step_source: _vendor/molex/0530480210_kicad.step
+pads:
+- name: '1'
+  x: -0.625
+  y: -0.0
+  w: 0.8
+  h: 1.3
+  shape: roundrect
+  rot: 0.0
+  type: tht
+  rratio: 0.25
+  drill:
+    dia: 0.5
+- name: '2'
+  x: 0.625
+  y: -0.0
+  w: 0.8
+  h: 1.3
+  shape: oval
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.5
+holes: []
+silk:
+- line:
+  - - -2.235
+    - 1.16
+  - - -2.235
+    - -4.56
+- line:
+  - - -2.235
+    - -4.56
+  - - 0.0
+    - -4.56
+- line:
+  - - -1.165
+    - 1.16
+  - - -2.235
+    - 1.16
+- line:
+  - - -1.165
+    - 0.86
+  - - -1.165
+    - 1.16
+- line:
+  - - -0.875
+    - 1.45
+  - - -1.375
+    - 1.45
+- line:
+  - - -0.875
+    - 1.15
+  - - -0.875
+    - 1.45
+- line:
+  - - 0.0
+    - 0.86
+  - - -1.165
+    - 0.86
+- line:
+  - - 0.0
+    - 0.86
+  - - 1.165
+    - 0.86
+- line:
+  - - 1.165
+    - 1.16
+  - - 2.235
+    - 1.16
+- line:
+  - - 1.165
+    - 0.86
+  - - 1.165
+    - 1.16
+- line:
+  - - 2.235
+    - 1.16
+  - - 2.235
+    - -4.56
+- line:
+  - - 2.235
+    - -4.56
+  - - 0.0
+    - -4.56
+pin1: '1'
+origin_shift:
+- -0.625
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Connector_Molex.pretty/Molex_PicoBlade_53048-0210_1x02_P1.25mm_Horizontal.kicad_mod
+  footprint: Molex_PicoBlade_53048-0210_1x02_P1.25mm_Horizontal
+  date: '2026-12-11'
+  model: ${KICAD10_3DMODEL_DIR}/Connector_Molex.3dshapes/Molex_PicoBlade_53048-0210_1x02_P1.25mm_Horizontal.step
+step_origin:
+  kind: vendor
+  vendor: Molex
+  url: https://www.molex.com/en-us/products/part-detail/530480210
+  format: STEP AP242 (TraceParts 1.0.5, PartNumber 90-31012024-079198)
+  file: _vendor/molex/0530480210.stp
+  retrieved: '2026-12-11'
+  aligned: _vendor/molex/0530480210_kicad.step
+  transform_mm: "X = x + 0.625, Y = y - 5.45, Z = z + 0.3 (원본 → KiCad 1번 핀 원점, 회전 없음), 그 뒤 origin_shift (-0.625, 0)"
+pin1_mark:
+  x: -1.725
+  y: -0.0
+  r: 0.3

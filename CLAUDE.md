@@ -79,6 +79,7 @@
 
 ## 스킬
 - `/requirements-interview` — 요구사항 인터뷰 → 기능 명세서(spec.yaml) 생성. 1단계 구현 대상.
+- `/mech-design-rules` — 기구 설계·검토 시 사용자 설계 원칙(MECH-S01~S31, 상세 `rules/mech-rules.md`) 적용. 단면 추출 `scripts/fusion/section.py`.
 
 ## 도구 (로컬 PC)
 - KiCad 10.0 + MCP 서버 2개(`kicad`, `kicad-mcp-pro`) — 기능이 겹치므로 추후 에이전트별로 하나만 노출하도록 정리 예정

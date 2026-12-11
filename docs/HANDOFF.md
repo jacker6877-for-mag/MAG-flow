@@ -63,6 +63,10 @@
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다
 4. 체크리스트에서 보류한 항목(IP 시험 조건, EVT/DVT/PVT, 안전 요구, 수명·신뢰성, 보안, 유해물질)은 사용하다 필요하면 추가 (사용자 결정 2026-11-28)
+5. **기구 설계 원칙 인터뷰 — 완료 (2026-12-11, claude.ai)** — MAG 모듈 5종(Battery·LCD·Camera·Dock·Node) Fusion 모델을 짚으며 설계 이유를 인터뷰.
+   규칙 `rules/mech-rules.md`(MECH-S15~S31, `soft-rules.md`에서 연결), 원본 기록 `docs/research/2026-12-11_mech-design-interview.md`,
+   스킬 `.claude/skills/mech-design-rules/`, 단면 추출 `scripts/fusion/section.py`(structure·section·plot, 읽기 전용).
+   기구 에이전트(`.claude/agents/mech.md`)를 만들 때 '먼저 읽을 것'에 `rules/mech-rules.md`를 넣는다. 수정 대상 목록은 스킬 끝 절.
 
 ## 6. 참고: 사용자 환경
 - Windows PC, KiCad 10.0, Fusion 360, ESP-IDF, VS Code, GitHub, Notion, Synology NAS(Git 활용 검토), DDNS 보유

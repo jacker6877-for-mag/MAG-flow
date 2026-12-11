@@ -135,7 +135,7 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 | `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`) |
 | `shared/kicad/` | KiCad 풋프린트 이름 목록 |
 | `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `parts_cost.py`, `ds_figure.py`(비교표·사양 요약), `kicad_footprints.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
-| `.claude/skills/` | `/requirements-interview` |
+| `.claude/skills/` | `/requirements-interview`, `/mech-design-rules` |
 | `templates/` | 프로젝트 템플릿 |
 
 개별 하드웨어 프로젝트(`projects/`)와 관리용 폴더(`_backup/`, `_trash/`, `_archive/`)는 git에 넣지 않는다. 새 프로젝트 트리는 `python scripts/init_project.py <프로젝트명>`으로 만든다.

@@ -261,6 +261,14 @@ def take_shot(sid, direction):
         "queryType": "screenshot", "direction": direction, "width": 1600, "height": 1200, "transparentBackground": False}}, sid=sid, timeout=60)[0]
 
 
+def shot_dir(params, mode):
+    """조립 순서 그림(stepN)은 params steps[N-1].view로 카메라 방향을 고른다 (bottom → 아래 등각). 없으면 위 등각."""
+    if not mode.startswith("step") or not mode[4:].isdigit():
+        return "iso-top-right"
+    v = json.loads(Path(params).read_text(encoding="utf-8"))["steps"][int(mode[4:]) - 1].get("view", "")
+    return {"bottom": "iso-bottom-right", "": "iso-top-right"}.get(v, v)
+
+
 def main(script, params, concept, mode, out, history=False, views=False):
     global SHOT_DIR
     sys.stdout.reconfigure(encoding="utf-8")
@@ -284,7 +292,7 @@ def main(script, params, concept, mode, out, history=False, views=False):
             if res.get("result", {}).get("isError"):  # 스크립트 오류는 재시도해도 같으므로 바로 종료
                 print(json.dumps(res.get("result", res), ensure_ascii=False)[:3000])
                 sys.exit(1)
-            shot = take_shot(sid, "iso-top-right")
+            shot = take_shot(sid, shot_dir(params, mode))
             break
         except OSError as e:  # 타임아웃 포함
             if attempt == 2:

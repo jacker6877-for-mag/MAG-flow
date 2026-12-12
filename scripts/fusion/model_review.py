@@ -37,8 +37,10 @@ STRUCTURE = COMMON + r'''
 def run(_context: str):
     d = _design()
     out = {"document": adsk.core.Application.get().activeDocument.name,
-           "user_params": [[p.name, p.expression, p.comment] for p in d.userParameters],
-           "occurrences": [], "components": {}}
+           "parametric": d.designType == adsk.fusion.DesignTypes.ParametricDesignType,
+           "user_params": [], "occurrences": [], "components": {}}
+    if out["parametric"]:  # 직접 모델링 문서는 사용자 파라미터가 없음 (접근하면 RuntimeError 3)
+        out["user_params"] = [[p.name, p.expression, p.comment] for p in d.userParameters]
     for occ in d.rootComponent.allOccurrences:
         c = occ.component
         out["occurrences"].append({"path": occ.fullPathName, "component": c.name, "visible": occ.isVisible,
@@ -62,7 +64,7 @@ def run(_context: str):
         sks = []
         for sk in c.sketches:
             sks.append({"name": sk.name,
-                        "dims": [[x.parameter.name, x.parameter.expression] for x in sk.sketchDimensions if x.parameter],
+                        "dims": [[x.parameter.name, x.parameter.expression] for x in sk.sketchDimensions if x.parameter] if out["parametric"] else [],
                         "circles_mm": sorted(set(round(x.radius*20, 3) for x in sk.sketchCurves.sketchCircles if not x.isConstruction)),
                         "construction_circles_mm": sorted(set(round(x.radius*20, 3) for x in sk.sketchCurves.sketchCircles if x.isConstruction))})
         out["components"][c.name] = {"features": feats, "sketches": sks}
@@ -85,8 +87,7 @@ def run(_context: str):
     uv = [k for k in range(3) if k != i]
     parts, skipped = {}, []
     for occ in d.rootComponent.allOccurrences:
-        if occ.childOccurrences.count:
-            continue
+        # 하위 부품이 있어도 자기 바디(예: PCB_MAIN의 기판)는 자른다. occ.bRepBodies는 자기 바디만 돌려줌
         name = occ.component.name
         if MATCH and not any(name.startswith(m) for m in MATCH):
             continue

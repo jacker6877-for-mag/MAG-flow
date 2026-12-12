@@ -15,6 +15,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bas
 2. `<P>/00-Spec/spec.yaml` — `mechanical.*`(콘셉트·`inputs`·제조 방식·외관), 크기.
 3. **요청 주제 파일만 읽는다** (토큰 절감, 설계 12.6): `shared/mech/<topic>.md` — `interface` / `detail` / `fit` / `revise`. 다른 주제 파일은 읽지 않는다.
 4. 형식 계약 `shared/contracts/interface.md`, `shared/contracts/pcb_part.md`. 규칙 `rules/soft-rules.md`의 MECH-S 항목.
+   `mech.detail`·`mech.fit`·`mech.revise`이면 상세 규칙 `rules/mech-rules.md`(MECH-S27~S42, 사용자 설계 원칙)도 읽는다. 맨 위 핵심 원칙 10개부터 적용한다.
 
 ## 게시판 공통 계약
 - 입력은 받은 `inputs`와 spec만 쓴다. 다른 에이전트 상태를 가정하지 않는다.

@@ -173,7 +173,7 @@ class SchBlock(unittest.TestCase):
 
     @unittest.skipUnless(sb.KICAD_CLI.exists(), "kicad-cli 없음")
     def test_ldo_rail_block_netlist(self):
-        r = sb.stamp(sb.BLOCKS / "ldo_rail", self.power, self.root, (50.8, 76.2), {"NAME": "ESP32"})
+        r = sb.stamp(sb.BLOCKS / "ldo_rail", self.power, self.root, (50.8, 76.2), {"NAME": "ESP32", "IN": "VDD"})
         w, h = yaml.safe_load((sb.BLOCKS / "ldo_rail" / "block.yaml").read_text(encoding="utf-8"))["size"]
         self.assertEqual(r["bbox"], [50.8, 76.2, 50.8 + w, 76.2 + h])  # 겹침 영역 = block.yaml size
         nets = netlist_nets(self.root)                       # {넷 이름: {(ref, pin)}}

@@ -22,6 +22,8 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
 - 대상 회로도 폴더에 KiCad 잠금 파일(`~*.lck`)이 있으면 쓰지 않는다. `status: blocked` + `missing: [{kind: kicad_busy, why: "KiCad에서 열려 있음, 닫은 뒤 재개"}]`.
 - 작업은 `<T>`에서 한다: 회로도 초안은 `<T>/kicad/<프로젝트명>/`, 그 밖에 그림·검사 결과·`sim/`. 사용자 최종 확인 전에는 `02-PCB/04-Project/`에 새로 쓰지 않는다(`sch.revise`는 백업 뒤 현재 파일을 고친다).
 - 쓰지 않는 곳: 사용자 전용 폴더 `02-PCB/02-견적`, `02-PCB/06-JLCPCB 전달자료`, `02-PCB/07-Reference`. 사용자 기존 프로젝트(`Desktop\Project\02-0. Node` 등)는 읽기만 한다.
+- 폴더 트리(CLAUDE.md, 원본 `docs/harness-questions-answered.md`)를 지킨다: 백업 `01-Backup/YYMMDD_PCB.zip`, BOM `03-BOM/`, KiCad 프로젝트 `04-Project/<프로젝트명>/`(최종 확인 뒤), 새로 받은 데이터시트 `05-Datasheet/<부품명>/`, 작업 중 파일은 전부 `<T>`. `02-PCB` 바로 아래나 번호 없는 새 폴더를 만들지 않는다. 최종 확인 뒤 정리(`04-Project/`로 옮기기, `<T>`를 `_archive/YYMMDD_<req_id>.zip`으로 압축)는 사용자 확인을 받은 쪽이 한다. 에이전트가 먼저 하지 않는다.
+- Bash 명령은 하나씩 실행한다. `;`, `&&`, `|`로 이어 붙이면 허용 목록에 걸려 거부된다. 종료 코드는 도구 출력의 Exit code로 본다.
 - 파일을 지우지 않는다. 버릴 것은 `_trash/`로 옮긴다.
 - 수치·핀 번호·정격에는 출처(데이터시트 문서 번호와 쪽 번호)를 붙인다. 추측으로 채우지 않는다. 모르면 `blocked` + `missing` 또는 `TBD-` 자리표시자.
 - 외부 주문·결제는 절대 하지 않는다. SPICE 모델은 제조사 공식 사이트에서만 받는다.
@@ -46,7 +48,7 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
    - 승인 안 된 IC·커넥터·전원 인덕터·보호 소자·발진자·스위치·LED는 고르지 않는다. 회로도에 값 `TBD-<분류>` 임시 심볼을 두고 `<T>/parts_needed.yaml`(계약 4절)에 조건을 쓴다.
 5. **크기**: 수동소자는 1608 기본(SCH-S03). 배치 판단은 1차-C(배치)에서 한다.
 6. **프로젝트 뼈대**:
-   1. 프로젝트가 없으면 MCP `create_project`로 `02-PCB/04-Project/<프로젝트>/`에 만든다.
+   1. 프로젝트가 없으면 MCP `create_project`로 `<T>/kicad/<프로젝트명>/`에 만든다(사용자 최종 확인 전에는 `02-PCB/04-Project/`에 쓰지 않는다).
    2. 기능별 하위 시트는 MCP `create_hierarchical_subsheet`로 만든다. `sch_block.py stamp`의 대상은 항상 하위 시트 파일이고 `--root`는 최상위 파일이다. 최상위 시트에는 블록을 찍지 않는다(SCH-S10).
    3. MCP `register_symbol_library`로 `shared/kicad/hw.kicad_sym`과 `shared/kicad/hw_power.kicad_sym`을 프로젝트에 등록한다. 등록 뒤 `sym-lib-table`에 두 줄이 있는지 Read로 확인한다.
    4. 새 심볼은 `shared/kicad/hw.kicad_sym`에 추가한다(프로젝트 로컬 라이브러리를 만들지 않는다).
@@ -69,7 +71,7 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
 - **없는 블록만 MCP로**: `kicad` MCP로 그린 뒤 반복해 쓸 만하면 `python scripts/sch_block.py register --src <블록.kicad_sch> --name <이름> --purpose "<용도>" [--var NAME=설명 …] [--source "<근거>"]`로 등록한다(상태 `신규`).
   - MCP로 부품을 넣은 뒤에는 `list_schematic_components`로 개수를 세고 빠진 것을 다시 넣는다(`WinError 5`로 하나씩 빠짐).
   - `search_symbols`가 타임아웃이면 `shared/kicad/*.kicad_sym`과 `C:/Program Files/KiCad/10.0/share/kicad/symbols/`를 Grep한다.
-- **전원 레일 심볼**: `python scripts/sch_block.py power --name VDD_<부하>` → 회로도에서 `hw_power:VDD_<부하>`로 쓴다. 글로벌 라벨로 대신하지 않는다.
+- **전원 레일 심볼**: `python scripts/sch_block.py power --name VDD_<부하>` → 회로도에서 `hw_power:VDD_<부하>`로 쓴다. 블록 변수로 넘기는 레일 이름(`ldo_rail`의 `IN` 등)도 찍기 전에 같은 명령으로 만든다. 글로벌 라벨로 대신하지 않는다.
 - **심볼**:
   - 우선순위는 기존 라이브러리(`shared/kicad/hw.kicad_sym`, KiCad 표준) → 데이터시트로 새로 만들기(SCH-S07). 수동소자는 KiCad 표준 `Device`.
   - 핀 배치는 실제 패키지 그대로(SCH-S06·S14). 신호 흐름과 안 맞으면 회전만 한다. 거울 반전 금지.

@@ -750,7 +750,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "power:VDD"
+		(symbol "hw_power:{IN}"
 			(power global)
 			(pin_numbers
 				(hide yes)
@@ -775,7 +775,7 @@
 					)
 				)
 			)
-			(property "Value" "VDD"
+			(property "Value" "{IN}"
 				(at 0 3.556 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -807,7 +807,7 @@
 					)
 				)
 			)
-			(property "Description" "Power symbol creates a global label with name \"VDD\""
+			(property "Description" "Power symbol creates a global label with name \"{IN}\""
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -829,7 +829,7 @@
 					)
 				)
 			)
-			(symbol "VDD_0_1"
+			(symbol "{IN}_0_1"
 				(polyline
 					(pts
 						(xy -0.762 1.27) (xy 0 2.54)
@@ -867,7 +867,7 @@
 					)
 				)
 			)
-			(symbol "VDD_1_1"
+			(symbol "{IN}_1_1"
 				(pin power_in line
 					(at 0 0 90)
 					(length 0)
@@ -1869,7 +1869,7 @@
 		)
 	)
 	(symbol
-		(lib_id "power:VDD")
+		(lib_id "hw_power:{IN}")
 		(at 21.59 20.32 0)
 		(unit 1)
 		(body_style 1)
@@ -1889,7 +1889,7 @@
 				)
 			 (hide yes))
 		)
-		(property "Value" "VDD"
+		(property "Value" "{IN}"
 			(at 21.59 16.51 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1921,7 +1921,7 @@
 				)
 			)
 		)
-		(property "Description" "Power symbol creates a global label with name \"VDD\""
+		(property "Description" "Power symbol creates a global label with name \"{IN}\""
 			(at 21.59 20.32 0)
 			(hide yes)
 			(show_name no)

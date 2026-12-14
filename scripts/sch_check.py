@@ -4,6 +4,7 @@
 """
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -78,15 +79,22 @@ def evaluate(net, erc, approved, passives=None, rails=None):
     items = []
     parts = {r: p for r, p in net["parts"].items() if not r.startswith("#")}  # 전원 심볼·PWR_FLAG 제외
 
-    errs = [v for s in (erc or {}).get("sheets", []) for v in s.get("violations", []) if v.get("severity") == "error"]
+    vs = [v for s in (erc or {}).get("sheets", []) for v in s.get("violations", [])]
+    errs = [v for v in vs if v.get("severity") == "error"]
+    warns = sum(v.get("severity") == "warning" for v in vs)
     if erc is None:
         items.append(item("ERC", "L1", "ERC 결과가 없음 (검사를 못 돌림)", []))
+    elif "sheets" not in erc:
+        items.append(item("ERC", "L1", "ERC 결과 형식 이상", []))
     elif errs:
         items.append(item("ERC", "L1", f"ERC 오류 {len(errs)}건", sorted({v.get("type", "?") for v in errs})))
+    if warns:
+        items.append(item("ERC", "info", f"ERC 경고 {warns}건", []))
     if not parts:
         items.append(item("NET", "L1", "넷리스트에 부품이 없음", []))
 
-    no_fp = sorted(r for r, p in parts.items() if not p["footprint"])
+    # TBD- 임시 심볼은 승인 뒤 풋프린트가 정해진다 (SCH-S08 info로 따로 나옴)
+    no_fp = sorted(r for r, p in parts.items() if not p["footprint"] and not p["value"].startswith("TBD-"))
     if no_fp:
         items.append(item("FP", "L1", "풋프린트가 비어 있음", no_fp))
 
@@ -109,6 +117,8 @@ def evaluate(net, erc, approved, passives=None, rails=None):
             caps = {r for r, _ in pins if r in parts and prefix_of(r) == "C" and not NC_RE.match(parts[r]["value"])}
             if len(caps) < 3:
                 items.append(item("SCH-S02", "L2", f"{name}: 캐패시터 {len(caps)}개 (3개 이상 필요)", [name]))
+            if short not in rails:
+                items.append(item("RATING", "L2", "레일 전압 미지정", [name]))
 
     groups = defaultdict(list)
     for ref, p in parts.items():
@@ -120,15 +130,21 @@ def evaluate(net, erc, approved, passives=None, rails=None):
         elif len(refs) == 1 and pre in ("R", "C") and not NC_RE.match(val):
             items.append(item("SCH-S09", "info", f"{pre} {val}: 한 번만 쓰인 값", refs))
 
-    rating = {(p.get("value"), str(p.get("size"))): p.get("rating", "") for p in passives}
+    for p in passives:
+        if "size" in p and not isinstance(p["size"], str):
+            raise ValueError(f"passives.yaml의 size는 따옴표로 감싼 문자열이어야 함: {p['size']}")
+    rating = {(p.get("value"), p.get("size")): str(p.get("rating") or "") for p in passives}
     for name, volt in rails.items():
         for rname, pins in net["nets"].items():
             if rname.rsplit("/", 1)[-1] != name:
                 continue
-            for ref in sorted({r for r, _ in pins if r in parts and prefix_of(r) == "C"}):
+            for ref in sorted({r for r, _ in pins if r in parts and prefix_of(r) == "C"
+                               and not parts[r]["value"].startswith("N.C")}):
                 m = SIZE_RE.search(parts[ref]["footprint"])
                 rt = RATING_RE.search(rating.get((parts[ref]["value"], m[1] if m else ""), ""))
-                if rt and float(rt[1]) < volt * 2:
+                if not rt:
+                    items.append(item("RATING", "L2", "정격 미확인", [ref]))
+                elif float(rt[1]) < volt * 2:
                     items.append(item("RATING", "L2", f"{ref}: 정격 {rt[1]}V < 레일 {name} {volt}V x2", [ref]))
 
     return {"pass": not any(i["status"] in ("L1", "L2") for i in items), "items": items}
@@ -138,9 +154,9 @@ def parse_rail(text):
     """`VBUS=5.0` -> ("VBUS", 5.0). 형식이 틀리면 argparse 오류."""
     name, sep, volt = text.partition("=")
     try:
-        if not sep or not name:
+        if not sep or not name or not math.isfinite(v := float(volt)):
             raise ValueError
-        return name, float(volt)
+        return name, v
     except ValueError:
         raise argparse.ArgumentTypeError(f"--rail은 NAME=전압(숫자) 형식이어야 함: {text!r}")
 
@@ -155,10 +171,17 @@ def main(argv=None):
     ap.add_argument("-o", required=True)
     a = ap.parse_args(argv)
     passives = yaml.safe_load(Path(a.passives).read_text(encoding="utf-8")) if a.passives else []
-    with tempfile.TemporaryDirectory() as d:
-        xml, erc = export(a.root, d)
-        res = evaluate(load_netlist(xml), load_erc(erc), load_approved(a.approved), passives or [],
-                       dict(a.rail))
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            xml, erc = export(a.root, d)
+            res = evaluate(load_netlist(xml), load_erc(erc), load_approved(a.approved), passives or [],
+                           dict(a.rail))
+    except (subprocess.CalledProcessError, OSError) as e:  # 실패해도 -o를 덮어써 이전 결과를 통과로 오인하지 않게
+        err = e.stderr.decode("utf-8", "replace") if isinstance(getattr(e, "stderr", None), bytes) else str(e)
+        res = {"pass": False, "items": [item("ERC", "L1", f"kicad-cli 실패: {err.strip()[-300:]}", [])]}
+    except ValueError as e:
+        print(f"오류: {e}", file=sys.stderr)
+        return 1
     Path(a.o).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     for i in res["items"]:
         print(i["status"], i["rule"], i["msg"], i["refs"])

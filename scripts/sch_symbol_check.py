@@ -107,7 +107,8 @@ def main(argv=None):
         print(make(a.mpn, a.datasheet, a.page, a.fig, a.table, a.symlib, a.symbol, a.out,
                    a.placed_pdf, a.placed_page, a.placed_rect, a.rotation, a.source))
     except (ValueError, subprocess.CalledProcessError, OSError) as e:
-        print(f"오류: {e}", file=sys.stderr)
+        err = e.stderr.decode("utf-8", "replace") if isinstance(getattr(e, "stderr", None), bytes) else ""
+        print(f"오류: {e} {err.strip()[-300:]}".rstrip(), file=sys.stderr)
         return 1
     return 0
 

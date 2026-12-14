@@ -1,6 +1,10 @@
+import contextlib
+import io
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -41,6 +45,16 @@ class SchSymbolCheck(unittest.TestCase):
     def test_unknown_symbol_raises(self):
         with self.assertRaisesRegex(ValueError, "심볼 없음"):
             ssc.make("X", DS, 3, (0, 0, 10, 10), None, LIB, "NOPE", self.dir / "b.png")
+
+    def test_cli_error_shows_kicad_stderr(self):  # I4
+        err = io.StringIO()
+        with mock.patch.object(ssc, "make", side_effect=subprocess.CalledProcessError(1, "kicad-cli",
+                                                                                     stderr=b"Symbol not found")), \
+                contextlib.redirect_stderr(err):
+            rc = ssc.main(["--mpn", "X", "--datasheet", "a.pdf", "--page", "1", "--fig", "0,0,1,1",
+                           "--symlib", "a.kicad_sym", "--symbol", "X", "-o", "x.png"])
+        self.assertEqual(rc, 1)
+        self.assertIn("Symbol not found", err.getvalue())
 
 
 if __name__ == "__main__":

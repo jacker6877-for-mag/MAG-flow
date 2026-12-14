@@ -1,6 +1,6 @@
 """회로도 규칙 검사. kicad-cli의 넷리스트(XML)·ERC(JSON)를 읽어 SCH-S02·S08·S09·S13·정격을 판정한다.
 사용: python scripts/sch_check.py <root.kicad_sch> --approved <specs 폴더> [--passives passives.yaml]
-      [--spec spec.yaml] -o <결과.json>   종료 코드: 0 = 통과(L1·L2 없음), 1 = 실패
+      [--rail NAME=전압 ...] -o <결과.json>   종료 코드: 0 = 통과(L1·L2 없음), 1 = 실패
 """
 import argparse
 import json
@@ -134,11 +134,15 @@ def evaluate(net, erc, approved, passives=None, rails=None):
     return {"pass": not any(i["status"] in ("L1", "L2") for i in items), "items": items}
 
 
-def rails_from_spec(spec_path):
-    """spec.yaml의 power.rails 중 숫자 전압(`v`)이 있는 레일만. 없으면 RATING은 건너뜀."""
-    d = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8")) or {}
-    return {r["name"]: float(r["v"]) for r in (d.get("power") or {}).get("rails", [])
-            if isinstance(r, dict) and isinstance(r.get("v"), (int, float))}
+def parse_rail(text):
+    """`VBUS=5.0` -> ("VBUS", 5.0). 형식이 틀리면 argparse 오류."""
+    name, sep, volt = text.partition("=")
+    try:
+        if not sep or not name:
+            raise ValueError
+        return name, float(volt)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"--rail은 NAME=전압(숫자) 형식이어야 함: {text!r}")
 
 
 def main(argv=None):
@@ -147,14 +151,14 @@ def main(argv=None):
     ap.add_argument("root")
     ap.add_argument("--approved", required=True)
     ap.add_argument("--passives")
-    ap.add_argument("--spec")
+    ap.add_argument("--rail", action="append", type=parse_rail, default=[], help="NAME=전압, 반복 가능")
     ap.add_argument("-o", required=True)
     a = ap.parse_args(argv)
     passives = yaml.safe_load(Path(a.passives).read_text(encoding="utf-8")) if a.passives else []
     with tempfile.TemporaryDirectory() as d:
         xml, erc = export(a.root, d)
         res = evaluate(load_netlist(xml), load_erc(erc), load_approved(a.approved), passives or [],
-                       rails_from_spec(a.spec) if a.spec else {})
+                       dict(a.rail))
     Path(a.o).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     for i in res["items"]:
         print(i["status"], i["rule"], i["msg"], i["refs"])

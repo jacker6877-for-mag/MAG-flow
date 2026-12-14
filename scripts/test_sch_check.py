@@ -1,3 +1,4 @@
+import argparse
 import tempfile
 import unittest
 from pathlib import Path
@@ -100,6 +101,12 @@ class SchCheck(unittest.TestCase):
                          '<net code="1" name="GND"><node ref="R1" pin="2"/></net></nets></export>', encoding="utf-8")
             self.assertEqual(sc.load_netlist(x), {"parts": {"R1": {"value": "10K", "footprint": "a:b", "lib": "Device"}},
                                                   "nets": {"GND": [("R1", "2")]}})
+
+    def test_parse_rail(self):
+        self.assertEqual(sc.parse_rail("VBUS=5.0"), ("VBUS", 5.0))
+        for bad in ("VBUS", "VBUS=abc", "=5"):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                sc.parse_rail(bad)
 
     def test_approved_from_specs(self):
         with tempfile.TemporaryDirectory() as d:

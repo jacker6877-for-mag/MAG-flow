@@ -164,6 +164,22 @@ class SchCheck(unittest.TestCase):
             self.assertTrue(r["items"][0]["msg"].startswith("kicad-cli 실패: "), r)
 
     @unittest.skipUnless(KICAD_CLI.exists(), "kicad-cli 없음")
+    def test_input_error_overwrites_output(self):  # 따옴표 없는 size → -o도 실패로 덮어씀
+        with tempfile.TemporaryDirectory() as d:
+            o, pas = Path(d) / "r.json", Path(d) / "passives.yaml"
+            o.write_text('{"pass": true}', encoding="utf-8")
+            pas.write_text("- {value: 10uF, size: 0603, rating: 16V}\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO())), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                rc = sc.main([str(FIX / "root.kicad_sch"), "--approved", str(FIX), "--passives", str(pas),
+                              "-o", str(o)])
+            self.assertEqual(rc, 1)
+            r = json.loads(o.read_text(encoding="utf-8"))
+            self.assertFalse(r["pass"])
+            self.assertEqual([(i["rule"], i["status"]) for i in r["items"]], [("INPUT", "L1")])
+            self.assertIn("따옴표", r["items"][0]["msg"])
+
+    @unittest.skipUnless(KICAD_CLI.exists(), "kicad-cli 없음")
     def test_export_and_empty_fixture_fails(self):
         with tempfile.TemporaryDirectory() as d:
             x, e = sc.export(FIX / "root.kicad_sch", Path(d))

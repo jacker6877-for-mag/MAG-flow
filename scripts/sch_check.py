@@ -161,6 +161,11 @@ def parse_rail(text):
         raise argparse.ArgumentTypeError(f"--rail은 NAME=전압(숫자) 형식이어야 함: {text!r}")
 
 
+def failed(rule, msg):
+    """실패 결과. 어떤 실패든 -o를 이것으로 덮어써 이전 회차의 통과 파일이 남지 않게 한다."""
+    return {"pass": False, "items": [item(rule, "L1", msg, [])]}
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -176,12 +181,11 @@ def main(argv=None):
             xml, erc = export(a.root, d)
             res = evaluate(load_netlist(xml), load_erc(erc), load_approved(a.approved), passives or [],
                            dict(a.rail))
-    except (subprocess.CalledProcessError, OSError) as e:  # 실패해도 -o를 덮어써 이전 결과를 통과로 오인하지 않게
+    except (subprocess.CalledProcessError, OSError) as e:
         err = e.stderr.decode("utf-8", "replace") if isinstance(getattr(e, "stderr", None), bytes) else str(e)
-        res = {"pass": False, "items": [item("ERC", "L1", f"kicad-cli 실패: {err.strip()[-300:]}", [])]}
-    except ValueError as e:
-        print(f"오류: {e}", file=sys.stderr)
-        return 1
+        res = failed("ERC", f"kicad-cli 실패: {err.strip()[-300:]}")
+    except (ValueError, ET.ParseError) as e:  # size 따옴표 없음, 깨진 ERC JSON·넷리스트 XML
+        res = failed("INPUT", str(e))
     Path(a.o).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     for i in res["items"]:
         print(i["status"], i["rule"], i["msg"], i["refs"])

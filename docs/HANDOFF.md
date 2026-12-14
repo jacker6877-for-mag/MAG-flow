@@ -97,8 +97,12 @@
    - 운영 메모: Fusion이 멈추면 스크립트가 빈 메시지를 돌려줌 → 사용자 재시작 후 `ping`으로 확인. 에이전트가 입력 파일을 스스로 고치면 `retry`가 "입력이 바뀜"으로 막힘 → 이어받기 요청을 새로 올림. mech 에이전트는 Codex 권한이 없어 Codex 교차 검증은 메인 세션이 직접 실행
    - 다음(interview-test): 배터리 리드 실물 확인(PicoBlade 여부·극성), PCB 1.6T에서 530470210 드릴(권장 구멍은 t=0.8 기준), 레벨 시프터 선정, 소리 깨움 마이크(VM3011 단종) 결정, LED 대기 2.03 mA 차단 회로, ES8311 대기 전류, spec.md 갱신, 막힌 요청 R-20261209-0006
    - 다음(하네스): `mech-core` master 병합 (sch-pcb 설계·1차-A 구현도 이 브랜치에 들어와 있음)
-1-2. **회로·PCB 에이전트(sch-pcb) — 1차-A 구현 완료, 실사용 전** (4장 마지막 항목)
-   - 다음: 실사용 시험 1(interview-test Power 시트 하나를 `bus.py run --agents sch-pcb`로 무인 실행, KiCad 앱 없이 `kicad` MCP가 도는지 확인) — 실행 전 예상 비용을 알리고 사용자 승인
+1-2. **회로·PCB 에이전트(sch-pcb) — 1차-A 구현 완료, 실사용 시험 중** (4장 마지막 항목)
+   - 2026-12-15: 브랜치를 `mech-core`에 병합(빨리 감기). 제조사 SPICE 모델 파일과 심볼 비교 그림은 재배포 조건이 불확실해 git에서 제외(`.gitignore`, 파일은 로컬에만, 출처는 `source.yaml`)
+   - 2026-12-15 짧은 확인 실행(연습 프로젝트 `projects/sch-smoke`, R-20261215-0001, 약 1분 40초): 무인 실행에서 `kicad` MCP 도구·`kicad-cli`·심볼 라이브러리 등록·`ldo_rail` 찍기·`sch_check.py` 모두 동작. 드러난 것 → 고침(3c290ce): Bash 명령을 `;`로 이으면 거부됨(정의에 '하나씩' 추가), `ldo_rail` 입력 넷 고정(변수 `IN` 추가), 프로젝트 뼈대 위치가 정의 안에서 어긋남(초안은 `_temp/<req_id>/kicad/`, 최종 확인 뒤 `04-Project/`). 게시판 기록에 비용이 남지 않음(미해결)
+   - 실행 방법: `python scripts/bus.py post --project <p> --topic sch.netlist --from main --input spec=00-Spec/spec.yaml --input interface=01-Case/03-PCB/interface.yaml --goal "…"` → `python scripts/bus.py run --project <p> --agents sch-pcb --once`. 입력 두 개를 안 붙이면 `blocked`. 같은 프로젝트에 다른 `bus.py run`이 돌고 있으면 잠금(`98-Bus/bus.lock`) 때문에 시작되지 않는다
+   - 다음: 실사용 시험 1(interview-test Power 시트 전체 무인 실행, 사용자 승인 2026-12-15, 추정 80만~120만 토큰) → 결과 직접 확인(그림, `sch_check.json`, `blocks.yaml`, `passives.yaml`, 새 블록·심볼·비교 그림) → `docs/evaluations/`에 기록
+   - 넘긴 것: `ldo_rail` 부품 값의 데이터시트 근거·비드 품번, MCP 도구 수 줄이기, `sch_check`가 YAML·옵션 오류로 끝나면 이전 결과 파일이 남음, 연습 폴더 `projects/sch-smoke`·`SPIKE-sch-ldo` 정리
    - 아직 안 한 것: 1차-B(보고서 `sch_report.py`, Codex 검토 `codex.sch_review`, `parts_needed` 일괄 승인), 1차-C(배치 `place_check.py`, `pcb.place`, PCB STEP → `mech.fit`)
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`

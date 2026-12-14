@@ -48,8 +48,8 @@ def evaluate(measure):
             continue
         items.append(item("MECH-S07", "L2" if g["d"] < lim else "ok", g["d"], lim,
                           f"{g['a']} ↔ {g['b']} ({'수직' if vertical else '수평'})"))
-    for w in measure.get("walls", []):
-        items.append(item("MECH-S04", "L2" if w["min_mm"] < WALL_MIN else "ok", w["min_mm"], WALL_MIN,
+    for w in measure.get("walls", []):  # 261212 사용자: 벽 두께 미달은 통과시키지 않음 → L1
+        items.append(item("MECH-S04", "L1" if w["min_mm"] < WALL_MIN else "ok", w["min_mm"], WALL_MIN,
                           f"{w['comp']} at {w.get('at')}"))
     dias, bolts = set(), sorted({b["comp"] for b in measure.get("bodies", []) if b["comp"].startswith("BOLT_")})
     for name in bolts:

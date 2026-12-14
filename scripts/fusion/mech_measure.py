@@ -7,7 +7,7 @@ import adsk.core, adsk.fusion, json, math
 
 STEPS = json.loads(r'''__STEPS_JSON__''')
 NEAR_MM = 1.0        # 바운딩 박스 간격이 이 이하인 쌍만 measureMinimumDistance
-MAX_PTS = 200        # 벽 두께 표본점: 몸체당 상한 (면 수가 많으면 면을 건너뛰며 중심 1점씩)
+MAX_PTS = 200        # 벽 두께 표본점 목표: 면이 적으면 면마다 k×k점, 많으면 모든 면 중심 1점씩 (건너뛰지 않음)
 IN_CM = 0.001        # 광선 시작점을 면 안쪽으로 0.01mm 밀어 시작 면을 다시 맞히지 않게 한다
 
 
@@ -35,10 +35,9 @@ def box_gap_mm(b1, b2):
 
 
 def wall_samples(body):
+    # 261212: 면을 건너뛰면 작은 면(USB 구멍 뒤 0.8 막)이 표본에서 빠져 얇은 벽을 놓침 → 모든 면에서 최소 1점
     faces = [body.faces.item(i) for i in range(body.faces.count)]
-    if len(faces) > MAX_PTS:
-        faces = faces[::math.ceil(len(faces) / MAX_PTS)]
-    k = max(1, int(math.sqrt(MAX_PTS // max(1, len(faces)))))
+    k = max(3, int(math.sqrt(MAX_PTS // max(1, len(faces)))))  # 최소 3×3: 가운데가 구멍인 면(중심이 면 밖)도 표본이 남게
     pts = []
     for f in faces:
         ev = f.evaluator
@@ -54,23 +53,29 @@ def wall_samples(body):
                 ok2, n = ev.getNormalAtPoint(p) if ok else (False, None)
                 if ok and ok2:
                     pts.append((p, n))
-    return pts[:MAX_PTS]
+    return pts
 
 
-def wall_min(root, body):
-    """면 표본점에서 법선 반대 방향 광선 → 같은 몸체에 맞은 가장 가까운 점까지 거리 = 국소 벽 두께. (최소 mm, 위치 mm)."""
-    best = None
+def wall_min(root, body, thin=1.0):
+    """면 표본점에서 법선 반대 방향 광선 → 같은 몸체에 맞은 가장 가까운 점까지 거리 = 국소 벽 두께.
+    반환: [(mm, 위치 mm)] — 가장 얇은 곳 + thin 미만인 곳 전부(2mm 안에 붙은 점은 가장 얇은 것만)."""
+    hits = []
     for p, n in wall_samples(body):
         n.normalize()
         o = adsk.core.Point3D.create(p.x - n.x * IN_CM, p.y - n.y * IN_CM, p.z - n.z * IN_CM)
         pts = adsk.core.ObjectCollection.create()  # hitPoints: 맞은 면과 같은 순서의 점
         faces = root.findBRepUsingRay(o, adsk.core.Vector3D.create(-n.x, -n.y, -n.z), adsk.fusion.BRepEntityTypes.BRepFaceEntityType, -1.0, False, pts)
-        for i in range(faces.count):
-            if faces.item(i).body.entityToken == body.entityToken:
-                d = (pts.item(i).distanceTo(o) + IN_CM) * 10
-                if best is None or d < best[0]:
-                    best = (d, mm([p.x, p.y, p.z]))
-    return best
+        ds = [(pts.item(i).distanceTo(o) + IN_CM) * 10 for i in range(faces.count) if faces.item(i).body.entityToken == body.entityToken]
+        if ds:
+            hits.append((min(ds), mm([p.x, p.y, p.z])))
+    if not hits:
+        return []
+    hits.sort()
+    out = [hits[0]]
+    for d, at in hits[1:]:
+        if d < thin - 1e-3 and all(math.dist(at, q[1]) > 2.0 for q in out):
+            out.append((d, at))
+    return out
 
 
 def measure(design):
@@ -100,13 +105,9 @@ def measure(design):
             out["gaps"].append({"a": comp_of(bodies[i]), "b": comp_of(bodies[j]), "d": round(m.value * 10, 4),
                                 "p1": mm([m.positionOne.x, m.positionOne.y, m.positionOne.z]),
                                 "p2": mm([m.positionTwo.x, m.positionTwo.y, m.positionTwo.z])})
-    per = {}
-    for b in bodies:
+    for b in bodies:  # 몸체마다 가장 얇은 곳 + 1.0 미만인 곳 전부 (261212: 최솟값 하나만 내면 다른 얇은 곳이 가려짐)
         if comp_of(b).startswith("CASE_"):
-            w = wall_min(root, b)
-            if w and (comp_of(b) not in per or w[0] < per[comp_of(b)][0]):
-                per[comp_of(b)] = w
-    out["walls"] = [{"comp": c, "min_mm": round(w[0], 4), "at": w[1]} for c, w in per.items()]
+            out["walls"] += [{"comp": comp_of(b), "min_mm": round(d, 4), "at": at} for d, at in wall_min(root, b)]
     return out
 
 

@@ -50,7 +50,7 @@ class MechCheck(unittest.TestCase):
 
     def test_wall_thin(self):
         r = mc.evaluate(m(walls=[{"comp": "CASE_TOP", "min_mm": 0.8, "at": [0, 0, 0]}]))
-        self.assertEqual((r["items"][0]["rule"], r["items"][0]["status"]), ("MECH-S04", "L2"))
+        self.assertEqual((r["items"][0]["rule"], r["items"][0]["status"]), ("MECH-S04", "L1"))
         r = mc.evaluate(m(walls=[{"comp": "CASE_TOP", "min_mm": 1.0, "at": [0, 0, 0]}]))
         self.assertEqual(r["items"][0]["status"], "ok")
 

@@ -15,7 +15,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bas
 2. `<P>/00-Spec/spec.yaml` — `mechanical.*`(콘셉트·`inputs`·제조 방식·외관), 크기.
 3. **요청 주제 파일만 읽는다** (토큰 절감, 설계 12.6): `shared/mech/<topic>.md` — `interface` / `detail` / `fit` / `revise`. 다른 주제 파일은 읽지 않는다.
 4. 형식 계약 `shared/contracts/interface.md`, `shared/contracts/pcb_part.md`. 규칙 `rules/soft-rules.md`의 MECH-S 항목.
-   `mech.detail`·`mech.fit`·`mech.revise`이면 상세 규칙 `rules/mech-rules.md`(MECH-S27~S42, 사용자 설계 원칙)도 읽는다. 맨 위 핵심 원칙 10개부터 적용한다.
+   `mech.detail`·`mech.fit`·`mech.revise`이면 상세 규칙 `rules/mech-rules.md`(MECH-S27~S46, 사용자 설계 원칙)도 읽는다. 맨 위 핵심 원칙 10개부터 적용한다.
 
 ## 게시판 공통 계약
 - 입력은 받은 `inputs`와 spec만 쓴다. 다른 에이전트 상태를 가정하지 않는다.
@@ -47,7 +47,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bas
 ## 공통 규칙
 - L1(겹침·`check_interface.py` 오류·`mech_check.py` L1)은 수정 필수. L2(MECH-S 규칙) 위반은 규칙 ID와 사유를 `checks[]`에 남긴다.
 - 조립 이슈(간섭 등)는 한쪽을 자동으로 고치지 않는다. 원인과 두 안(PCB 배치 변경 / 기구 변경), 각 영향을 승인 카드로 올려 사용자가 정한다(D11).
-- 사용자에게 보이는 결과물은 DXF 경로와, `python scripts/mech_dxf.py svg <out.svg> <dxf>`로 만든 같은 이름 PNG를 함께 준다(MECH-S25: 부품 모델 승인 = `03-PCB/parts/<mpn>.dxf`, 배치 = PCB 외곽이 들어간 placement DXF + `python scripts/mech_dxf.py coords <interface.yaml> <board_id> 03-PCB/placement_coords.csv`로 만든 PCB 정중앙 기준 부품 중심·각도 표). 기구 변경·충돌 질문에는 `python scripts/fusion/section.py <조립 STEP> <out.svg> --note "REF=이름·크기(배터리는 용량)" --mark "x,z,r,문제"`로 정중앙 단면도를 만들어 PNG를 붙이고, 질문 본문에 관련 부품의 크기·용량을 쓴다(MECH-S26). 데이터시트(치수·랜드 패턴 도면)가 없는 부품은 쓰지 않고 parts에 대체 부품을 요청한다(PART-S11).
+- 사용자에게 보이는 결과물은 DXF 경로와, `python scripts/mech_dxf.py svg <out.svg> <dxf>`로 만든 같은 이름 PNG를 함께 준다(MECH-S25: 부품 모델 승인 = `03-PCB/parts/<mpn>.dxf`, 배치 = PCB 외곽이 들어간 placement DXF + `python scripts/mech_dxf.py coords <interface.yaml> <board_id> 03-PCB/placement_coords.csv`로 만든 PCB 정중앙 기준 부품 중심·각도 표). 기구 변경·충돌 질문에는 `python scripts/fusion/section.py <조립 STEP> <out.svg> --note "REF=이름·크기(배터리는 용량)" --mark "x,z,r,문제"`로 정중앙 단면도를 만들어 PNG를 붙이고, 질문 본문에 관련 부품의 크기·용량을 쓴다(MECH-S26). 결과·수정 사항·승인 카드에는 바뀐 곳·이슈 위치에 번호를 붙이고 번호별 설명(전→후 값, 이유)과 이전 형상(회색 점선)을 함께 그린 설명 그림을 붙인다 — 말로만 설명 금지(MECH-S26, 2026-12-13 사용자 규칙). 데이터시트(치수·랜드 패턴 도면)가 없는 부품은 쓰지 않고 parts에 대체 부품을 요청한다(PART-S11).
 - 1단계 범위: 확인용 이미지는 데이터시트 도면 crop 첨부까지만(확인 HTML·Codex 대조는 2단계), 2D 도면·재질·BOM 없음.
 
 ## 금지

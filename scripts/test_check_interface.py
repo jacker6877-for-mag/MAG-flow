@@ -61,19 +61,19 @@ class T(unittest.TestCase):
         rect_dxf(self.root / "sw1.dxf", 6, 4)
         rect_dxf(self.root / "u1.dxf", 8, 8)
         write_outline_dxf(self.root / "outline.dxf")
-        write_placement(self.root / "placement.dxf", [(24, 3), (35, 25)])
+        write_placement(self.root / "placement.dxf", [(24, 2.5), (35, 25)])
         self.iface = {"version": 1, "boards": [{
             "id": "main", "pose": {"origin": [0, 0, 0], "rot_deg": [0, 0, 0]}, "thickness_mm": 1.6,
             "outline": outline(), "max_height_top_mm": 8, "max_height_bottom_mm": 2,
             "dxf": "outline.dxf",
             "mounting_holes": [{"x": x, "y": y, "dia": 5.4, "screw": "M2"} for x in (3, 47) for y in (3, 37)],
             "fixed_parts": [
-                {"ref": "J1", "mpn": "A", "type": "USB-C", "x": 24, "y": 3, "side": "top", "rot": 0, "dxf": "j1.dxf"},
+                {"ref": "J1", "mpn": "A", "type": "USB-C", "x": 24, "y": 2.5, "side": "top", "rot": 0, "dxf": "j1.dxf"},
                 {"ref": "SW1", "mpn": "B", "type": "SW", "x": 35, "y": 25, "side": "bottom", "rot": 90, "dxf": "sw1.dxf"}],
             "placement_dxf": "placement.dxf", "keepouts": []}],
-            # 케이스 외곽: J1 몸체 앞면(y=-0.5)에서 1mm 바깥 (MECH-S18)
-            "case": {"outer": [{"line": [[-2, -1.5], [52, -1.5]]}, {"line": [[52, -1.5], [52, 42]]},
-                               {"line": [[52, 42], [-2, 42]]}, {"line": [[-2, 42], [-2, -1.5]]}]}}
+            # J1 앞면 y=-1.0 = PCB 외곽(y=0)에서 1mm 밖 (MECH-S18). 케이스 외곽 y=-2.2 = 벽 2 + PCB 간극 0.2 → 앞면에서 1.2 (MECH-S44)
+            "case": {"outer": [{"line": [[-2, -2.2], [52, -2.2]]}, {"line": [[52, -2.2], [52, 42]]},
+                               {"line": [[52, 42], [-2, 42]]}, {"line": [[-2, 42], [-2, -2.2]]}]}}
 
     def run_check(self):
         return ci.check(self.iface, self.root)
@@ -118,8 +118,8 @@ class T(unittest.TestCase):
         sub["placement_dxf"] = "placement.dxf"
         self.iface["boards"].append(sub)
         self.assertIn("main/fixed_parts[J2]: mate J5 없음", self.run_check()[0])
-        sub["fixed_parts"] = [{"ref": "J5", "x": 24, "y": 3, "dxf": "j1.dxf"}]
-        write_placement(self.root / "placement.dxf", [(24, 3), (35, 25)])
+        sub["fixed_parts"] = [{"ref": "J5", "x": 24, "y": 2.5, "dxf": "j1.dxf"}]
+        write_placement(self.root / "placement.dxf", [(24, 2.5), (35, 25)])
         self.assertEqual(self.run_check()[0], [])
 
     def test_placed_box(self):
@@ -182,14 +182,19 @@ class T(unittest.TestCase):
         self.assertTrue(any(m.startswith("main/mounting_holes[0]: MECH-S19") for m in e))
         self.assertFalse(any(m.startswith("main/mounting_holes[1]") for m in e))
 
-    def test_usb_recess(self):  # MECH-S18: USB 앞면 = 외벽에서 1mm 안쪽
+    def test_usb_recess(self):  # MECH-S18 돌출 1.0 / MECH-S44 외벽에서 1.2 이상 안쪽
         self.assertEqual(self.run_check()[0], [])
-        self.iface["case"]["outer"][0]["line"] = [[-2, -3.9], [52, -3.9]]
-        self.iface["case"]["outer"][1]["line"][0] = [52, -3.9]
-        self.iface["case"]["outer"][3]["line"][1] = [-2, -3.9]
-        self.assertIn("main/fixed_parts[J1]: MECH-S18 USB 앞면은 케이스 외벽에서 1.0mm 안쪽 (지금 3.40mm)", self.run_check()[0])
+        self.iface["case"]["outer"][0]["line"] = [[-2, -1.5], [52, -1.5]]
+        self.iface["case"]["outer"][1]["line"][0] = [52, -1.5]
+        self.iface["case"]["outer"][3]["line"][1] = [-2, -1.5]
+        self.assertIn("main/fixed_parts[J1]: MECH-S44 USB 앞면은 케이스 외벽에서 1.2mm 이상 안쪽 (바깥 막 1.0 + 간극 0.2, 지금 0.50mm)", self.run_check()[0])
         del self.iface["case"]
         self.assertIn("main/fixed_parts[J1]: MECH-S18 USB 위치 검사에 케이스 외곽(case.outer) 필요", self.run_check()[0])
+
+    def test_usb_protrude(self):  # MECH-S18: USB 앞면 = PCB 외곽에서 1mm 밖
+        self.iface["boards"][0]["fixed_parts"][0]["y"] = 3
+        write_placement(self.root / "placement.dxf", [(24, 3), (35, 25)])
+        self.assertIn("main/fixed_parts[J1]: MECH-S18 USB 앞면은 PCB 외곽에서 1.0mm 밖 (지금 0.50mm)", self.run_check()[0])
 
     def test_functions_coverage(self):  # 기능마다 배치된 부품
         (self.root / "00-Spec").mkdir()

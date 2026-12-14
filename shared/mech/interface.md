@@ -22,5 +22,6 @@
 4. 외곽·두께·위/아래 높이 한도·고정 홀·부품 좌표·keepout·`case`·`functions`로 `interface.yaml`을 쓴다 (형식 `shared/contracts/interface.md`, 경로는 프로젝트 루트 기준). 위치는 부품 DXF 원점(랜드 패턴 바깥 사각형 중심)이다.
 5. 외곽 DXF: `python scripts/mech_dxf.py outline <interface.yaml> <board_id> <P>/01-Case/03-PCB/pcb_outline.dxf`.
 6. 검사: `python scripts/check_interface.py <interface.yaml> --root <P>` — exit 1이면 오류를 고치고 다시 한다. 결과를 `checks[]`에 적는다.
+   - 부품 간격(MECH-S46): `python scripts/part_spacing.py <interface.yaml> <P>` (기본 0.5 미만 출력, 0.5는 바닥값). 수동 부품·배선 자리가 없는 곳은 위치·이유를 `checks[]`에 남기고, 배치가 불가능하면 MECH-S22 순서로 부품 변경(parts 요청)을 먼저, 그래도 안 되면 최소 크기를 계산해 승인 카드로 올린다.
 6-1. parts에 배터리 조사(parts.select)를 요청할 때는 goal에 `battery_envelope_mm: [L, W, H]`(mm)와 커넥터 피치를 넣는다. 외장 안테나도 같다: 배치 뒤 안테나 자리를 정하고 goal에 `antenna_envelope_mm: [L, W, H]`와 모듈 안테나 커넥터 종류를 넣는다.
 7. 결과: `artifacts[]`에 `{type: interface_yaml, path: 01-Case/03-PCB/interface.yaml, summary}`, `placement.dxf`, SVG 확인 그림. summary에 부품 좌표 요약.

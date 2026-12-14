@@ -18,7 +18,8 @@ except ImportError:  # python scripts/check_interface.py 로 직접 실행
 TOL = 0.01  # yaml↔DXF 좌표 허용 오차(mm)
 PCB_T = 1.6        # MECH-S20 PCB 두께 고정 (2026-12-08 사용자 원칙)
 HOLE_ADD = 3.4     # MECH-S19 PCB 조립 홀 지름 = 볼트 + 3.4 (M2 → 5.4)
-USB_RECESS = 1.0   # MECH-S18 USB-C 앞면은 케이스 외벽에서 1mm 안쪽
+USB_PROTRUDE = 1.0  # MECH-S18 USB-C 앞면은 PCB 외곽에서 1mm 밖 (2026-12-12 사용자 정정: "외벽에서 1mm 안쪽"이 아님)
+USB_RECESS_MIN = 1.2  # MECH-S44 바깥 막 1.0(MECH-S04) + 앞면 간극 0.2 → 케이스 외벽에서 1.2 이상 안쪽 (사용자 예: 벽 2, PCB 간극 0.2, 돌출 1)
 USB_TOL = 0.1
 
 
@@ -200,11 +201,11 @@ def _to_case(pt, b):
 
 
 def _usb_face(box, b, case_poly):
-    """배치된 USB 몸체 상자 네 변 중점 가운데 케이스 외벽에 가장 가까운 것 → (외벽까지 거리, 케이스 안인지)."""
+    """배치된 USB 몸체 상자 네 변 중점 가운데 케이스 외벽에 가장 가까운 것(보드 좌표) → (외벽까지 거리, 케이스 안인지, 보드 좌표 점)."""
     x0, y0, x1, y1 = box
-    mids = [_to_case(m, b) for m in (((x0 + x1) / 2, y0), ((x0 + x1) / 2, y1), (x0, (y0 + y1) / 2), (x1, (y0 + y1) / 2))]
-    m = min(mids, key=lambda q: _edge_dist(q, case_poly))
-    return _edge_dist(m, case_poly), _inside(m, case_poly)
+    mids = [((x0 + x1) / 2, y0), ((x0 + x1) / 2, y1), (x0, (y0 + y1) / 2), (x1, (y0 + y1) / 2)]
+    m = min(mids, key=lambda q: _edge_dist(_to_case(q, b), case_poly))
+    return _edge_dist(_to_case(m, b), case_poly), _inside(_to_case(m, b), case_poly), m
 
 
 def _check_board(b, root, other_refs, errs, warns, case_poly=None):
@@ -264,9 +265,12 @@ def _check_board(b, root, other_refs, errs, warns, case_poly=None):
             if not case_poly:
                 err(f"fixed_parts[{p['ref']}]", "MECH-S18 USB 위치 검사에 케이스 외곽(case.outer) 필요")
             else:
-                d, ins = _usb_face(boxes[p["ref"]], b, case_poly)
-                if not ins or abs(d - USB_RECESS) > USB_TOL:
-                    err(f"fixed_parts[{p['ref']}]", f"MECH-S18 USB 앞면은 케이스 외벽에서 {USB_RECESS}mm 안쪽 (지금 {'밖으로 ' if not ins else ''}{d:.2f}mm)")
+                d, ins, m = _usb_face(boxes[p["ref"]], b, case_poly)
+                if not ins or d < USB_RECESS_MIN - 1e-6:
+                    err(f"fixed_parts[{p['ref']}]", f"MECH-S44 USB 앞면은 케이스 외벽에서 {USB_RECESS_MIN}mm 이상 안쪽 (바깥 막 1.0 + 간극 0.2, 지금 {'밖으로 ' if not ins else ''}{d:.2f}mm)")
+                pd = _edge_dist(m, poly) * (-1 if _inside(m, poly) else 1)
+                if abs(pd - USB_PROTRUDE) > USB_TOL:
+                    err(f"fixed_parts[{p['ref']}]", f"MECH-S18 USB 앞면은 PCB 외곽에서 {USB_PROTRUDE}mm 밖 (지금 {pd:.2f}mm)")
     for i, p in enumerate(parts):
         for q in parts[i + 1:]:
             if p.get("side", "top") == q.get("side", "top") and p["ref"] in boxes and q["ref"] in boxes \

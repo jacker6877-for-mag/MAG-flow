@@ -37,8 +37,8 @@
 | **Agent Bus** (요청 게시판) | 완료 | `scripts/bus*.py`, `shared/bus/` |
 | **토큰 절감** (색인·요약·실행 설정) | 완료, 측정·승인 반영 | 설계 13장, `shared/bus/agents.yaml` |
 | **부품 검증 에이전트 (parts)** | 구현 완료, 실측 5차 완료 (승인·비교표·사양 요약) | `.claude/agents/parts.md`, 아래 절 |
-| **기구 설계 에이전트 (mech)** | 구현 완료, interview-test 실사용 중 (케이스 C2·조립도·단면도) | `.claude/agents/mech.md`, `shared/mech/`, `scripts/fusion/` |
-| 공용 부품 라이브러리 (STEP·DXF·dims) | 18종 등록 (원본 STEP 우선, MECH-S23) | `shared/mech/parts/` |
+| **기구 설계 에이전트 (mech)** | 구현 완료, interview-test 케이스 C2 상세 설계 확정 (2026-12-14: 엔코더 EC21A1540401, PCB R31.45, USB 구멍 Dock 방식 MECH-S44, Codex 교차 검증) | `.claude/agents/mech.md`, `shared/mech/`, `scripts/fusion/` |
+| 공용 부품 라이브러리 (STEP·DXF·dims) | 20종 등록 (원본 STEP 우선, MECH-S23) | `shared/mech/parts/` |
 | 회로·BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
 | 메인 감독 에이전트 | 마지막 | — |
 
@@ -136,8 +136,8 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 | `shared/bus/` | 게시판 등록부(topics·artifacts·pipeline·agents), 요청 스키마, 설명서 |
 | `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`), 기구 `interface.md`·`pcb_part.md` |
 | `shared/kicad/` | KiCad 풋프린트 이름 목록 |
-| `shared/mech/` | 기구 주제별 작업 설명(interface·detail·fit·revise), 공용 부품 라이브러리 `parts/` |
-| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `parts_cost.py`, `ds_figure.py`(비교표·사양 요약), `kicad_footprints.py`, 기구(`fusion/`·`mech_check.py`·`check_interface.py`·`check_pcb_part.py`·`mech_dxf.py`·`case_features.py`·`footprint.py`), `backup.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
+| `shared/mech/` | 기구 주제별 작업 설명(interface·detail·fit·revise), 공용 부품 라이브러리 `parts/`, 사용자 기준 설계 그림 `reference/` (예: USB 구멍 `usb_dock_261213/`) |
+| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `parts_cost.py`, `ds_figure.py`(비교표·사양 요약), `kicad_footprints.py`, 기구(`fusion/`·`mech_check.py`·`check_interface.py`·`part_spacing.py`(부품 간격·PCB 외곽 간격, MECH-S46)·`check_pcb_part.py`·`mech_dxf.py`·`case_features.py`·`footprint.py`), `backup.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
 | `.claude/skills/` | `/requirements-interview`, `/mech-design-rules` |
 | `templates/` | 프로젝트 템플릿 |
 
@@ -151,7 +151,8 @@ python scripts/test_bus.py                  # Agent Bus·parts 206개 (가짜 �
 python scripts/test_ds_figure.py            # 비교표·사양 요약 12개
 python scripts/test_check_spec_contract.py  # 전달 계약 검사
 python scripts/test_check_parts_verified.py # 부품 결과 검사기
-python -m unittest scripts.test_check_interface  # 기구 interface.yaml 검사
+python -m unittest scripts.test_check_interface  # 기구 interface.yaml 검사 (USB 돌출 1.0·외벽에서 1.2 안쪽, MECH-S18·S44)
+python -m unittest scripts.test_mech_check       # 기구 측정 결과 판정 (벽 1.0 미만 L1)
 python scripts/measure_baseline.py --dry-run  # 측정 명령만 출력 (실제 호출은 --run, 비용 발생)
 ```
 

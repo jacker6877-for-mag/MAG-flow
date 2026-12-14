@@ -49,8 +49,8 @@
   - 규칙 SCH-S09~S16·PCB-S10, 결과 계약 `shared/contracts/sch.md` (ad403ba)
   - `scripts/sch_block.py`: 블록 찍기(`stamp`)·등록(`register`)·전원 심볼(`power`)·목록(`list`), 전원 심볼 라이브러리 `shared/kicad/hw_power.kicad_sym`, 첫 블록 `shared/kicad/blocks/ldo_rail` (f94fe47, 6682a4c)
   - `scripts/sch_check.py`: kicad-cli 넷리스트·ERC로 SCH-S02·S08·S09·S13·정격 판정, 레일 전압은 `--rail NAME=전압` (44301bc, 79e016b)
-  - `scripts/spice_run.py`: ngspice 실행기(빈 출력 폴더 강제, 실패를 성공으로 보고하지 않음)·모델 등록 `shared/spice/` (9e92abc)
-  - `scripts/sch_symbol_check.py`: 새 심볼과 데이터시트 핀 배치·핀맵 비교 그림 (SCH-S16) (a14f9fa)
+  - `scripts/spice_run.py`: ngspice 실행기(빈 출력 폴더 강제, 실패를 성공으로 보고하지 않음)·모델 등록 `shared/spice/` (fe7c83c)
+  - `scripts/sch_symbol_check.py`: 새 심볼과 데이터시트 핀 배치·핀맵 비교 그림 (SCH-S16) (3643f2d)
   - 에이전트 정의 `.claude/agents/sch-pcb.md`, 게시판 등록: `agents.yaml`(MCP `shared/bus/mcp/sch-pcb.json`의 `kicad` 하나, 도구 허용 목록), 주제 `sch.revise` 추가
 
 ## 5. 다음 할 일

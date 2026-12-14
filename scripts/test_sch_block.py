@@ -68,6 +68,32 @@ class SchBlock(unittest.TestCase):
             sb.stamp(BLK, self.power, self.root, (50.8, 76.2), {})
         self.assertEqual(self.power.read_bytes(), before)
 
+    def test_kicad_text_braces_are_not_vars(self):         # I3
+        (self.dir / "b").mkdir()
+        blk = self.dir / "b" / "blk_txt.kicad_sch"
+        blk.write_text(BLK.read_text(encoding="utf-8").replace('"SIG_{NAME}"', '"SIG_{NAME}~{RESET}A{slash}B"'),
+                       encoding="utf-8")
+        sb.stamp(blk, self.power, self.root, (50.8, 76.2), {"NAME": "X"})
+        self.assertIn('(label "SIG_X~{RESET}A{slash}B"', self.power.read_text(encoding="utf-8"))
+        with mock.patch.object(sb, "BLOCKS", self.dir / "blocks"):
+            sb.register(blk, "t_txt", "시험", {"NAME": "부하"})  # RESET·slash를 변수로 요구하지 않음
+
+    def test_block_dir_without_size_uses_coords(self):     # t3
+        d = self.dir / "b" / "blk_rc"
+        d.mkdir(parents=True)
+        shutil.copy(BLK, d / "blk_rc.kicad_sch")
+        (d / "block.yaml").write_text("name: blk_rc\n", encoding="utf-8")
+        r = sb.stamp(d, self.power, self.root, (50.8, 76.2), {"NAME": "A"})
+        c = self.dir / "c"                                 # 같은 블록 파일을 직접 찍은 bbox(좌표 최소·최대)와 같아야 함
+        c.mkdir()
+        r2 = sb.stamp(BLK, Path(shutil.copy(FIX / "Power.kicad_sch", c)), Path(shutil.copy(FIX / "root.kicad_sch", c)),
+                      (50.8, 76.2), {"NAME": "A"})
+        self.assertEqual(r["bbox"], r2["bbox"])
+
+    def test_sheet_path_of_root_itself(self):              # m6
+        uid = re.search(r'\(uuid "?([0-9a-fA-F-]{36})', self.root.read_text(encoding="utf-8"))[1]
+        self.assertEqual(sb.sheet_path(self.root, self.root.name), f"/{uid}")
+
     def test_off_grid_rejected(self):
         with self.assertRaisesRegex(sb.BlockError, "격자"):
             sb.stamp(BLK, self.power, self.root, (50.0, 76.2), {"NAME": "A"})

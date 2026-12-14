@@ -28,7 +28,7 @@ POWER_LIB = Path("shared/kicad/hw_power.kicad_sym")
 KICAD_POWER = KICAD_CLI.parents[1] / "share/kicad/symbols/power.kicad_sym"
 GRID = 1.27
 KINDS = {"symbol", "wire", "junction", "label", "global_label", "hierarchical_label", "no_connect"}
-VAR = re.compile(r"(?<!\$)\{([^{}]+)\}")  # ${...}는 KiCad 글자 변수라 제외
+VAR = re.compile(r"(?<![$~])\{([A-Z][A-Z0-9_]*)\}")  # ${...}·~{...}(윗줄)·{slash} 등 KiCad 글자 문법은 제외
 COORD = re.compile(r"\((at|xy) (-?[\d.]+) (-?[\d.]+)")
 REF_PROP = re.compile(r'\(property "Reference" "([^"]*)"')
 LABEL = re.compile(r'\((?:global_label|hierarchical_label|label) "([^"]*)"\s*(?:\(shape \w+\)\s*)?'
@@ -78,6 +78,8 @@ def sheet_path(root_sch: Path, sheet_file: str) -> str:
     text = Path(root_sch).read_text(encoding="utf-8")
     s, e = _item(text, "uuid")
     root_uuid = text[s:e].split()[1].strip('")')
+    if sheet_file == Path(root_sch).name:  # 단일 시트 프로젝트: 최상위 파일 자신
+        return f"/{root_uuid}"
     for t, s, e in items(text):
         body = text[s:e]
         if t == "sheet" and f'(property "Sheetfile" "{sheet_file}"' in body:
@@ -135,7 +137,7 @@ def stamp(block_sch: Path, target_sch: Path, root_sch: Path, at: tuple[float, fl
     block_sch, target_sch, root_sch = Path(block_sch), Path(target_sch), Path(root_sch)
     if block_sch.is_dir():  # 블록 폴더 → <폴더>/<이름>.kicad_sch, 겹침 영역은 block.yaml size(라벨 글자 포함)
         if size is None and (meta := block_sch / "block.yaml").exists():
-            size = tuple(yaml.safe_load(meta.read_text(encoding="utf-8"))["size"])
+            size = (yaml.safe_load(meta.read_text(encoding="utf-8")) or {}).get("size")  # 없으면 좌표로 계산
         block_sch = block_sch / f"{block_sch.name}.kicad_sch"
     locks = sorted(p.name for p in target_sch.parent.glob("~*.lck"))
     if locks:

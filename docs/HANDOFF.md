@@ -1,6 +1,6 @@
 # HANDOFF — claude.ai 대화에서 Claude Code로 이관
 
-> 작성: 2026-11-18, 갱신: 2026-12-04 (mech 에이전트 설계 인터뷰). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
+> 작성: 2026-11-18, 갱신: 2026-12-15 (interview-test C2 기구 상세 확정, USB Dock 기준 MECH-S44). claude.ai 채팅에서 진행한 설계 논의를 요약한 문서.
 > Claude Code 세션은 이 문서와 `docs/architecture.md`를 기준으로 이어서 작업한다.
 
 ## 1. 지금까지의 흐름
@@ -25,7 +25,7 @@
 - 충돌 우선순위 (제안: 안전 > DFM > 기구 기능 > 디자인 > 단가)
 - PART-S01에 "재고 충분 + JLCPCB Basic 우선" 추가 여부
 
-## 4. 현재 단계: 1단계 요구사항 에이전트 완료 (2026-11-28) · 에이전트 버스 완료 (2026-11-30) · 부품 검증 에이전트 구현 (2026-12-01) · 기구 에이전트 구현·실사용 (2026-12-05~11, 브랜치 `mech-core`)
+## 4. 현재 단계: 1단계 요구사항 에이전트 완료 (2026-11-28) · 에이전트 버스 완료 (2026-11-30) · 부품 검증 에이전트 구현 (2026-12-01) · 기구 에이전트 구현·실사용, interview-test C2 상세 확정 (2026-12-05~14, 브랜치 `mech-core`) · 회로·PCB 에이전트 1차-A (2026-12-15)
 - 구현: `.claude/skills/requirements-interview/` (`/requirements-interview`). 스킬로 만든 이유: 서브에이전트는 실행 중 사용자에게 질문할 수 없음
 - 체크리스트 87항목 (`checklist.yaml`): 일반 하드웨어 설계 착수 정보 조사(`docs/research/2026-11-27_hw-design-inputs.md`) + 1·2·3순위 보완 반영
 - 전달 계약 v5 (`shared/contracts/spec.contract.yaml`, 설명 `spec.md`, 검사 `scripts/check_spec_contract.py`, 자체 시험 15건)
@@ -66,7 +66,7 @@
    - 2026-12-04: 쪽 링크는 로컬 PDF + 폰용 `web` 링크. **사양 요약(설계 18.2)** — done 때 승인 부품마다 `05-Datasheet/specs/<order_mpn>.yaml`(약 25줄, `값 | 조건 | p.쪽`), 다른 에이전트는 이것만 먼저 읽는다. 5차는 승인 전이라 아직 파일 없음(승인 답 후 재개 done 때 생성)
    - 2026-12-04: 5차 완료 — 두 부품 승인(RT9080 5V 상시 전원용, TLV75533 배터리 전원용), 총 6.25 USD, 사양 요약은 옛 코드 루프라 수동 생성. 기록 `docs/evaluations/2026-12-01_parts-agent-run.md` 5차
    - 2026-12-04: 브랜치 master 병합·push 완료(af8ccda)
-1-1. **기구 설계 에이전트(mech) — 구현 완료, interview-test 실사용 중 (master 병합 전)** (설계 `docs/superpowers/specs/2026-12-04-mech-agent-design.md`)
+1-1. **기구 설계 에이전트(mech) — 구현 완료, interview-test C2 기구 상세 확정 (2026-12-14, master 병합 전)** (설계 `docs/superpowers/specs/2026-12-04-mech-agent-design.md`)
    - 결정: Fusion API 유지, 콘셉트 절차는 mech 소유·실행은 스킬, `interface.yaml` 외곽 좌표가 원본(DXF 파생), MECH-S04·S07·S08·S09·S11 자동 검사, 표준 부품은 규격 치수로 생성, 승인 카드 + `mech.revise`, 새 단계 `mech_fit`(pcb 뒤 간섭 검사)
    - 추가 요구(D8~D12): 주요 부품(노출·대형·보드 간 커넥터·안테나) STEP + footprint DXF(BODY·PADS·CENTER·PIN1·HOLES) 생성, 기준점 = 패드 패턴 중심(STEP 원점 같음, KiCad offset 0), PCB 배치 후 기구 설계, 조립 이슈는 사용자가 PCB/기구 변경 결정, 기존 기구·배치 파일은 요구사항 인터뷰 시작 때 질문
    - 역할 확장(D13~D16, 설계 12장): 검증 강화(공차 누적·사출 성형성·조립 순서·안테나 금속), `mech.proto`(STL)·`mech.release`(금형 업체 STEP + 2D 도면은 Fusion 스케치 정확 치수 → DXF, 재질·기구 BOM), 기능 부위 패턴 라이브러리, 인증·출하(ESD 연면 거리는 다루지 않음). MECH-S07을 사출 기준 맞물림 종류별 표로 변경(4종 모두 0.2/0.1mm, 3D 프린트도 같은 값)
@@ -90,8 +90,13 @@
    - 2026-12-11 **배터리 커넥터 규칙 PART-S13**: 1.25 피치 보드 커넥터는 Molex 530470210(수직)·530480210(앵글). parts.verify R-20261211-0001(1.0 A, 짝 하우징 51021-0200, 스루홀) → mech.interface R-20261211-0003으로 J4 BM02B-GHS-TBT → 530470210 교체(간섭 0). 처음엔 내가 요청에 "데이터시트 치수로 제작"을 지시해 MECH-S23 위반 → 사용자 지적 → R-20261211-0004로 **Molex 공식 STEP(STEP AP242)**으로 교체, 530480210도 등록(라이브러리 18종)
    - 2026-12-11 운영 메모: 웹 검색용 Chrome은 에이전트가 직접 `chrome.exe --remote-debugging-port=9222 --user-data-dir=%TEMP%\chrome-debug`로 띄우고 `agent-browser --cdp 9222`로 연결. Fusion에 사용자 문서가 열려 있으면 러너가 멈추고, 문서를 모두 닫으면 작업용 모델도 닫혀 explode·step 그림 전에 build를 다시 해야 함
    - 2026-12-11~12 **사용자 설계 원칙 인터뷰(claude.ai)** — 사용자가 직접 설계한 MAG 모듈 5종(Battery·LCD·Camera·Dock·Node) Fusion 모델을 짚으며 설계 이유를 물음. 규칙 `rules/mech-rules.md` MECH-S27~S42(soft-rules에서 연결, mech.md '먼저 읽을 것' 4번에 detail·fit·revise 때 읽도록 추가), 원본 `docs/research/2026-12-11_mech-design-interview.md`, 스킬 `.claude/skills/mech-design-rules/`, 사용자 모델 읽기 전용 도구 `scripts/fusion/model_review.py`. 미확인 4건은 2026-12-12 사용자 답으로 확정: S30 M2×8은 MAG만(다른 제품은 제품 안 통일), S32 포켓 깊이 상황별, S37 모든 노출 커버, S40 지름 기준 없음
+   - 2026-12-13 규칙 MECH-S43(언더컷 최소화)·S45(조립 동선·고정 근거 검증)·S46(부품–PCB 외곽 간격은 부품 간 기준), `scripts/part_spacing.py`(부품 간·PCB 외곽 간격 검사), `mech_measure.py` 작은 면 얇은 막 누락 수정, 로터리 엔코더 EC21A1540401 공용 부품 등록(Alps 원본 STEP·데이터시트, 라이브러리 20종)
+   - 2026-12-13 **USB 구멍 반복 지적(3회 이상) → 기준 설계 고정**: 학습 데이터(2026-12-04/11)에 USB 형상이 없던 것이 원인. 사용자 `Case_Dock_Top` USB 자리를 기준으로 MECH-S44 보강 — 슬롯 옆면은 USB와 평행한 일자·간극 0.2, 구멍 둘레는 한 파트 벽(분할선·턱이 밖에서 안 보임), 구멍 위 벽·외피 ≥1.0(가장 얇은 곳), 벽이 얇으면 국부가 아니라 **분할선 전체를 높임**. 틀린 예 R-20261213-0007. 캡처·비교 그림 `shared/mech/reference/usb_dock_261213/`, S18에 같은 내용 연결
+   - 2026-12-14 **C2 상세 설계 확정(R-20261214-0001, R-0008 이어받기)**: PCB R31.45·J1 앞면 −32.45·벽 안쪽 R31.65, USB 외피 구멍 9.34×3.56 R1.48(zc 12.23)·안쪽 슬롯 ±4.67 일자·탑캡 누름 탭은 슬롯 안에만. mech_check L1 0건, 최소 벽 TRAY·TOPCAP 1.0, 단면 y0 구멍 위 1.04·y4.5 외피 1.05. Codex 교차 검증 "확인 불가" 4건(구멍 위 1.04가 Dock보다 얇음, USB 하중 지지 = 탑캡 탭·보스 안착·볼트) 설명 후 사용자 승인. 남은 L2: MECH-S07 접촉 0.0(BUMPON·TOPCAP↔PCB·LEDRING), PCB–DIAL 0.1
+     최종: `01-Case/05-Assembly/`(C2_ASSEMBLY·EXPLODE·TRAY·TOPCAP·DIAL·BUTTON·LEDRING STEP, 조립 그림, `C2_USB_변경설명.svg`), 볼트 STEP `04-Components`, interface.yaml·placement.dxf·pcb_outline.dxf 갱신, 백업 `01-Backup/261214_Case.zip`, 작업 폴더 `_archive/261214_*.zip`. Dock 비교 자료로 `_temp/R-20261213-0007.1`은 남겨 둠. 커밋 133329b(push 완료)
+   - 운영 메모: Fusion이 멈추면 스크립트가 빈 메시지를 돌려줌 → 사용자 재시작 후 `ping`으로 확인. 에이전트가 입력 파일을 스스로 고치면 `retry`가 "입력이 바뀜"으로 막힘 → 이어받기 요청을 새로 올림. mech 에이전트는 Codex 권한이 없어 Codex 교차 검증은 메인 세션이 직접 실행
    - 다음(interview-test): 배터리 리드 실물 확인(PicoBlade 여부·극성), PCB 1.6T에서 530470210 드릴(권장 구멍은 t=0.8 기준), 레벨 시프터 선정, 소리 깨움 마이크(VM3011 단종) 결정, LED 대기 2.03 mA 차단 회로, ES8311 대기 전류, spec.md 갱신, 막힌 요청 R-20261209-0006
-   - 다음(하네스): `mech-core` master 병합(2026-12-12 push 완료, master보다 66커밋 앞섬) → 회로·PCB 에이전트(sch-pcb) 설계 인터뷰
+   - 다음(하네스): `mech-core` master 병합 (sch-pcb 설계·1차-A 구현도 이 브랜치에 들어와 있음)
 1-2. **회로·PCB 에이전트(sch-pcb) — 1차-A 구현 완료, 실사용 전** (4장 마지막 항목)
    - 다음: 실사용 시험 1(interview-test Power 시트 하나를 `bus.py run --agents sch-pcb`로 무인 실행, KiCad 앱 없이 `kicad` MCP가 도는지 확인) — 실행 전 예상 비용을 알리고 사용자 승인
    - 아직 안 한 것: 1차-B(보고서 `sch_report.py`, Codex 검토 `codex.sch_review`, `parts_needed` 일괄 승인), 1차-C(배치 `place_check.py`, `pcb.place`, PCB STEP → `mech.fit`)

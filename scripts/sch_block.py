@@ -4,25 +4,35 @@ S-식을 파싱해 다시 쓰지 않고, 괄호 깊이 스캔으로 항목 위�
 
 사용:
   python scripts/sch_block.py stamp --block <이름|경로> --target <sch> --root <root sch> --at X,Y [--set K=V ...]
+  python scripts/sch_block.py register --src <sch> --name <이름> --purpose <용도> [--var K=설명 ...] [--source <출처>]
+  python scripts/sch_block.py power --name <넷 이름>
   python scripts/sch_block.py list
 출력은 JSON 한 줄. 실패하면 {"error": ...}와 종료 코드 1.
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
 import time
 import uuid
+from datetime import date
 from pathlib import Path
+
+import yaml
 
 KICAD_CLI = Path("C:/Program Files/KiCad/10.0/bin/kicad-cli.exe")
 BLOCKS = Path("shared/kicad/blocks")
+POWER_LIB = Path("shared/kicad/hw_power.kicad_sym")
+KICAD_POWER = KICAD_CLI.parents[1] / "share/kicad/symbols/power.kicad_sym"
 GRID = 1.27
 KINDS = {"symbol", "wire", "junction", "label", "global_label", "hierarchical_label", "no_connect"}
 VAR = re.compile(r"(?<!\$)\{([^{}]+)\}")  # ${...}는 KiCad 글자 변수라 제외
 COORD = re.compile(r"\((at|xy) (-?[\d.]+) (-?[\d.]+)")
 REF_PROP = re.compile(r'\(property "Reference" "([^"]*)"')
+LABEL = re.compile(r'\((?:global_label|hierarchical_label|label) "([^"]*)"\s*(?:\(shape \w+\)\s*)?'
+                   r'\(at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)')
 UUID = re.compile(r'\(uuid\s+"?[0-9a-fA-F-]{36}"?\)')
 
 
@@ -97,6 +107,15 @@ def _coords(text: str) -> list[tuple[float, float]]:
     return [(float(m[2]), float(m[3])) for m in COORD.finditer(text)]
 
 
+def _shift(text: str, dx: float, dy: float) -> str:
+    return COORD.sub(lambda m: f"({m[1]} {_num(float(m[2]) + dx)} {_num(float(m[3]) + dy)}", text)
+
+
+def _safe(what: str, value: str) -> None:
+    if '"' in value or "\\" in value:
+        raise BlockError(f'{what} 값에 " 또는 \\ 사용 불가: {value}')
+
+
 def _write(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(text.encode("utf-8"))
@@ -114,6 +133,10 @@ def _write(path: Path, text: str) -> None:
 def stamp(block_sch: Path, target_sch: Path, root_sch: Path, at: tuple[float, float],
           subs: dict[str, str], size: tuple[float, float] | None = None) -> dict:
     block_sch, target_sch, root_sch = Path(block_sch), Path(target_sch), Path(root_sch)
+    if block_sch.is_dir():  # 블록 폴더 → <폴더>/<이름>.kicad_sch, 겹침 영역은 block.yaml size(라벨 글자 포함)
+        if size is None and (meta := block_sch / "block.yaml").exists():
+            size = tuple(yaml.safe_load(meta.read_text(encoding="utf-8"))["size"])
+        block_sch = block_sch / f"{block_sch.name}.kicad_sch"
     locks = sorted(p.name for p in target_sch.parent.glob("~*.lck"))
     if locks:
         raise BlockError(f"KiCad에서 열려 있음({', '.join(locks)}). KiCad를 닫고 다시 실행")
@@ -122,17 +145,22 @@ def stamp(block_sch: Path, target_sch: Path, root_sch: Path, at: tuple[float, fl
 
     btext = block_sch.read_text(encoding="utf-8")
     picked = [(t, btext[s:e]) for t, s, e in items(btext) if t in KINDS]
+    bls = _item(btext, "lib_symbols")
+    defs = [btext[s:e] for t, s, e in (_children(btext, bls[0]) if bls else []) if t == "symbol"]
 
-    # 1~2. 변수 치환, 빠진 변수는 쓰기 전에 거부
-    picked = [(t, VAR.sub(lambda m: subs.get(m[1], m[0]), p)) for t, p in picked]
-    missing = sorted({m[1] for _, p in picked for m in VAR.finditer(p)})
+    # 1~2. 변수 치환(전원 심볼 정의 이름에도 변수가 있다), 빠진 변수·깨지는 글자는 쓰기 전에 거부
+    for k, v in subs.items():
+        _safe(k, v)
+    sub = lambda p: VAR.sub(lambda m: subs.get(m[1], m[0]), p)
+    picked = [(t, sub(p)) for t, p in picked]
+    defs = [sub(d) for d in defs]
+    missing = sorted({m[1] for p in [p for _, p in picked] + defs for m in VAR.finditer(p)})
     if missing:
         raise BlockError("변수 없음: " + ", ".join(missing))
 
     # 3. 좌표 이동 (lib_symbols 정의는 picked에 없으므로 옮기지 않는다)
     dx, dy = at
-    picked = [(t, COORD.sub(lambda m: f"({m[1]} {_num(float(m[2]) + dx)} {_num(float(m[3]) + dy)}", p))
-              for t, p in picked]
+    picked = [(t, _shift(p, dx, dy)) for t, p in picked]
     if size:
         bbox = [dx, dy, dx + size[0], dy + size[1]]
     else:
@@ -155,18 +183,21 @@ def stamp(block_sch: Path, target_sch: Path, root_sch: Path, at: tuple[float, fl
         raise BlockError(f"대상 시트가 최상위 회로도 폴더 밖에 있음: {target_sch}")
     spath = sheet_path(root_sch, rel)
     taken = _refs(target_sch.parent)
-    refs, out = {}, []
+    refs, seen, out = {}, {}, []
     for t, p in picked:
         p = UUID.sub(lambda m: f'(uuid "{uuid.uuid4()}")', p)
         if t == "symbol" and (m := REF_PROP.search(p)):
             old = m[1]
-            prefix = (re.match(r"^(.*?)(\d+)$", old) or [None, old])[1]
-            fmt = "{}{:02d}" if prefix.startswith("#") else "{}{}"
-            n = 1
-            while fmt.format(prefix, n) in taken:
-                n += 1
-            new = fmt.format(prefix, n)
-            taken.add(new)
+            if old in seen:  # 다중 유닛 부품: 같은 옛 번호는 같은 새 번호
+                new = seen[old]
+            else:
+                prefix = (re.match(r"^(.*?)(\d+)$", old) or [None, old])[1]
+                fmt = "{}{:02d}" if prefix.startswith("#") else "{}{}"
+                n = 1
+                while fmt.format(prefix, n) in taken:
+                    n += 1
+                new = seen[old] = fmt.format(prefix, n)
+                taken.add(new)
             p = p.replace(f'(property "Reference" "{old}"', f'(property "Reference" "{new}"')
             p = p.replace(f'(reference "{old}")', f'(reference "{new}")')
             if not old.startswith("#"):
@@ -183,13 +214,11 @@ def stamp(block_sch: Path, target_sch: Path, root_sch: Path, at: tuple[float, fl
     ins = "".join("\n\t" + p for p in out)
     ttext = ttext[:pos] + ins + ttext[pos:] if pos != -1 else ttext[:si] + ins.lstrip("\n") + "\n" + ttext[si:]
 
-    bls = _item(btext, "lib_symbols")
     tls = _item(ttext, "lib_symbols")
     if tls is None:
         raise BlockError(f"대상에 lib_symbols 없음: {target_sch}")
     name = lambda body: re.match(r'\(symbol "([^"]*)"', body)[1]
     have = {name(ttext[s:e]) for t, s, e in _children(ttext, tls[0]) if t == "symbol"}
-    defs = [btext[s:e] for t, s, e in (_children(btext, bls[0]) if bls else []) if t == "symbol"]
     defs = [d for d in defs if name(d) not in have]
     if defs:
         close = tls[1] - 1
@@ -199,6 +228,56 @@ def stamp(block_sch: Path, target_sch: Path, root_sch: Path, at: tuple[float, fl
 
     _write(target_sch, ttext)
     return {"refs": refs, "added": len(out), "bbox": bbox}
+
+
+def power_symbol(name: str, lib: Path = POWER_LIB) -> str:
+    """lib에 name 전원 심볼이 없으면 KiCad 표준 power:VDD 원문을 복사해 이름·Value만 바꿔 넣는다."""
+    lib = Path(lib)
+    _safe("전원 심볼 이름", name)
+    text = lib.read_text(encoding="utf-8") if lib.exists() else \
+        '(kicad_symbol_lib\n\t(version 20251024)\n\t(generator "hw")\n)\n'
+    if f'(symbol "{name}"' not in text:
+        if not KICAD_POWER.exists():
+            raise BlockError(f"KiCad 표준 전원 심볼 라이브러리 없음: {KICAD_POWER}")
+        std = KICAD_POWER.read_text(encoding="utf-8")
+        vdd = next(std[s:e] for t, s, e in items(std) if t == "symbol" and std[s:e].startswith('(symbol "VDD"'))
+        # "VDD", "VDD_0_1", "VDD_1_1", 설명 속 \"VDD\"
+        sym = re.sub(r'(?<=")VDD(?=(_\d+_\d+)?\\?")', lambda _: name, vdd)
+        close = text.rstrip().rfind(")")
+        text = text[:close].rstrip() + "\n\t" + sym + "\n" + text[close:]
+        _write(lib, text)
+    return f"{lib.stem}:{name}"
+
+
+def register(src_sch: Path, name: str, purpose: str, vars: dict[str, str], source: str = "") -> Path:
+    """src_sch를 블록 폴더(BLOCKS/name)로 등록. 부품 좌표는 왼쪽 위가 (0,0) 근처(격자 유지)가 되게 옮긴다."""
+    src_sch = Path(src_sch)
+    out = BLOCKS / name
+    if out.exists():
+        raise BlockError(f"이미 있는 블록: {out}")
+    text = src_sch.read_text(encoding="utf-8")
+    undeclared = sorted({m[1] for m in VAR.finditer(text)} - set(vars))
+    if undeclared:
+        raise BlockError("block.yaml vars에 없는 변수: " + ", ".join(undeclared))
+    its = [(s, e) for t, s, e in items(text) if t in KINDS]
+    pts = [c for s, e in its for c in _coords(text[s:e])]
+    # 라벨 글자는 연결점에서 각도 방향으로 뻗는다. shortcut: 글자 폭을 글자당 1.27mm로 어림, 실제 폭이 필요하면 kicad-cli 출력으로 잰다
+    for m in LABEL.finditer("".join(text[s:e] for s, e in its)):
+        n, x, y, a = len(m[1]) * GRID + 2 * GRID, float(m[2]), float(m[3]), int(float(m[4])) % 360
+        pts.append({0: (x + n, y), 90: (x, y - n), 180: (x - n, y), 270: (x, y + n)}.get(a, (x, y)))
+    if not pts:
+        raise BlockError(f"블록으로 옮길 항목 없음: {src_sch}")
+    # 격자 배수만큼만 옮겨야 핀이 격자 위에 남는다
+    dx, dy = (-math.floor(min(v) / GRID + 1e-6) * GRID for v in zip(*pts))
+    for s, e in reversed(its):
+        text = text[:s] + _shift(text[s:e], dx, dy) + text[e:]
+    size = [round(math.ceil((max(v) + d) / GRID - 1e-6) * GRID, 4) for v, d in zip(zip(*pts), (dx, dy))]
+    out.mkdir(parents=True)
+    _write(out / f"{name}.kicad_sch", text)
+    meta = {"name": name, "purpose": purpose, "status": "신규", "size": size, "vars": dict(vars),
+            "source": source or f"{src_sch.as_posix()} ({date.today().isoformat()})"}
+    _write(out / "block.yaml", yaml.safe_dump(meta, allow_unicode=True, sort_keys=False))
+    return out
 
 
 def main(argv=None):
@@ -211,15 +290,31 @@ def main(argv=None):
     st.add_argument("--root", required=True)
     st.add_argument("--at", required=True)
     st.add_argument("--set", action="append", default=[])
+    rg = sub.add_parser("register")
+    rg.add_argument("--src", required=True)
+    rg.add_argument("--name", required=True)
+    rg.add_argument("--purpose", required=True)
+    rg.add_argument("--var", action="append", default=[])
+    rg.add_argument("--source", default="")
+    pw = sub.add_parser("power")
+    pw.add_argument("--name", required=True)
     sub.add_parser("list")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "list":
-            res = {"blocks": sorted(p.stem for p in BLOCKS.glob("*.kicad_sch"))}
+            res = {"blocks": sorted(p.parent.name for p in BLOCKS.glob("*/block.yaml"))}
+        elif a.cmd == "power":
+            res = {"lib_id": power_symbol(a.name)}
+        elif a.cmd == "register":
+            try:
+                vs = dict(kv.split("=", 1) for kv in a.var)
+            except ValueError:
+                raise BlockError("인자 형식 오류: --var K=설명")
+            res = {"block": register(Path(a.src), a.name, a.purpose, vs, a.source).as_posix()}
         else:
             blk = Path(a.block)
             if not blk.exists():
-                blk = BLOCKS / f"{a.block}.kicad_sch"
+                blk = BLOCKS / a.block
             if not blk.exists():
                 raise BlockError(f"블록 없음: {a.block}")
             try:

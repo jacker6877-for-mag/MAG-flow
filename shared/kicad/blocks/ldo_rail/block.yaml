@@ -1,0 +1,11 @@
+name: ldo_rail
+purpose: 'LDO 전원 레일: VDD → 비드 B1·입력 캡 → TLV75533PDQN(3.3V) → 출력 캡 4개·테스트 포인트 → VDD_{NAME}.
+  EN은 계층 라벨 PWR_CTRL_{NAME}(100K 풀다운)'
+status: 신규
+size:
+- 168.91
+- 43.18
+vars:
+  NAME: 레일 이름 (출력 넷 VDD_{NAME}, 제어 PWR_CTRL_{NAME})
+source: projects/interview-test/02-PCB/_temp/SPIKE-sch-ldo/Power.kicad_sch (2026-12-14
+  시험). 글로벌 라벨 VDD_ESP32를 전원 심볼 hw_power:VDD_{NAME}로 교체

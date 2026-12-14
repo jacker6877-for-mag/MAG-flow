@@ -76,6 +76,11 @@ python scripts/bus.py run  --project <p> --agents sch-pcb,parts
 - **질문이 여럿인 카드:** 결과 `approvals`가 둘 이상이면(각 `id`가 달라야 함, 아니면 결과 거부) 카드 `questions[]`에 모두 담기고 `status`가 Q1, Q2…로 모두 보여 준다. 답은 질문마다 번호를 `/`로 나눈다: `answer <id> 1/2,3` (Q1에 1번, Q2에 2·3번). `multi`가 아닌 질문은 하나만. 재개 지시문은 "사용자 답: [<질문 id>] <선택지>, …". 질문이 하나면 예전과 같다.
 - **답 메모:** `bus.py answer <id> <번호> --note "..."` → 요청 `answer_note` → 재개 지시문에 "사용자 메모: …". parts는 `approval.note`에 적는다.
 
+## 회로·PCB 연동 (설계 `docs/superpowers/specs/2026-12-14-sch-pcb-agent-design.md`)
+- **sch-pcb** (`.claude/agents/sch-pcb.md`): 주제 `sch.netlist`(needs `spec, interface`, 설계의 `sch.draft`)와 `sch.revise`(needs `netlist`). `returns` 강제는 아직 없다. 결과 산출물 type은 `kicad_sch`, `netlist`(파이프라인 `schematic` 단계 gives와 같은 이름), `sch_check_json`, `blocks_yaml`. 형식 계약 `shared/contracts/sch.md`.
+- `agents.yaml`: `mcp_config: shared/bus/mcp/sch-pcb.json`(`kicad` MCP 하나), `allowed_tools`는 `mcp__kicad`, `sch_block.py`·`sch_check.py`·`spice_run.py`·`sch_symbol_check.py`·`ds_figure.py`·`backup.py`의 `Bash(python scripts/<이름>:*)`, `Bash(kicad-cli:*)`(PATH의 `C:\Program Files\KiCad\10.0\bin`).
+- 시험: `python -m unittest scripts.test_sch_block scripts.test_sch_check scripts.test_spice_run scripts.test_sch_symbol_check` (kicad-cli·ngspice가 없으면 해당 시험은 건너뜀).
+
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)
 - `attempt` 3, `depth` 3, 물린 쌍 왕복 3. 넘으면 `failed` 또는 `needs_approval`.
 - 같은 root 아래 같은 topic + 같은 입력 해시 요청은 새로 만들지 않는다(순환 차단).

@@ -85,6 +85,18 @@ class RegistryTest(unittest.TestCase):
         tools = next(l for l in fm.splitlines() if l.startswith("tools:"))
         self.assertEqual(set(re.findall(r"Bash\([^)]*\)", tools)), set(want))
 
+    def test_sch_pcb_agent_registered(self):
+        repo = Path(__file__).resolve().parent.parent
+        ag = self.reg["agents"]["sch-pcb"]
+        mcp = json.loads((repo / ag["mcp_config"]).read_text(encoding="utf-8"))
+        self.assertEqual(list(mcp["mcpServers"]), ["kicad"])
+        for pat in ("mcp__kicad", "Bash(python scripts/sch_block.py:*)", "Bash(kicad-cli:*)"):
+            self.assertIn(pat, ag["allowed_tools"])
+        self.assertTrue((repo / ".claude/agents/sch-pcb.md").exists())
+        t = self.reg["topics"]
+        self.assertEqual(t["sch.netlist"], {"owner": "sch-pcb", "needs": ["spec", "interface"]})
+        self.assertEqual(t["sch.revise"], {"owner": "sch-pcb", "needs": ["netlist"]})
+
     def test_stage_topics(self):
         t = self.reg["topics"]
         self.assertEqual(t["stage.schematic"]["owner"], "sch-pcb")

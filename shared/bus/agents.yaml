@@ -2,7 +2,6 @@
 # 키: model, tools[], mcp_config(""=MCP 없음 | 저장소 기준 경로), setting_sources, exclude_dynamic_sections, allowed_tools[]. --bare 금지.
 # allowed_tools: 무인 실행의 권한 허용 목록. setting_sources가 사용자 설정을 빼서 허용 규칙이 없으면 WebSearch 등이 거부된다 (2026-12-01).
 # 모델은 지정하지 않음(상위 모델 유지, 정확도 우선). 각 에이전트를 만들 때 시험 1회로 도구 부족 여부를 확인한다.
-# sch-pcb: 에이전트를 만들 때 KiCad MCP 1개만 담은 shared/bus/mcp/sch-pcb.json을 작성해 mcp_config에 넣는다.
 agents:
   parts:
     tools: [Read, Write, Grep, Glob, WebFetch, WebSearch, Bash]
@@ -15,7 +14,8 @@ agents:
     setting_sources: "project,local"
   sch-pcb:
     tools: [Read, Write, Edit, Grep, Glob, Bash]
-    mcp_config: ""
+    allowed_tools: [mcp__kicad, "Bash(python scripts/sch_block.py:*)", "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_symbol_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/backup.py:*)", "Bash(kicad-cli:*)"]
+    mcp_config: "shared/bus/mcp/sch-pcb.json"  # kicad MCP 하나만 (설계 D10)
     setting_sources: "project,local"
   mech:
     tools: [Read, Write, Grep, Glob, Bash]

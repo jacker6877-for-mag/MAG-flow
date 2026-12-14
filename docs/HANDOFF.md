@@ -45,6 +45,13 @@
   - 정의 `.claude/agents/parts.md` (주제 `parts.verify`·`parts.select`), 결과 계약 `shared/contracts/parts.md`, 검사 `scripts/check_parts_verified.py`, 판정 기준 `rules/parts-criteria.md`(PART-C), `rules/soft-rules.md` PART-S04~S08
   - 게시판: `returns` 산출물 강제, `parts_verified_yaml` 검사, `parts.select` Codex 동반 하위 요청(`scripts/codex_agent.py`), 승인 부품 데이터시트 내려받기(`02-PCB/05-Datasheet/`), KiCad 풋프린트 이름 목록 `shared/kicad/footprints.txt`. 설명 `shared/bus/bus.md` "부품 검증 연동"
   - codex 실행 파일: PATH에 없으면 `%LOCALAPPDATA%/OpenAI/Codex/bin/<hash>/codex.exe`(가장 새 것)
+- 회로·PCB 에이전트(sch-pcb) 1차-A 구현 (2026-12-14~15, 브랜치 `claude/awesome-austin-937c7d`, 설계 `docs/superpowers/specs/2026-12-14-sch-pcb-agent-design.md`, 계획 `docs/superpowers/plans/2026-12-14-sch-pcb-agent.md`) — 실제 `claude -p` 실행은 아직
+  - 규칙 SCH-S09~S16·PCB-S10, 결과 계약 `shared/contracts/sch.md` (ad403ba)
+  - `scripts/sch_block.py`: 블록 찍기(`stamp`)·등록(`register`)·전원 심볼(`power`)·목록(`list`), 전원 심볼 라이브러리 `shared/kicad/hw_power.kicad_sym`, 첫 블록 `shared/kicad/blocks/ldo_rail` (f94fe47, 6682a4c)
+  - `scripts/sch_check.py`: kicad-cli 넷리스트·ERC로 SCH-S02·S08·S09·S13·정격 판정, 레일 전압은 `--rail NAME=전압` (44301bc, 79e016b)
+  - `scripts/spice_run.py`: ngspice 실행기(빈 출력 폴더 강제, 실패를 성공으로 보고하지 않음)·모델 등록 `shared/spice/` (9e92abc)
+  - `scripts/sch_symbol_check.py`: 새 심볼과 데이터시트 핀 배치·핀맵 비교 그림 (SCH-S16) (a14f9fa)
+  - 에이전트 정의 `.claude/agents/sch-pcb.md`, 게시판 등록: `agents.yaml`(MCP `shared/bus/mcp/sch-pcb.json`의 `kicad` 하나, 도구 허용 목록), 주제 `sch.revise` 추가
 
 ## 5. 다음 할 일
 0. **토큰 절감 측정 — 완료 (2026-11-30)** — `scripts/measure_baseline.py`로 실제 `claude -p` 30회(7.73 USD), 결과 `docs/evaluations/2026-11-30_baseline-tokens.md`. 정확도 탈락 없음, 기본 맥락 최대 −91%. `shared/bus/agents.yaml` 값 사용자 승인·반영(공통 `setting_sources: project,local`, `mcp_config: ""`, 역할별 도구, 모델 미지정). 다음: 각 에이전트를 만들 때 이 값으로 시험 1회(도구 부족 확인), sch-pcb는 KiCad MCP 1개짜리 `shared/bus/mcp/sch-pcb.json` 작성
@@ -85,6 +92,9 @@
    - 2026-12-11~12 **사용자 설계 원칙 인터뷰(claude.ai)** — 사용자가 직접 설계한 MAG 모듈 5종(Battery·LCD·Camera·Dock·Node) Fusion 모델을 짚으며 설계 이유를 물음. 규칙 `rules/mech-rules.md` MECH-S27~S42(soft-rules에서 연결, mech.md '먼저 읽을 것' 4번에 detail·fit·revise 때 읽도록 추가), 원본 `docs/research/2026-12-11_mech-design-interview.md`, 스킬 `.claude/skills/mech-design-rules/`, 사용자 모델 읽기 전용 도구 `scripts/fusion/model_review.py`. 미확인 4건은 2026-12-12 사용자 답으로 확정: S30 M2×8은 MAG만(다른 제품은 제품 안 통일), S32 포켓 깊이 상황별, S37 모든 노출 커버, S40 지름 기준 없음
    - 다음(interview-test): 배터리 리드 실물 확인(PicoBlade 여부·극성), PCB 1.6T에서 530470210 드릴(권장 구멍은 t=0.8 기준), 레벨 시프터 선정, 소리 깨움 마이크(VM3011 단종) 결정, LED 대기 2.03 mA 차단 회로, ES8311 대기 전류, spec.md 갱신, 막힌 요청 R-20261209-0006
    - 다음(하네스): `mech-core` master 병합(2026-12-12 push 완료, master보다 66커밋 앞섬) → 회로·PCB 에이전트(sch-pcb) 설계 인터뷰
+1-2. **회로·PCB 에이전트(sch-pcb) — 1차-A 구현 완료, 실사용 전** (4장 마지막 항목)
+   - 다음: 실사용 시험 1(interview-test Power 시트 하나를 `bus.py run --agents sch-pcb`로 무인 실행, KiCad 앱 없이 `kicad` MCP가 도는지 확인) — 실행 전 예상 비용을 알리고 사용자 승인
+   - 아직 안 한 것: 1차-B(보고서 `sch_report.py`, Codex 검토 `codex.sch_review`, `parts_needed` 일괄 승인), 1차-C(배치 `place_check.py`, `pcb.place`, PCB STEP → `mech.fit`)
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

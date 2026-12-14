@@ -12,7 +12,7 @@
   - `official`: 제조사가 낸 공식 모델이면 true, 직접 만들었거나 제3자 모델이면 false (비공식은 결과 보고에 그렇게 밝힌다)
   - `fetched`: 등록한 날
   - `spiceinit`: 이 모델에 필요한 ngspice 초기 설정 한 줄 (없으면 빈 문자열)
-  - `check`: 모델 검증 결과를 적는 자리 (아직 null)
+  - `check`: 모델·출처를 어디까지 확인했는지 적는 자리 (확인 안 했으면 null)
 
 ## 명령
 - 등록: `python scripts/spice_run.py register --mpn <mpn> --file <모델> --url <주소> [--official] [--spiceinit "<한 줄>"]`

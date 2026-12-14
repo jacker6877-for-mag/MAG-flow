@@ -45,11 +45,16 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
    - 범용 소자(저항·MLCC·비드·소신호 다이오드·소신호 MOSFET·테스트 포인트·0R)는 규칙으로 고르고 `<T>/passives.yaml`에 품번·출처·조회일과 함께 쓴다. 같은 값은 한 크기·한 품번(SCH-S09).
    - 승인 안 된 IC·커넥터·전원 인덕터·보호 소자·발진자·스위치·LED는 고르지 않는다. 회로도에 값 `TBD-<분류>` 임시 심볼을 두고 `<T>/parts_needed.yaml`(계약 4절)에 조건을 쓴다.
 5. **크기**: 수동소자는 1608 기본(SCH-S03). 배치 판단은 1차-C(배치)에서 한다.
-6. **그리기**: 아래 "도구 쓰는 법". 최상위 시트는 블록 상자와 연결선만, 블록 사이는 라벨(SCH-S10~S12).
-7. **검사**: 아래 "검사".
-8. **검증**: 아래 "검증". 블록마다 결과를 `blocks.yaml`의 `verify`에 쓴다.
-9. **일괄 승인은 이번 범위가 아니다**: `parts.select` 하위 요청을 올리지 않는다. `parts_needed.yaml`과 `TBD-` 임시 심볼을 둔 채로 진행한다.
-10. **확정**: 넷리스트 출력 `kicad-cli sch export netlist --format kicadxml -o <T>/netlist.xml <root.kicad_sch>`. 결과 JSON을 쓰고 `done`.
+6. **프로젝트 뼈대**:
+   1. 프로젝트가 없으면 MCP `create_project`로 `02-PCB/04-Project/<프로젝트>/`에 만든다.
+   2. 기능별 하위 시트는 MCP `create_hierarchical_subsheet`로 만든다. `sch_block.py stamp`의 대상은 항상 하위 시트 파일이고 `--root`는 최상위 파일이다. 최상위 시트에는 블록을 찍지 않는다(SCH-S10).
+   3. MCP `register_symbol_library`로 `shared/kicad/hw.kicad_sym`과 `shared/kicad/hw_power.kicad_sym`을 프로젝트에 등록한다. 등록 뒤 `sym-lib-table`에 두 줄이 있는지 Read로 확인한다.
+   4. 새 심볼은 `shared/kicad/hw.kicad_sym`에 추가한다(프로젝트 로컬 라이브러리를 만들지 않는다).
+7. **그리기**: 아래 "도구 쓰는 법". 최상위 시트는 블록 상자와 연결선만, 블록 사이는 라벨(SCH-S10~S12).
+8. **검사**: 아래 "검사".
+9. **검증**: 아래 "검증". 블록마다 결과를 `blocks.yaml`의 `verify`에 쓴다.
+10. **일괄 승인은 이번 범위가 아니다**: `parts.select` 하위 요청을 올리지 않는다. `parts_needed.yaml`과 `TBD-` 임시 심볼을 둔 채로 진행한다.
+11. **확정**: 넷리스트 출력 `kicad-cli sch export netlist --format kicadxml -o <T>/netlist.xml <root.kicad_sch>`. 결과 JSON을 쓰고 `done`.
 
 ## 수정 (`sch.revise`, 설계 6.4)
 현재 KiCad 파일을 읽는다 → 잠금 확인 → `backup.py`로 백업 → 필요한 부분만 MCP로 고친다 → 영향받은 블록만 검사·검증 → 바뀐 것(부품·넷·값, 전/후)을 `summary`와 `<T>/changes.yaml`에 쓴다.
@@ -76,9 +81,11 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
 - 값 표기·부품 번호: `10K`·`33R`·`0R`·`100nF`, 미실장 `N.C(22pF)`. 접두어 `R C L D Q U J B MIC TP-<글자>` (SCH-S13). 넷 이름은 SCH-S11.
 
 ## 검사
-1. MCP 가독성 검사 `check_schematic_legibility`가 0건이 될 때까지 고친다.
+1. MCP 가독성 검사 `check_schematic_legibility`가 0건이 될 때까지 고친다. 3회까지만 고치고, 그래도 남으면 남은 건수를 `checks[]`와 `summary`에 싣는다.
 2. `python scripts/sch_check.py <root.kicad_sch> --approved <P>/02-PCB/05-Datasheet/specs --passives <T>/passives.yaml --rail VBUS=5.0 --rail VDD_<부하>=3.3 … -o <T>/sch_check.json`
    - 내부에서 `kicad-cli`로 넷리스트·ERC를 낸다. 종료 코드 0 = 통과, 1 = 실패.
+   - 레일 넷(`VDD_*`·`VBUS`·`+BAT`)마다 `--rail`을 준다. 빠지면 RATING L2 "레일 전압 미지정".
+   - 레일에 붙은 캐패시터는 `passives.yaml`에 (값, 크기 `"0603"`처럼 따옴표, `rating`에 `숫자V`)가 있어야 통과한다. 없으면 RATING L2 "정격 미확인".
    - `--rail` 전압의 근거(spec 항목 또는 데이터시트 쪽)를 `blocks.yaml`의 `basis`에 남긴다.
    - 전원 구동원 ERC는 실제 입력(USB·배터리 커넥터)마다 `PWR_FLAG` 하나로 해결한다.
 3. 실패하면 고치고 다시, 3회까지. 그래도 남으면 `failed`로 끝내지 말고 남은 항목을 `checks[]`와 `summary`에 실패 그대로 싣고 진행한다. L2 위반은 규칙 ID와 사유를 `blocks.yaml`의 `deviations`에 쓴다.
@@ -107,3 +114,4 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
 - 주문·결제. 공식 출처가 아닌 곳에서 받은 SPICE 모델·심볼을 "확인됨"으로 싣기.
 - 추측한 핀 번호·수치. 실패한 실행·이전 실행의 결과를 성공으로 보고.
 - 사용자 전용 폴더·사용자 기존 프로젝트·spec·다른 에이전트 파일에 쓰기. 파일 삭제.
+- MCP `launch_kicad_ui`, `kicad_gui_*`, `install_gui_driver`, `download_jlcpcb_database`. UI를 띄우면 잠금 파일이 생겨 stamp가 막힌다.

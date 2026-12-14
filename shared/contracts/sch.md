@@ -28,7 +28,7 @@ parts: 9
 | `source` | 블록을 만든 근거(작업 폴더와 날짜) |
 | `parts` | 블록 안 부품 수 |
 
-## 2. 블록 장부 — `<P>/02-PCB/_temp/<task_id>/blocks.yaml`
+## 2. 블록 장부 — `<P>/02-PCB/_temp/<req_id>/blocks.yaml`
 
 보고서의 원천. 찍은 블록과 직접 그린 부분을 모두 한 항목으로 기록한다.
 
@@ -60,7 +60,7 @@ blocks:
 | `verify` | 검증 결과 목록. `method`는 `spice`(ngspice 실행) \| `typical`(데이터시트 전형 회로와 대조) \| `calc`(계산) \| `none`. `result`는 `pass` \| `fail` \| `모델 없음`. `files`는 산출물, `note`는 메모 |
 | `deviations` | 규칙을 어긴 곳 `[{rule, reason}]`. L2 규칙 위반은 ID와 사유를 반드시 기록 |
 
-## 3. 범용 소자 — `<P>/02-PCB/_temp/<task_id>/passives.yaml`
+## 3. 범용 소자 — `<P>/02-PCB/_temp/<req_id>/passives.yaml`
 
 에이전트가 자동 선택한 범용 소자(SCH-S09: 같은 값은 한 크기·한 품번).
 
@@ -71,13 +71,13 @@ blocks:
 | 키 | 설명 |
 |---|---|
 | `value` | 값 표기 (`100nF`, `10K`, `33R`, `0R`; 미실장은 `N.C(원래 값)`) |
-| `size` | 패키지 크기 (기본 `"0603"`, SCH-S03) |
+| `size` | 패키지 크기 (기본 `"0603"`, SCH-S03). 반드시 따옴표로 감싼다(`0603`은 정수 387로 읽혀 `sch_check.py`가 거부) |
 | `mpn`, `lcsc` | 품번, JLCPCB 부품 번호 |
-| `rating` | 정격 (예: `16V X7R`) |
+| `rating` | 정격 (예: `16V X7R`). 전압(`숫자V`)이 있어야 레일 캐패시터 정격 검사를 통과한다 |
 | `source_url`, `checked` | 조회 출처와 조회일 |
 | `used` | 보드에서 쓰인 개수. 1이면 사유 기록(SCH-S09) |
 
-## 4. 승인 필요 부품 조건 — `<P>/02-PCB/_temp/<task_id>/parts_needed.yaml`
+## 4. 승인 필요 부품 조건 — `<P>/02-PCB/_temp/<req_id>/parts_needed.yaml`
 
 범용 소자가 아니라 부품 검증 에이전트(`parts`)의 승인이 필요한 부품의 조건. 회로도에는 자리표시자를 넣고 승인 뒤 바꾼다.
 

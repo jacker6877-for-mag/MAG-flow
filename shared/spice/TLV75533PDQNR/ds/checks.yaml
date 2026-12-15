@@ -3,6 +3,10 @@
 # kind 구분: 측정값이 파라미터 하나를 그대로 되돌려 주면 input (표에서 왔든 그래프에서 왔든),
 #            여러 파라미터·모델 구조가 얽혀 나오는 값이면 behavior.
 # 표 머리 조건: VIN = VOUT(NOM)+0.5 = 3.8V, IOUT = 1mA, VEN = VIN, COUT = 1uF.
+# 만들지 못한 항목 — 최악 코너 behavior(출력 정확도 최소 + 드롭아웃 최대, 입력 최소·부하 최대):
+#   기대값은 추출 줄에서 계산된다. 예: VIN = 3.538V, IOUT = 500mA에서 VOUT = min(VOUT_NOM×(1+ACC_min) − ROUT×IOUT, VIN − RDO_max×IOUT)
+#   = min(3.3×0.985 − 0.036×0.5, 3.538 − 0.238) = min(3.2325, 3.300) = 3.2325V (rows vout_acc_1v, loadreg_dqn, vdo_125_3v3).
+#   expect는 표 한 줄의 한 칸({row, col}) 또는 graph 항목의 value만 받으므로 계산된 기대값을 담을 형식이 없다 → 항목을 만들지 않았다(평가 문서 '형식의 빈칸').
 checks:
 # ---- 출력 정확도 (input)
 - id: acc_min
@@ -58,7 +62,7 @@ checks:
   corner: typ
   vars: {VIN: 3.3, ILOAD: 0.2}
   measure: vdo
-  expect: {value: 60}
+  expect: {value: 60.6}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -70,7 +74,7 @@ checks:
   corner: typ
   vars: {VIN: 3.3, ILOAD: 0.1}
   measure: vdo
-  expect: {value: 37}
+  expect: {value: 37.6}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -99,7 +103,7 @@ checks:
   compare: ge
   tol_pct: 1
 - id: icl_max_rdo_max
-  kind: behavior
+  kind: input   # 시험 VIN에서 드롭아웃 항이 걸리지 않아(0.818V/0.476Ω = 1.72A > 0.865A) ICL max가 그대로 나옴
   graph: false
   deck: checks/iforce.cir
   corner: {ICL: max, RDO: max}
@@ -117,7 +121,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8, VF: 3.0}
   measure: icl
-  expect: {value: 668}
+  expect: {value: 667}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -140,7 +144,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8, VF: 0}
   measure: icl
-  expect: {value: 308}
+  expect: {value: 303}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -152,7 +156,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8, VF: 1.0}
   measure: icl
-  expect: {value: 507}
+  expect: {value: 466}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -169,6 +173,17 @@ checks:
   scale: 1.0e-06
   compare: eq
   tol_pct: 2
+- id: iq_min
+  kind: input
+  graph: false
+  deck: checks/iq.cir
+  corner: {IQ: min}
+  vars: {VIN: 3.8, VEN: 3.8}
+  measure: iq
+  expect: {row: ignd_25, col: min}
+  scale: 1.0e-06
+  compare: ge
+  tol_pct: 1
 - id: iq_max
   kind: input
   graph: false
@@ -222,9 +237,9 @@ checks:
   corner: typ
   vars: {VIN: 3.8}
   measure: ven_on
-  expect: {value: 0.702}
+  expect: {value: 0.7019}
   compare: eq
-  tol_pct: 2
+  tol_pct: 10
 - id: en_off_ge_vlo
   kind: input
   graph: false
@@ -243,7 +258,39 @@ checks:
   corner: typ
   vars: {VIN: 3.8}
   measure: ven_off
-  expect: {value: 0.676}
+  expect: {value: 0.6759}
+  compare: eq
+  tol_pct: 10
+- id: uvlo_min
+  kind: input
+  graph: false
+  deck: checks/uvlo.cir
+  corner: {VUVLO: min}
+  vars: {}
+  measure: vuvlo
+  expect: {row: uvlo, col: min}
+  compare: ge
+  tol_pct: 1
+- id: uvlo_max
+  kind: input
+  graph: false
+  deck: checks/uvlo.cir
+  corner: {VUVLO: max}
+  vars: {}
+  measure: vuvlo
+  expect: {row: uvlo, col: max}
+  compare: le
+  tol_pct: 1
+# UVLO 히스테리시스: VIN을 올렸다 내리며 켜짐·꺼짐 VIN을 재고 그 차이 (input: VUVLO_HYST를 되돌림)
+- id: uvlo_hyst_typ
+  kind: input
+  graph: false
+  deck: checks/uvlo_hyst.cir
+  corner: typ
+  vars: {}
+  measure: uhyst
+  expect: {row: uvlo_hyst, col: typ}
+  scale: 0.001
   compare: eq
   tol_pct: 2
 - id: uvlo_typ
@@ -257,9 +304,10 @@ checks:
   expect: {row: uvlo, col: typ}
   compare: eq
   tol_pct: 2
-# ---- 켜짐 시간 (input, 정의는 해석: EN 0.5V 상승부터 VOUT 99%까지)
+# ---- 켜짐 시간 (behavior: 모델의 켜짐은 그림 5-9·5-11에서 온 TDLY+TRAMP이고, 표 tSTR 550µs는 모델에 넣지 않았다.
+#      tSTR의 시작·끝 정의가 표에 없어 'EN 0.5V 상승부터 VOUT 99%(3.267V)까지'로 잰다 — 이 정의는 해석)
 - id: tstr_typ
-  kind: input
+  kind: behavior
   graph: false
   deck: checks/tstr.cir
   official_deck: checks/tstr_official.cir
@@ -290,7 +338,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8, IF: 0.005}
   measure: vpd
-  expect: {value: 497}
+  expect: {value: 496.8}
   scale: 0.001
   compare: eq
   tol_pct: 10

@@ -142,40 +142,56 @@ rows:
   - {id: tsd_reset, table: electrical, param: "Thermal shutdown", symbol: TSD, conditions: "Reset, temperature decreasing", min: null, typ: 155, max: null, unit: "°C", page: 6}
   - {id: rpd, table: electrical, param: "Pulldown resistance", symbol: RPULLDOWN, conditions: "VIN=5.5V", min: null, typ: 120, max: null, unit: "Ω", page: 6}
 
-# 그래프에서 옮긴 점 (TJ=25°C 곡선만, 눈금 읽기 — 읽기 오차는 축 눈금 간격의 약 1/10로 봄)
+# 그래프에서 옮긴 점 (25°C 곡선). PDF 안의 벡터 경로(곡선 색별)를 읽어, 눈금 글자에 맞춘 격자선으로 축을 맞춰 데이터 좌표로 바꿨다.
+# 읽기 도구: 작업 폴더 밖 임시 스크립트(figread.py, PyMuPDF get_drawings). 축 맞춤 잔차는 축 범위의 0.1% 아래.
+# 불확실도: 선 굵기 약 0.9pt에 해당하는 값(그림마다 아래 conditions에 적음). 첫 판은 그림을 눈으로 읽어 일부 점이 다른 온도 곡선에 붙었었다(평가 문서 1장).
 curves:
   - id: vdo_vs_iout_25c
     figure: "Figure 5-13. 3.3V Dropout Voltage vs IOUT"
     page: 9
     x: {name: IOUT, unit: mA}
     y: {name: VDO, unit: mV}
-    conditions: "VOUT=3.3V, TJ=25°C (초록 곡선). 측정 VIN 조건은 그림에 없음"
-    points: [[10, 27], [50, 31], [100, 37], [200, 60], [500, 148]]
+    conditions: "VOUT=3.3V, TJ=25°C (초록 곡선). 측정 VIN 조건은 그림에 없음. 불확실도 약 ±2mV. 마지막 점은 곡선 끝(498.7mA)"
+    points: [[10, 24.1], [50, 31.4], [100, 37.6], [200, 60.6], [300, 89.4], [400, 118.7], [498.7, 147.7]]
   - id: en_thr_pos
     figure: "Figure 5-22. Enable Threshold vs Temperature (EN Positive)"
     page: 10
     x: {name: TJ, unit: "°C"}
     y: {name: VEN_rising, unit: mV}
-    conditions: "상승 문턱 (빨강 곡선)"
-    points: [[0, 727], [25, 702], [50, 676], [75, 650], [100, 624], [125, 598]]
+    conditions: "상승 문턱 (빨강 곡선). 불확실도 약 ±3mV. 끝점은 -40°C와 124.5°C"
+    points: [[-40, 765.9], [0, 726.6], [25, 701.9], [50, 675.6], [75, 649.4], [100, 623.2], [124.5, 597.7]]
   - id: en_thr_neg
     figure: "Figure 5-22. Enable Threshold vs Temperature (EN Negative)"
     page: 10
     x: {name: TJ, unit: "°C"}
     y: {name: VEN_falling, unit: mV}
-    conditions: "하강 문턱 (파랑 곡선)"
-    points: [[0, 705], [25, 676], [50, 648], [75, 620], [100, 590], [125, 561]]
+    conditions: "하강 문턱 (파랑 곡선). 불확실도 약 ±3mV"
+    points: [[-40, 748.0], [0, 703.8], [25, 675.9], [50, 647.5], [75, 619.2], [100, 590.1], [124.5, 561.1]]
   - id: pulldown_25c
     figure: "Figure 5-25. VOUT vs IOUT Pulldown Resistor"
     page: 11
     x: {name: IOUT, unit: mA}
     y: {name: VOUT, unit: mV}
-    conditions: "꺼짐 상태에서 OUT에 전류를 넣었을 때, TJ=25°C (초록). VIN은 그림 머리 조건 VOUT(NOM)+0.5V=3.8V로 읽음"
-    points: [[0, 0], [2.5, 248], [5, 497]]
+    conditions: "꺼짐 상태에서 OUT에 전류를 넣었을 때, TJ=25°C (초록). 그림에 VIN이 적혀 있지 않음(표 RPULLDOWN은 VIN=5.5V). 불확실도 약 ±5mV"
+    points: [[1, 99.0], [2.5, 247.8], [4.99, 496.8]]
   - id: foldback_25c
     figure: "Figure 5-26. 3.3V Foldback Current Limit, VOUT vs IOUT"
     page: 11
     x: {name: IOUT, unit: mA}
     y: {name: VOUT, unit: V}
-    conditions: "TJ=25°C (초록). 그림의 세로축 단위는 'mV'로 인쇄되어 있으나 눈금 0~3.5로 보아 V가 맞음. VIN은 그림 머리 조건 3.8V로 읽음"
-    points: [[668, 3.0], [663, 2.0], [637, 1.5], [507, 1.0], [324, 0.6], [308, 0.0]]
+    conditions: "TJ=25°C (초록). 세로축 단위는 'mV'로 인쇄되어 있으나 눈금 0~3.5로 보아 V. 그림에 VIN이 적혀 있지 않음(그림 머리 조건 3.8V로 읽음). 점은 VOUT 높이에서 곡선이 지나는 IOUT. 불확실도 약 ±2mA"
+    points: [[667, 3.0], [658, 2.0], [626, 1.5], [596, 1.32], [466, 1.0], [315, 0.6], [304, 0.3], [303, 0.05]]
+  - id: startup_en_25c
+    figure: "Figure 5-11. EN Start-Up"
+    page: 8
+    x: {name: t, unit: ms}
+    y: {name: VOUT, unit: V}
+    conditions: "VIN=5V, IOUT=100mA, VEN 기울기 1V/µs, VOUT=3.3V (보라 곡선). EN(초록)이 2.5V를 지나는 시각 0.7929ms. 첫 점은 VOUT 0.1V. 시각 불확실도 약 ±3µs"
+    points: [[1.0114, 0.1], [1.0344, 0.33], [1.1498, 1.65], [1.2851, 2.97], [1.3053, 3.135], [1.3374, 3.2], [1.3798, 3.25]]
+  - id: startup_vin_25c
+    figure: "Figure 5-9. VIN = VEN Power-Up"
+    page: 8
+    x: {name: t, unit: ms}
+    y: {name: VOUT, unit: V}
+    conditions: "VIN=VEN 계단 (검정 곡선이 2.5V를 지나는 시각 1.9997ms, 약 5V까지), VOUT 빨강 곡선. 그림에 IOUT 조건 없음. 시각 불확실도 약 ±6µs"
+    points: [[2.1936, 0.1], [2.2117, 0.33], [2.3318, 1.65], [2.4622, 2.97], [2.4919, 3.135], [2.5829, 3.2], [2.8316, 3.25]]

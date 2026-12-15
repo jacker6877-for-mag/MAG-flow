@@ -59,8 +59,9 @@ params:
     rows:
     - icl_hi
     - isc
-    derive: '본문 6.3.3(13쪽): 출력이 0.4×VOUT(NOM)보다 낮아지면 폴드백 시작 → 0.4. 문턱 아래 모양은 본문에 없어
-      ISC까지 직선으로 둠'
+    derive: '본문 6.3.3(13쪽) 원문: "brick wall until the output voltage is less than 0.4V
+      × VOUT(NOM)" (단위 ''V''는 원문 그대로, 배수로 읽음) → 0.4. 해석: 0.4×3.3V = 1.32V. 그림 5-26
+      25°C 곡선이 약 1.3~1.5V에서 급히 꺾이는 것이 이 읽기를 뒷받침함. 문턱 아래 모양은 본문에 없어 ISC까지 직선으로 둠'
     typ: 0.4
     unit: '-'
   IQ:
@@ -110,11 +111,23 @@ params:
     derive: 단위 mV→V
     typ: 0.04
     unit: V
-  TSTR:
+  TDLY:
     rows:
-    - tstr
-    derive: 단위 µs→s. 표에 정의가 없어 'EN 켜짐부터 소프트 스타트 기준 상승이 끝나는 시각'으로 둠(내 해석)
-    typ: 0.00055
+    - startup_en_25c
+    - startup_vin_25c
+    derive: '켜짐 지연: 그림 5-11(8쪽) EN 2.5V 상승 0.7929ms → VOUT 0.1V 1.0114ms = 0.2185ms,
+      그림 5-9(8쪽) VIN=VEN 2.5V 1.9997ms → VOUT 0.1V 2.1936ms = 0.1939ms, 평균 0.206ms.
+      벡터 경로에서 읽음. 표 tSTR 550µs는 정의(시작·끝)가 없어 모델 값으로 쓰지 않고 검수 tstr_typ의 기대값으로만 씀'
+    typ: 0.000206
+    unit: s
+  TRAMP:
+    rows:
+    - startup_en_25c
+    - startup_vin_25c
+    derive: '0→VOUT 100% 상승 시간으로 환산: 그림 5-11 VOUT 10%(0.33V) 1.0344ms → 90%(2.97V)
+      1.2851ms = 0.2507ms, 그림 5-9 2.2117 → 2.4622ms = 0.2505ms. 평균 0.2506ms ÷ 0.8
+      = 0.313ms (기울기 약 10.5V/ms). 벡터 경로에서 읽음'
+    typ: 0.000313
     unit: s
   RPD:
     rows:
@@ -133,22 +146,25 @@ limits:
 - 'EN 핀 전류(10nA)와 EN>VIN일 때 늘어나는 전류(그림 5-23): 담지 않음. EN 입력은 전류 0'
 - '역전류·바디 다이오드(7.1.4): 담지 않음. 패스 전류는 IN→OUT 한 방향만'
 - 'VIN이 매우 낮을 때 방전 스위치가 동작하지 않는 것(6.4.3 ''충분한 입력 전압''): 담지 않음. 꺼짐이면 VIN과 관계없이 RPD'
-- 켜짐 시간 tSTR의 정의(시작·끝 기준)가 표에 없어 소프트 스타트를 선형 상승으로 둔 것은 해석임
 - 정전류 부하로 기동하면 폴드백 때문에 출력이 오르지 못할 수 있음(6.3.3 경고) — 모델도 그렇게 동작함(DC 해석이 낮은 해로 감). 검수
   회로는 부하를 기동 뒤에 건다
+- 켜짐 모양은 그림 5-9·5-11(25°C, 한 조건씩)의 지연 0.206ms + 선형 상승 0.313ms로 둠. 그림은 90% 위에서 끝이 둥글게
+  늦어지지만(3.25V까지 EN 뒤 약 0.59ms) 모델은 직선으로 끝남. 온도·VIN·COUT에 따른 변화는 데이터 없음. 표 tSTR 550µs는
+  정의가 없어 모델에 넣지 않음
+- EN 켜짐 상태에서 수렴 보조값(RENX) 때문에 방전 경로로 약 55nA가 새어 IN 전류가 IQ보다 약 0.06µA 큼
 check:
   result: fail
   date: '2026-12-15'
   behavior:
     total: 4
-    match: 2
+    match: 1
   input:
-    total: 22
-    match: 20
+    total: 26
+    match: 24
   sha256:
-    extract.yaml: bf3bb1734b2da4ef0e981586c4cb087ccc5ea0e3e38315841f55ead9eb7556e8
-    model.lib: 2ca7967327a233037976b4e95e7d745fbaf8d909d837d698cb25f96c9a8e048f
-    checks.yaml: d58f5f2554b1a84178ae768007755eb9513edab45f8f6fd229348039cb8a6116
+    extract.yaml: b7bc88bd1a359bf1eac6ed5dc296c13654a13af83c904ee5b0661553ef3c1f73
+    model.lib: a16678d660e403d3920a7f3c6f3d3693540e2383b7ced374097a412a5c828511
+    checks.yaml: 3e499cf8c76d022e7887393c8b70b87dd9f8b080af49deb6c4ddd8ed766296da
     checks/acc.cir: 9272d6cbac2dcc4472df6af2d1842c984abf902add02f9dea9e007be133d6606
     checks/acc_official.cir: aa8c8b9aff242d6e67241686eb1da3386622f8760259235e09ff785920940960
     checks/discharge.cir: c58f6ae1662518ac22e7a360883af0793802eb144330e890d67d7ec3866385dd
@@ -170,6 +186,7 @@ check:
     checks/tstr.cir: 16c6e12b7923379da4df710fe768f8dd301a19d831f83594e81ebe9e60a646b7
     checks/tstr_official.cir: dfd71b5fb2a1bbfa3809ffadea80ea3bd41de45020c0881ee4f37cb6513dc747
     checks/uvlo.cir: 2a738f510ec9a07715916ea6b8daa37da4e5df7408035c6d5ceaab917498a374
+    checks/uvlo_hyst.cir: 839df912d0997937db8b14ead2a736b4c08fbac7bccd19fe8480c0d05f5c7b7b
     checks/uvlo_official.cir: 68f3314892562084a9f29c6de160b2d2c54fcdf36833ab969255b0c82239ed40
-    model.yaml#body: 6d46cc4ef49e7101d24ac282f9cd12782fbcc9991d84fcaef1693f2688650858
-    check#summary: 6d959399b309e086ffe43c47b46a2e351fdc8340898964c28d21da8f390b6527
+    model.yaml#body: 8649a9cb1bcb127d5eeb235db878692b68d4138fd24980aeae170e80cb4ed985
+    check#summary: 17aa130a5f02d1114852c476eb1ba8942c42110edf96c07c3201a7b5418326d0

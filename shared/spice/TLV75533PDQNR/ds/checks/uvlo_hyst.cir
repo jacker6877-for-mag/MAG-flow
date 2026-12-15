@@ -1,0 +1,14 @@
+* UVLO 히스테리시스: EN=VIN, VIN을 0→2V(20ms)→0(40ms)로 움직이며 IN 전류가 10uA를 넘는 VIN(켜짐)과 다시 내려가는 VIN(꺼짐)의 차
+.include {MODEL}
+VIN in 0 pwl(0 0 20m 2 40m 0)
+XU in 0 in out TLV75533PDQNR_DS {PARAMS}
+COUT out 0 1u
+.control
+tran 1u 40m
+meas tran von find v(in) when i(vin)=-1e-5 fall=1
+meas tran voff find v(in) when i(vin)=-1e-5 rise=1
+let uhyst = von - voff
+print uhyst
+wrdata out.txt v(out)
+.endc
+.end

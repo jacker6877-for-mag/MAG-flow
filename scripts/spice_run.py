@@ -24,7 +24,7 @@ SPICEINIT = ".spiceinit"
 
 
 def run(deck, out_dir, cmd=None, timeout=600):
-    out_dir, deck = Path(out_dir), Path(deck).resolve()
+    out_dir, deck = Path(out_dir).resolve(), Path(deck).resolve()
     log = out_dir / "run.log"
     t0 = time.time()
 

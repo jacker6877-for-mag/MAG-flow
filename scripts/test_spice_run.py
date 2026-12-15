@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -58,6 +59,16 @@ class SpiceRun(unittest.TestCase):
     def test_missing_command_fails(self):
         r = sr.run(self.deck, self.out, cmd=["no-such-ngspice-xyz"])
         self.assertFalse(r["ok"])
+
+    def test_run_relative_out_dir(self):  # 상대 경로 -o: cwd가 out_dir로 바뀌어도 로그·산출물이 같은 곳에 있어야 한다
+        old = os.getcwd()
+        os.chdir(self._t.name)
+        self.addCleanup(os.chdir, old)
+        r = sr.run(self.deck, "sim/a/01", cmd=py("open('v.csv','w').write('1'); open('run.log','w').write('done')"))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["log"], "done")
+        self.assertTrue(all(Path(p).is_absolute() for p in r["outputs"]), r["outputs"])
+        self.assertTrue((Path(self._t.name) / "sim/a/01/v.csv").exists())
 
     def test_register_and_find(self):
         sr.register_model("TLV9042", self.lib_file, "https://www.ti.com/x", True, "set ngbehavior=ps", root=self.root)

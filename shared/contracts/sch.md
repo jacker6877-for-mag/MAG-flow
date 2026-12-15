@@ -1,6 +1,6 @@
-# 회로도(sch-pcb) 파일 형식 계약
+# 회로도(sch) 파일 형식 계약
 
-회로·PCB 에이전트(`sch-pcb`)가 회로도 블록을 찍고 결과를 기록하는 파일 형식. 설계: `docs/superpowers/specs/2026-12-14-sch-pcb-agent-design.md` 5·6장.
+회로·PCB 에이전트(`sch`)가 회로도 블록을 찍고 결과를 기록하는 파일 형식. 설계: `docs/superpowers/specs/2026-12-14-sch-pcb-agent-design.md` 5·6장.
 규칙 ID는 `rules/soft-rules.md`의 `SCH-S09`~`SCH-S16`, `PCB-S10`. 아래 예시의 값은 형식 예시일 뿐 검증된 값이 아니다.
 좌표는 mm, 격자 1.27(50mil)의 배수만 허용한다.
 

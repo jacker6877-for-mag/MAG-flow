@@ -6,7 +6,7 @@
 
 ## 등록부 (`shared/bus/`)
 - `topics.yaml` — 주제와 담당(주제당 담당 1개), 물린 쌍, 상한, 도구 그룹
-- `artifacts.yaml` — 공유 산출물의 쓰기 담당 (`interface.yaml`=mech, `pinmap.yaml`=sch-pcb, `spec.yaml`=requirements)
+- `artifacts.yaml` — 공유 산출물의 쓰기 담당 (`interface.yaml`=mech, `pinmap.yaml`=sch, `spec.yaml`=requirements)
 - `pipeline.yaml` — 단계 DAG와 게이트. 단계마다 `stage.<이름>` 주제, 게이트마다 `gate.<이름>` 주제(담당 `user`)가 자동으로 생긴다
 - `agents.yaml` — 에이전트별 `claude` 실행 플래그 (측정 `docs/evaluations/2026-11-30_baseline-tokens.md` 뒤 사용자 승인으로 정함, 2026-11-30)
 - `request.schema.json` — 요청 파일 형식
@@ -29,7 +29,7 @@
 ## 명령 8개
 ```
 python scripts/bus.py post   --project <p> --topic sch.netlist --from user --goal "회로 작성" --input spec=00-Spec/spec.yaml
-python scripts/bus.py run    --project <p> --agents sch-pcb,parts
+python scripts/bus.py run    --project <p> --agents sch,parts
 python scripts/bus.py status --project <p>
 python scripts/bus.py answer <req_id> <선택> --project <p>
 python scripts/bus.py provide <산출물> <경로> --project <p>
@@ -46,7 +46,7 @@ python scripts/bus.py cancel <root> --project <p>
 python scripts/bus.py provide interface 01-Case/03-PCB/outline.dxf --project <p>
 python scripts/bus.py post --project <p> --topic sch.netlist --from user --goal "회로 작성" \
     --input spec=00-Spec/spec.yaml --input interface=01-Case/03-PCB/outline.dxf
-python scripts/bus.py run  --project <p> --agents sch-pcb,parts
+python scripts/bus.py run  --project <p> --agents sch,parts
 ```
 `--agents`에 없는 에이전트(mech 등)로 가는 요청은 `unhandled` 카드가 된다. 미리 올려 둔 open 요청도 실행 시점에 같은 카드가 된다. 단 이미 한 번 이상 실행된 요청(재개 대기)은 세션을 지키려고 open으로 두고 건너뛴다. 답: ① 파일 지정(done) ② 보류(04-Closed, resolution `skip`) ③ 취소. 메인은 필요 없다.
 
@@ -77,8 +77,8 @@ python scripts/bus.py run  --project <p> --agents sch-pcb,parts
 - **답 메모:** `bus.py answer <id> <번호> --note "..."` → 요청 `answer_note` → 재개 지시문에 "사용자 메모: …". parts는 `approval.note`에 적는다.
 
 ## 회로·PCB 연동 (설계 `docs/superpowers/specs/2026-12-14-sch-pcb-agent-design.md`)
-- **sch-pcb** (`.claude/agents/sch-pcb.md`): 주제 `sch.netlist`(needs `spec, interface`, 설계의 `sch.draft`)와 `sch.revise`(needs `netlist`). `returns` 강제는 아직 없다. 결과 산출물 type은 `kicad_sch`, `netlist`(파이프라인 `schematic` 단계 gives와 같은 이름), `sch_check_json`, `blocks_yaml`. 형식 계약 `shared/contracts/sch.md`.
-- `agents.yaml`: `mcp_config: shared/bus/mcp/sch-pcb.json`(`kicad` MCP 하나), `allowed_tools`는 `mcp__kicad`, `sch_block.py`·`sch_check.py`·`spice_run.py`·`sch_symbol_check.py`·`ds_figure.py`·`backup.py`의 `Bash(python scripts/<이름>:*)`, `Bash(kicad-cli:*)`(PATH의 `C:\Program Files\KiCad\10.0\bin`).
+- **sch** (`.claude/agents/sch.md`): 주제 `sch.netlist`(needs `spec, interface`, 설계의 `sch.draft`)와 `sch.revise`(needs `netlist`). `returns` 강제는 아직 없다. 결과 산출물 type은 `kicad_sch`, `netlist`(파이프라인 `schematic` 단계 gives와 같은 이름), `sch_check_json`, `blocks_yaml`. 형식 계약 `shared/contracts/sch.md`.
+- `agents.yaml`: `mcp_config: shared/bus/mcp/sch.json`(`kicad` MCP 하나), `allowed_tools`는 `mcp__kicad`, `sch_block.py`·`sch_check.py`·`spice_run.py`·`sch_symbol_check.py`·`ds_figure.py`·`backup.py`의 `Bash(python scripts/<이름>:*)`, `Bash(kicad-cli:*)`(PATH의 `C:\Program Files\KiCad\10.0\bin`).
 - 시험: `python -m unittest scripts.test_sch_block scripts.test_sch_check scripts.test_spice_run scripts.test_sch_symbol_check` (kicad-cli·ngspice가 없으면 해당 시험은 건너뜀).
 
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)

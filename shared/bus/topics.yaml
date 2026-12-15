@@ -38,13 +38,13 @@ topics:
     needs: [case_step]
     returns: case_step
   sch.netlist:             # 회로도 초안 (설계의 sch.draft)
-    owner: sch-pcb
+    owner: sch
     needs: [spec, interface]
   sch.revise:              # 회로도 수정 (사용자 피드백·다른 에이전트 요청)
-    owner: sch-pcb
+    owner: sch
     needs: [netlist]
 # 물린 쌍: 서로 제안을 왕복할 수 있는 에이전트 쌍 (설계 7.2)
-pairs: [[mech, sch-pcb], [sch-pcb, parts], [sch-pcb, fw]]
+pairs: [[mech, sch], [sch, parts], [sch, fw]]
 limits: {attempt: 3, depth: 3, round_trips: 3}
 # 같은 도구를 쓰는 에이전트끼리는 동시 실행 1개
-groups: {kicad: [sch-pcb], fusion: [mech]}
+groups: {kicad: [sch], fusion: [mech]}

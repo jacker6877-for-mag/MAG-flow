@@ -17,7 +17,7 @@ import yaml  # noqa: E402
 import bus_core  # noqa: E402
 from test_fixtures_parts import BASE, approved  # noqa: E402
 
-AGENTS = {"requirements", "main", "mech", "sch-pcb", "parts", "bom", "fw", "codex", "user"}
+AGENTS = {"requirements", "main", "mech", "sch", "parts", "bom", "fw", "codex", "user"}
 
 
 class RegistryTest(unittest.TestCase):
@@ -38,7 +38,7 @@ class RegistryTest(unittest.TestCase):
 
     def test_pairs(self):
         self.assertEqual(set(self.reg["pairs"]), {
-            frozenset({"mech", "sch-pcb"}), frozenset({"sch-pcb", "parts"}), frozenset({"sch-pcb", "fw"})})
+            frozenset({"mech", "sch"}), frozenset({"sch", "parts"}), frozenset({"sch", "fw"})})
 
     def test_owners_valid(self):
         for name, t in self.reg["topics"].items():
@@ -87,19 +87,19 @@ class RegistryTest(unittest.TestCase):
 
     def test_sch_pcb_agent_registered(self):
         repo = Path(__file__).resolve().parent.parent
-        ag = self.reg["agents"]["sch-pcb"]
+        ag = self.reg["agents"]["sch"]
         mcp = json.loads((repo / ag["mcp_config"]).read_text(encoding="utf-8"))
         self.assertEqual(list(mcp["mcpServers"]), ["kicad"])
         for pat in ("mcp__kicad", "Bash(python scripts/sch_block.py:*)", "Bash(kicad-cli:*)"):
             self.assertIn(pat, ag["allowed_tools"])
-        self.assertTrue((repo / ".claude/agents/sch-pcb.md").exists())
+        self.assertTrue((repo / ".claude/agents/sch.md").exists())
         t = self.reg["topics"]
-        self.assertEqual(t["sch.netlist"], {"owner": "sch-pcb", "needs": ["spec", "interface"]})
-        self.assertEqual(t["sch.revise"], {"owner": "sch-pcb", "needs": ["netlist"]})
+        self.assertEqual(t["sch.netlist"], {"owner": "sch", "needs": ["spec", "interface"]})
+        self.assertEqual(t["sch.revise"], {"owner": "sch", "needs": ["netlist"]})
 
     def test_stage_topics(self):
         t = self.reg["topics"]
-        self.assertEqual(t["stage.schematic"]["owner"], "sch-pcb")
+        self.assertEqual(t["stage.schematic"]["owner"], "sch")
         self.assertEqual(t["gate.gate_1"]["owner"], "user")
         self.assertNotIn("gate_1", t["stage.interface"]["needs"])  # 게이트 이름은 needs에서 뺀다
 
@@ -114,7 +114,7 @@ class RegistryTest(unittest.TestCase):
         a = self.reg["artifacts"]
         self.assertEqual(
             (a["interface.yaml"]["writer"], a["pinmap.yaml"]["writer"], a["spec.yaml"]["writer"]),
-            ("mech", "sch-pcb", "requirements"))
+            ("mech", "sch", "requirements"))
 
 
 def _tmp_project() -> Path:
@@ -357,7 +357,7 @@ class PostTest(unittest.TestCase):
         self.p = _tmp_project()
         self.agents_dir = self.p.parent / "agents"
         self.agents_dir.mkdir()
-        for name in ("parts", "sch-pcb"):
+        for name in ("parts", "sch"):
             (self.agents_dir / f"{name}.md").write_text("시험", encoding="utf-8")
         (self.p / "00-Spec").mkdir()
         (self.p / "00-Spec" / "spec.yaml").write_text("name: 시험\n", encoding="utf-8")
@@ -429,12 +429,12 @@ class PostTest(unittest.TestCase):
         self.assertEqual(req["status"], "unhandled")
 
     def test_agents_filter_unhandled(self):
-        req, _ = self.post("parts.verify", [self.SPEC], agents={"sch-pcb"})
+        req, _ = self.post("parts.verify", [self.SPEC], agents={"sch"})
         self.assertEqual(req["status"], "unhandled")
 
     def test_depth_limit(self):
         parent = {"req_id": "R-20261129-0099", "root": "R-20261129-0099", "depth": 3, "topic": "sch.netlist"}
-        self.assertEqual(self.post("parts.verify", [self.SPEC], parent=parent, frm="sch-pcb"), (None, "깊이 초과"))
+        self.assertEqual(self.post("parts.verify", [self.SPEC], parent=parent, frm="sch"), (None, "깊이 초과"))
 
     def test_cycle_returns_existing(self):
         root, _ = self.post("sch.netlist", [])  # 부모로만 쓴다 (blocked여도 무관)
@@ -446,32 +446,32 @@ class PostTest(unittest.TestCase):
         self.assertEqual(len(bus_core.list_requests(self.p)), n)
 
     def test_round_trip_limit(self):
-        parent, _ = self.post("sch.netlist", [])  # 담당 sch-pcb
+        parent, _ = self.post("sch.netlist", [])  # 담당 sch
         for i in range(3):
             f = self.p / f"후보 {i}.yaml"
             f.write_text(str(i), encoding="utf-8")
             req, err = self.post("parts.verify", [self.SPEC, {"kind": "file", "path": f.name}],
-                                 parent=parent, frm="sch-pcb")
+                                 parent=parent, frm="sch")
             self.assertIsNone(err)
             self.assertEqual((req["depth"], req["root"], req["parent"]), (1, parent["req_id"], parent["req_id"]))
         f = self.p / "후보 3.yaml"
         f.write_text("3", encoding="utf-8")
         self.assertEqual(self.post("parts.verify", [self.SPEC, {"kind": "file", "path": f.name}],
-                                   parent=parent, frm="sch-pcb"), (None, "왕복 3회 초과"))
+                                   parent=parent, frm="sch"), (None, "왕복 3회 초과"))
 
     def test_round_trip_reverse_direction(self):
-        root, _ = self.post("sch.netlist", [])  # 담당 sch-pcb
-        child, _ = self.post("parts.verify", [self.SPEC], parent=root, frm="sch-pcb")  # sch-pcb→parts 1
+        root, _ = self.post("sch.netlist", [])  # 담당 sch
+        child, _ = self.post("parts.verify", [self.SPEC], parent=root, frm="sch")  # sch→parts 1
         f = self.p / "후보.yaml"
         f.write_text("x", encoding="utf-8")
-        self.post("parts.verify", [self.SPEC, {"kind": "file", "path": f.name}], parent=root, frm="sch-pcb")  # 2
-        back, err = self.post("sch.netlist", [self.SPEC], parent=child, frm="parts")  # parts→sch-pcb 3 (역방향)
+        self.post("parts.verify", [self.SPEC, {"kind": "file", "path": f.name}], parent=root, frm="sch")  # 2
+        back, err = self.post("sch.netlist", [self.SPEC], parent=child, frm="parts")  # parts→sch 3 (역방향)
         self.assertIsNone(err)
         self.assertEqual(back["root"], root["req_id"])
         g = self.p / "후보2.yaml"
         g.write_text("y", encoding="utf-8")
         self.assertEqual(self.post("parts.verify", [self.SPEC, {"kind": "file", "path": g.name}],
-                                   parent=root, frm="sch-pcb"), (None, "왕복 3회 초과"))
+                                   parent=root, frm="sch"), (None, "왕복 3회 초과"))
 
     def test_gate_card(self):
         ins = []
@@ -487,7 +487,7 @@ class PostTest(unittest.TestCase):
         self.assertTrue(oa(self.reg, "user", set(), self.agents_dir))
         self.assertTrue(oa(self.reg, "parts", None, self.agents_dir))
         self.assertFalse(oa(self.reg, "mech", None, self.agents_dir))
-        self.assertFalse(oa(self.reg, "parts", {"sch-pcb"}, self.agents_dir))
+        self.assertFalse(oa(self.reg, "parts", {"sch"}, self.agents_dir))
 
 
 class BusTestBase(unittest.TestCase):
@@ -502,7 +502,7 @@ class BusTestBase(unittest.TestCase):
         self.p = _tmp_project()
         self.agents_dir = self.p.parent / "agents"
         self.agents_dir.mkdir()
-        for name in ("parts", "sch-pcb"):
+        for name in ("parts", "sch"):
             (self.agents_dir / f"{name}.md").write_text("시험", encoding="utf-8")
         for rel, text in (("00-Spec/spec.yaml", "name: 시험\n"), ("01-Case/interface.yaml", "외곽: 1\n")):
             (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -731,7 +731,7 @@ class TickTest(BusTestBase):
             r = self.get(again)
             r["runs"] = 1
             bus_core.save(self.p, r)
-        self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents={"sch-pcb"},
+        self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents={"sch"},
                                  agents_dir=self.agents_dir, timeout=10)
         got = self.get(req)
         self.assertEqual((got["status"], got["runs"]), ("unhandled", 0))
@@ -767,7 +767,7 @@ class TickTest(BusTestBase):
         failed = self.post("parts.verify", [self.SPEC])
         self.run_idle()
         self.assertEqual(self.get(failed)["card"]["question"], "`parts.verify` failed: 결과 JSON 없음")
-        child, _ = self.flow.post(self.p, self.reg, "parts.verify", "sch-pcb", [], "x", parent=self.get(failed),
+        child, _ = self.flow.post(self.p, self.reg, "parts.verify", "sch", [], "x", parent=self.get(failed),
                                   agents_dir=self.agents_dir)
         self.assertEqual((child["status"], child["card"]), ("blocked", None))
 
@@ -1077,12 +1077,12 @@ class TickTest(BusTestBase):
     def test_launch_recorded_and_reused(self):
         import copy
         self.reg = copy.deepcopy(self.reg)
-        self.reg["agents"] = {"sch-pcb": {"model": "a"}}
+        self.reg["agents"] = {"sch": {"model": "a"}}
         self.script({"sch.netlist": [self.waiting_on("parts.verify"), {"status": "done"}],
                      "parts.verify": [{"status": "done"}]})
         parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
         self.tick_until(lambda: self.get(parent).get("runs"))
-        self.reg["agents"]["sch-pcb"]["model"] = "b"  # 첫 실행 뒤 등록부가 바뀌어도
+        self.reg["agents"]["sch"]["model"] = "b"  # 첫 실행 뒤 등록부가 바뀌어도
         self.tick_until(lambda: self.get(parent)["status"] == "done")
         got = self.get(parent)
         self.assertEqual((got["status"], got["runs"], got["launch"]), ("done", 2, ["--model", "a"]))
@@ -1116,7 +1116,7 @@ class TickTest(BusTestBase):
         self.reg["agents"] = {"parts": {"oops": 1}}
         self.script({"sch.netlist": [{"status": "done"}]})
         bad = self.post("parts.verify", [self.SPEC])
-        ok = self.post("sch.netlist", [self.SPEC, self.IFACE])  # mech는 시험 폴더에 에이전트 파일이 없어 sch-pcb로 대신
+        ok = self.post("sch.netlist", [self.SPEC, self.IFACE])  # mech는 시험 폴더에 에이전트 파일이 없어 sch로 대신
         self.run_idle()
         got = self.get(bad)
         self.assertEqual(got["status"], "failed")
@@ -1306,7 +1306,7 @@ class TickTest(BusTestBase):
         self.assertEqual((got["status"], got["detail"]), ("failed", "재시작 복구: 시도 상한 초과"))
 
     def test_group_concurrency(self):
-        self.reg["groups"] = {"kicad": ["sch-pcb", "parts"]}
+        self.reg["groups"] = {"kicad": ["sch", "parts"]}
         self.script({"parts.verify": [{"$sleep": 2, "status": "done"}],
                      "sch.netlist": [{"$sleep": 2, "status": "done"}]})
         a = self.post("parts.verify", [self.SPEC])
@@ -1334,7 +1334,7 @@ class PipelineTest(unittest.TestCase):
         self.p = _tmp_project()
         self.agents_dir = self.p.parent / "agents"
         self.agents_dir.mkdir()
-        for name in ("parts", "mech", "sch-pcb", "fw", "bom"):
+        for name in ("parts", "mech", "sch", "fw", "bom"):
             (self.agents_dir / f"{name}.md").write_text("시험", encoding="utf-8")
         self.write("00-Spec/spec.yaml", "name: 시험\n")
 
@@ -1438,7 +1438,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(bus_core.load(self.p, req["req_id"])["status"], "done")
         state = self.pl.load_state(self.p)
         self.assertNotIn("pcb", state["review"])
-        self.assertEqual(state["artifacts"]["pinmap"]["by"], "sch-pcb")  # 내용이 같아도(False) 기록 성공
+        self.assertEqual(state["artifacts"]["pinmap"]["by"], "sch")  # 내용이 같아도(False) 기록 성공
         self.assertNotIn("pcb", self.ready())
 
     def test_rerun_missing_gives_keeps_review(self):
@@ -1517,7 +1517,7 @@ class CliTest(unittest.TestCase):
         self.p = _tmp_project()
         self.agents_dir = self.p.parent / "agents"
         self.agents_dir.mkdir()
-        (self.agents_dir / "sch-pcb.md").write_text("시험", encoding="utf-8")
+        (self.agents_dir / "sch.md").write_text("시험", encoding="utf-8")
         for rel in ("00-Spec/spec.yaml", "01-Case/03-PCB/outline.dxf"):
             (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.p / rel).write_text("x\n", encoding="utf-8")
@@ -1535,7 +1535,7 @@ class CliTest(unittest.TestCase):
         r = self.bus("post", "--topic", "sch.netlist", "--from", "user", "--goal", "시험",
                      "--input", "spec=00-Spec/spec.yaml", "--input", "interface=01-Case/03-PCB/outline.dxf")
         self.assertEqual(r.returncode, 0, r.stderr)
-        r = self.bus("run", "--agents", "sch-pcb", "--fake", "--once")
+        r = self.bus("run", "--agents", "sch", "--fake", "--once")
         self.assertEqual(r.returncode, 0, r.stderr)
         return r
 
@@ -1555,7 +1555,7 @@ class CliTest(unittest.TestCase):
         self.assertNotIn("Traceback", r.stderr)
         r = self.bus("answer", child["req_id"], "1", "--file", "01-Case/03-PCB/outline.dxf")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.bus("run", "--agents", "sch-pcb", "--fake", "--once").returncode, 0)
+        self.assertEqual(self.bus("run", "--agents", "sch", "--fake", "--once").returncode, 0)
         [parent] = [r for r in bus_core.list_requests(self.p) if r["topic"] == "sch.netlist"]
         self.assertEqual(parent["status"], "done")
 

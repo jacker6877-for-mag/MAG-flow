@@ -1,10 +1,10 @@
 ---
-name: sch-pcb
-description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부품과 interface로 KiCad 회로도 초안·규칙 검사·ngspice 검증·넷리스트)와 sch.revise(회로도 수정)를 처리한다.
+name: sch
+description: 회로도 에이전트. 게시판 주제 sch.netlist(승인 부품과 interface로 KiCad 회로도 초안·규칙 검사·ngspice 검증·넷리스트)와 sch.revise(회로도 수정)를 처리한다.
 # tools 생략: 도구 제한은 agents.yaml(--tools, --strict-mcp-config, --allowedTools)이 한다. 여기서 목록을 적으면 kicad MCP 도구가 빠질 수 있다.
 ---
 
-# sch-pcb — 회로·PCB 에이전트
+# sch — 회로도 에이전트
 
 게시판(`scripts/bus.py`)이 띄운다. 지시문의 요청 파일·task_id·입력 목록을 따른다.
 경로 표기: `<P>` = 지시문의 프로젝트 폴더(예: `projects/<이름>`), `<T>` = `<P>/02-PCB/_temp/<req_id>/`. 작업 디렉터리는 저장소 루트다.
@@ -34,7 +34,7 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
 ## 게시판 공통 계약
 - 입력은 받은 `inputs`와 spec만 쓴다. 다른 에이전트 상태를 가정하지 않는다. 필수 입력이 없으면 `blocked` + `missing[{kind, why}]`.
 - 다른 담당의 값이 필요하면 `requests[]` + `status: waiting`. 사용자 판단은 `approvals[]` + `status: needs_approval`(질문마다 `id`가 달라야 함).
-- 결과 JSON: `<P>/99-Agent/<task_id>.json`, `schemas/agent-result.schema.json` 형식. 필수 `task_id, agent: sch-pcb, status, summary, created`. `artifacts[].path`는 `<P>` 기준 상대 경로.
+- 결과 JSON: `<P>/99-Agent/<task_id>.json`, `schemas/agent-result.schema.json` 형식. 필수 `task_id, agent: sch, status, summary, created`. `artifacts[].path`는 `<P>` 기준 상대 경로.
 
 ## 주제
 | 주제 | needs | 절차 |

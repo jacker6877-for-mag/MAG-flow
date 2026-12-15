@@ -10,7 +10,7 @@ import yaml
 from scripts import spice_model as sm
 
 SCRIPT = Path(__file__).with_name("spice_model.py")
-LIB = ".subckt X_DS IN GND EN OUT params: VOUT_NOM=3.3 VOUT_ACC=0 RDO=0.43\n.ends\n"
+LIB = ".subckt X_DS IN GND EN OUT params: VOUT_NOM=3.3 VOUT_ACC=1.5 RDO=0.43\n.ends\n"
 
 
 def row(i, **kw):
@@ -70,7 +70,7 @@ class LintTest(unittest.TestCase):
         self.assertEqual(self.lint(), [])
 
     def test_param_value_differs_from_row(self):
-        p = self.lint(model=lambda m: m["params"]["VOUT_NOM"].update(typ=3.31))
+        p = self.lint(model=lambda m: m["params"]["VOUT_NOM"].update(typ=3.31), lib=LIB.replace("VOUT_NOM=3.3", "VOUT_NOM=3.31"))
         self.assertEqual(len(p), 1)
         self.assertIn("VOUT_NOM", p[0])
         self.assertIn("vout_nom", p[0])
@@ -82,7 +82,7 @@ class LintTest(unittest.TestCase):
         self.assertTrue(self.lint(model=lambda m: m["params"]["VOUT_NOM"].update(rows=[])))
 
     def test_derive_allows_different_value(self):
-        self.assertEqual(self.lint(model=lambda m: m["params"]["RDO"].update(typ=9.9)), [])
+        self.assertEqual(self.lint(model=lambda m: m["params"]["RDO"].update(typ=9.9), lib=LIB.replace("RDO=0.43", "RDO=9.9")), [])
         self.assertTrue(self.lint(model=lambda m: m["params"]["RDO"].update(derive="")))
 
     def test_row_without_page(self):
@@ -108,9 +108,72 @@ class LintTest(unittest.TestCase):
         def bad_rows(e): e["rows"] = "x"
         def bad_params(m): m["params"] = []
         def bad_row_item(e): e["rows"] = ["x"]
-        for kw in ({"extract": bad_rows}, {"model": bad_params}, {"extract": bad_row_item}, {"model": ["x"]}):
-            with self.subTest(kw=list(kw)):
-                self.assertTrue(self.lint(**kw))
+        for kw, text in (({"extract": bad_rows}, "rows가 비었거나 목록이 아님"), ({"model": bad_params}, "params가 매핑이 아님"),
+                         ({"extract": bad_row_item}, "rows[0]가 매핑이 아님"), ({"model": ["x"]}, "model.yaml 최상위가 매핑이 아님")):
+            with self.subTest(text=text):
+                self.assertTrue(any(text in x for x in self.lint(**kw)), text)
+
+    def has(self, text, **kw):
+        p = self.lint(**kw)
+        self.assertTrue(any(text in x for x in p), (text, p))
+        return p
+
+    def test_non_string_row_ids(self):
+        for bad in ([[1]], [{"a": 1}], [5]):
+            with self.subTest(rows=bad):
+                p = self.has("extract에 없는 id", model=lambda m: m["params"]["VOUT_NOM"].update(rows=bad))
+                self.assertEqual(len(p), 1)
+
+    def test_nan_inf(self):
+        for v in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(v=v):
+                self.has("숫자가 아님", extract=lambda e: e["rows"][0].update(typ=v))
+                self.has("points", extract=lambda e: e["curves"][0].update(points=[[1, v], [2, 3]]))
+                self.has("RDO.typ가 유한한 숫자가 아님", model=lambda m: m["params"]["RDO"].update(typ=v))
+
+    def test_unreadable_lib_exit_2(self):
+        d = make(self.tmp)
+        (d / "model.lib").write_bytes(b"\xff\xfe\x00")
+        self.assertTrue(any("model.lib를 읽을 수 없음" in x for x in sm.lint(d)))
+        r = subprocess.run([sys.executable, str(SCRIPT), "lint", str(d)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 2)
+
+    def test_yaml_syntax_error_exit_2(self):
+        d = make(self.tmp)
+        (d / "extract.yaml").write_text("a: [1, 2\n", encoding="utf-8")
+        r = subprocess.run([sys.executable, str(SCRIPT), "lint", str(d)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 2)
+
+    def test_derive_not_string(self):
+        self.has("비어 있지 않은 문자열", model=lambda m: m["params"]["RDO"].update(derive=123))
+
+    def test_case_duplicate_params(self):
+        self.has("대소문자만 다르게 중복", model=lambda m: m["params"].update(vout_nom=dict(m["params"]["VOUT_NOM"])))
+
+    def test_comment_not_declaration(self):
+        self.has("params에 rdo= 이 없음", lib=LIB.replace(" RDO=0.43", " ; RDO=0.43"))
+
+    def test_subckt_default(self):
+        self.has("VOUT_NOM의 기본값", lib=LIB.replace("VOUT_NOM=3.3", "VOUT_NOM=3.4"))
+        self.has("VOUT_NOM의 기본값", lib=LIB.replace("VOUT_NOM=3.3", "VOUT_NOM={3.3}"))
+        self.has("VOUT_NOM의 기본값", lib=LIB.replace("VOUT_NOM=3.3", "VOUT_NOM=3.3m"))
+
+    def test_subckt_default_equals_min_when_typ_null(self):
+        self.assertEqual(self.lint(lib=LIB.replace("VOUT_ACC=1.5", "VOUT_ACC=-1.5")), [])
+
+    def test_file_must_be_model_lib(self):
+        self.has("model.lib여야", model=lambda m: m.update(file="other.lib"))
+
+    def test_limits_required(self):
+        self.has("limits 키 없음", model=lambda m: m.pop("limits"))
+        self.assertEqual(self.lint(model=lambda m: m.update(limits=[])), [])
+
+    def test_row_shape_rules(self):
+        self.has("table이", extract=lambda e: e["rows"][0].update(table="bogus"))
+        self.has("unit이 비었음", extract=lambda e: e["rows"][0].update(unit=""))
+        self.has("id 중복", extract=lambda e: e["rows"][1].update(id="vout_nom"))
+        self.has("숫자가 아님", extract=lambda e: e["rows"][0].update(typ=True))
+        self.has("mpn", model=lambda m: m.update(mpn="Y"))
 
     def test_cli_exit_codes(self):
         def run(d):

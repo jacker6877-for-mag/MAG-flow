@@ -71,11 +71,13 @@ check: null               # spice_model.py check만 쓴다
 #### `lint` — `python scripts/spice_model.py lint <ds 폴더>`
 문제를 한 줄씩 출력하고, 없으면 `정상`. 종료 코드 0 정상, 1 문제 있음, 2 폴더·파일을 못 읽음.
 1. `extract.yaml`·`model.yaml`·`model.lib` 중 없는 파일 (`checks.yaml`이 없는 것은 문제가 아니다).
-2. `extract`: `mpn`·`datasheet.doc`·`datasheet.file` 없음, `rows` 비었음, `id` 중복·누락(`curves`와도), `table`이 다섯 값이 아님, `page`가 1 이상의 정수가 아님, `unit` 빈칸(단위 없는 값은 `"-"`), `min`·`typ`·`max`가 모두 `null`이거나 숫자가 아님, `curves.points`가 숫자 쌍 2개 이상이 아님.
-3. `model`: `mpn`이 `extract`와 다름, `subckt`·`file` 없음, `pins` 빔.
-4. `params` 각 항목: `rows`가 비었거나 `extract`에 없는 id, `min`·`typ`·`max`가 모두 없음. `derive`가 없으면 `rows`는 표 줄 하나여야 하고 `null`이 아닌 값은 그 줄의 같은 칸과 같아야 한다(`abs(a-b) <= 1e-9*max(1,abs(b))`). `derive`가 있으면 빈 문자열이 아니어야 한다(값은 대조하지 않는다).
-5. `model.lib`: `.subckt <subckt>` 줄이 없음, 핀 개수가 `pins`와 다름, `params:` 뒤의 `이름=`이 `model.yaml`의 `params`와 일치하지 않음(양쪽 모두, 대소문자 구분 없음, `+` 이어짐 줄 포함).
-6. `limits`가 목록이 아님 (빈 목록은 허용).
+2. `extract`: `mpn`·`datasheet.doc`·`datasheet.file` 없음, `rows` 비었음, `id` 중복·누락(`curves`와도), `table`이 다섯 값이 아님, `page`가 1 이상의 정수가 아님, `unit` 빈칸(단위 없는 값은 `"-"`), `min`·`typ`·`max`가 모두 `null`이거나 숫자가 아님(NaN·±inf·`bool` 포함), `curves.points`가 숫자 쌍 2개 이상이 아님.
+3. `model`: `mpn`이 `extract`와 다름, `subckt` 없음, `file`이 `model.lib`가 아님, `pins` 빔.
+4. `params` 각 항목: `rows`가 비었거나 `extract`에 없는 id, `min`·`typ`·`max`가 모두 없거나 유한한 숫자가 아님, 이름이 대소문자만 다르게 중복. `derive`가 없으면 `rows`는 표 줄 하나여야 하고 `null`이 아닌 값은 그 줄의 같은 칸과 같아야 한다(`abs(a-b) <= 1e-9*max(1,abs(b))`). `derive`가 있으면 비어 있지 않은 문자열이어야 한다(값은 대조하지 않는다).
+5. `model.lib`: `.subckt <subckt>` 줄이 없음, 핀 개수가 `pins`와 다름, `params:` 뒤의 `이름=`이 `model.yaml`의 `params`와 일치하지 않음(양쪽 모두, 대소문자 구분 없음, `+` 이어짐 줄 포함, `;` 뒤 주석은 선언이 아님). 또 `.subckt` 줄의 기본값(`NAME=값`)은 `float()`로 읽히는 평범한 숫자(식·중괄호·SI 접미사 불가)여야 하고, `typ`와 같아야 한다(`typ`가 없으면 `min` 또는 `max`와 같음, 같은 허용 오차).
+6. `limits` 키가 없거나 목록이 아님 (빈 목록은 허용).
+
+lint는 `model.lib` 본문에 직접 쓴 숫자를 검사하지 않는다. 모델 검수자는 본문을 읽고, 0·1이나 명시한 수렴 보조값이 아닌 모든 숫자가 선언된 파라미터를 통해서만 들어오는지 확인해야 한다.
 
 ## 명령
 - 등록: `python scripts/spice_run.py register --mpn <mpn> --file <모델> --url <주소> [--official] [--spiceinit "<한 줄>"]`

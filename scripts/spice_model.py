@@ -4,6 +4,7 @@ lint: 모델의 모든 값이 쪽 번호 있는 추출 줄에서 왔는지 기�
 종료 코드(lint): 0 = 정상, 1 = 문제 있음, 2 = 폴더·파일을 못 읽음
 """
 import argparse
+import math
 import re
 import sys
 from pathlib import Path
@@ -35,15 +36,11 @@ def _blank(x):
 
 
 def _num(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
 def _page_ok(pg):
     return isinstance(pg, int) and not isinstance(pg, bool) and pg >= 1
-
-
-def _dicts(x):
-    return [i for i in x if isinstance(i, dict)] if isinstance(x, list) else []
 
 
 def _extract_problems(ex):
@@ -116,25 +113,28 @@ def _param_problems(name, p, ids, rowids):
     out, rows = [], p.get("rows")
     if not isinstance(rows, list) or not rows:
         return [f"model: {name}.rows가 비었음 (근거 줄 없는 값)"]
-    out += [f"model: {name}이 extract에 없는 id를 가리킴: {r!r}" for r in rows if not isinstance(r, str) or r not in ids]
+    out += [f"model: {name}이 extract에 없는 id를 가리킴: {r!r}" for r in rows if not (isinstance(r, str) and r in ids)]
     vals = {k: p.get(k) for k in VALS}
     if all(v is None for v in vals.values()):
         out.append(f"model: {name}의 min·typ·max가 모두 없음")
+    out += [f"model: {name}.{k}가 유한한 숫자가 아님: {v!r}" for k, v in vals.items() if v is not None and not _num(v)]
     if "derive" in p:
         if _blank(p["derive"]):
-            out.append(f"model: {name}.derive가 빈 문자열")
+            out.append(f"model: {name}.derive는 비어 있지 않은 문자열이어야 함: {p['derive']!r}")
         return out
     if len(rows) != 1:
         return out + [f"model: {name}은 derive가 없으므로 rows가 하나여야 함"]
-    if rows[0] not in rowids:
+    if not (isinstance(rows[0], str) and rows[0] in rowids):
         # 없는 id는 위에서 이미 보고했고, 곡선은 값 대조가 불가능하다
-        return out + ([f"model: {name}은 derive 없이 곡선 {rows[0]}을 가리킴 (표 줄만 가능)"] if rows[0] in ids else out)
+        if isinstance(rows[0], str) and rows[0] in ids:
+            out.append(f"model: {name}은 derive 없이 곡선 {rows[0]}을 가리킴 (표 줄만 가능)")
+        return out
     row = ids[rows[0]]
     for k, v in vals.items():
         b = row.get(k)
-        if v is None:
+        if v is None or not _num(v):
             continue
-        if not (_num(v) and _num(b) and abs(v - b) <= 1e-9 * max(1, abs(b))):
+        if not (_num(b) and abs(v - b) <= 1e-9 * max(1, abs(b))):
             out.append(f"model: {name}.{k}={v!r}이 줄 {rows[0]}의 {k}={b!r}과 다름")
     return out
 
@@ -145,11 +145,11 @@ def _lib_problems(text, model):
     for i, ln in enumerate(lines):
         t = ln.split()
         if len(t) >= 2 and t[0].lower() == ".subckt" and t[1].lower() == str(sub).lower():
-            toks = ln.split()
+            toks = ln.split(";")[0].split()  # ';' 뒤는 주석
             for nxt in lines[i + 1:]:
                 if not nxt.lstrip().startswith("+"):
                     break
-                toks += nxt.lstrip()[1:].split()
+                toks += nxt.lstrip()[1:].split(";")[0].split()
             break
     else:
         return [f"model.lib: .subckt {sub} 줄이 없음"]
@@ -159,10 +159,26 @@ def _lib_problems(text, model):
     pins = model.get("pins")
     if len(head.split()) != (len(pins) if isinstance(pins, list) else -1):
         out.append(f"model.lib: .subckt 핀 {len(head.split())}개, model.yaml pins {len(pins) if isinstance(pins, list) else 0}개")
-    have = {n.lower() for n in re.findall(r"(\w+)\s*=", tail)}
-    want = {str(n).lower() for n in (model.get("params") or {})} if isinstance(model.get("params"), dict) else set()
+    defaults = {n.lower(): v for n, v in re.findall(r"(\w+)\s*=\s*(\S+)", tail)}
+    have = set(defaults)
+    params = model.get("params") if isinstance(model.get("params"), dict) else {}
+    want = {str(n).lower() for n in params}
     out += [f"model.lib: params에 {n}= 이 없음" for n in sorted(want - have)]
     out += [f"model.lib: .subckt에만 있는 파라미터 {n} (model.yaml에 없음)" for n in sorted(have - want)]
+    for n, pr in params.items():
+        v = defaults.get(str(n).lower())
+        if v is None or not isinstance(pr, dict):
+            continue
+        try:
+            d = float(v)
+            if not math.isfinite(d):
+                raise ValueError
+        except ValueError:
+            out.append(f"model.lib: {n}의 기본값 {v!r}이 숫자가 아님 (식·중괄호·SI 접미사 불가)")
+            continue
+        ref = [pr.get("typ")] if pr.get("typ") is not None else [pr.get("min"), pr.get("max")]
+        if not any(_num(r) and abs(d - r) <= 1e-9 * max(1, abs(r)) for r in ref):
+            out.append(f"model.lib: {n}의 기본값 {v}이 model.yaml의 {'typ' if pr.get('typ') is not None else 'min·max'}와 다름")
     return out
 
 
@@ -187,15 +203,21 @@ def lint(ds_dir):
     if isinstance(d["extract"], dict) and m.get("mpn") != d["extract"].get("mpn"):
         out.append(f"model: mpn {m.get('mpn')!r}이 extract의 {d['extract'].get('mpn')!r}과 다름")
     out += [f"model: {k} 없음" for k in ("subckt", "file") if _blank(m.get(k))]
+    if not _blank(m.get("file")) and m["file"] != "model.lib":
+        out.append(f"model: file은 model.lib여야 함: {m['file']!r}")
     if not isinstance(m.get("pins"), list) or not m["pins"]:
         out.append("model: pins가 비었음")
     params = m.get("params")
     if not isinstance(params, dict):
         out.append("model: params가 매핑이 아님")
     else:
+        low = [str(n).lower() for n in params]
+        out += [f"model: params 이름이 대소문자만 다르게 중복: {n}" for n in sorted(set(low)) if low.count(n) > 1]
         for name, pr in params.items():
             out += _param_problems(name, pr, ids, rowids)
-    if "limits" in m and not isinstance(m["limits"], list):
+    if "limits" not in m:
+        out.append("model: limits 키 없음 (없으면 빈 목록)")
+    elif not isinstance(m["limits"], list):
         out.append("model: limits가 목록이 아님")
     if lib.is_file() and not _blank(m.get("subckt")):
         try:
@@ -219,6 +241,11 @@ def main(argv=None):
         load(args.ds_dir)
     except ValueError as e:
         print(e)
+        return 2
+    try:
+        (args.ds_dir / "model.lib").is_file() and (args.ds_dir / "model.lib").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"model.lib를 읽을 수 없음: {e}")
         return 2
     problems = lint(args.ds_dir)
     print("\n".join(problems) if problems else "정상")

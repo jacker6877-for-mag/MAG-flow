@@ -27,7 +27,55 @@ shared/spice/<mpn>/
     checks.yaml          검수 항목
     checks/<id>.cir      검수 회로 틀
 ```
-파일별 필드 설명은 이후 작업(Task 2·3)에서 채운다.
+#### `extract.yaml` — 데이터시트 표에서 옮긴 값
+```yaml
+mpn: TLV75533PDQNR
+datasheet: {doc: SBVS320, rev: "C", file: LDO_TexasInstruments_TLV75533PDQNR.pdf}
+rows:
+  - id: vout_acc            # 파일 안에서 유일
+    table: electrical       # abs_max | recommended | electrical | thermal | pin
+    param: "Output accuracy"
+    symbol: VOUT
+    conditions: "TJ = -40..125C, VIN = VOUT+0.5V..5.5V, IOUT = 1mA..500mA"
+    min: -1.5               # 없는 칸은 null
+    typ: null
+    max: 1.5
+    unit: "%"
+    page: 6                 # PDF 쪽 번호(1부터)
+curves:
+  - id: vdo_vs_iout
+    figure: "Figure 6-10"
+    page: 9
+    x: {name: IOUT, unit: mA}
+    y: {name: VDO, unit: mV}
+    conditions: "VOUT = 3.3V, TJ = 25C"
+    points: [[100, 45], [300, 130], [500, 215]]
+```
+
+#### `model.yaml` — 서브서킷 설명
+```yaml
+mpn: TLV75533PDQNR
+subckt: TLV75533PDQNR_DS
+file: model.lib
+pins: [{name: IN, number: 4}, {name: GND, number: 2}, {name: EN, number: 3}, {name: OUT, number: 1}]   # .subckt의 핀 순서
+params:
+  VOUT_NOM: {rows: [vout_nom], typ: 3.3, unit: V}
+  VOUT_ACC: {rows: [vout_acc], min: -1.5, max: 1.5, unit: "%"}
+  RDO:      {rows: [vdo_500], derive: "VDO(500mA)/0.5A", min: null, typ: 0.43, max: 0.65, unit: ohm}
+spiceinit: ""
+limits:
+  - "루프 안정성 — 내부 보상 미공개"
+check: null               # spice_model.py check만 쓴다
+```
+
+#### `lint` — `python scripts/spice_model.py lint <ds 폴더>`
+문제를 한 줄씩 출력하고, 없으면 `정상`. 종료 코드 0 정상, 1 문제 있음, 2 폴더·파일을 못 읽음.
+1. `extract.yaml`·`model.yaml`·`model.lib` 중 없는 파일 (`checks.yaml`이 없는 것은 문제가 아니다).
+2. `extract`: `mpn`·`datasheet.doc`·`datasheet.file` 없음, `rows` 비었음, `id` 중복·누락(`curves`와도), `table`이 다섯 값이 아님, `page`가 1 이상의 정수가 아님, `unit` 빈칸(단위 없는 값은 `"-"`), `min`·`typ`·`max`가 모두 `null`이거나 숫자가 아님, `curves.points`가 숫자 쌍 2개 이상이 아님.
+3. `model`: `mpn`이 `extract`와 다름, `subckt`·`file` 없음, `pins` 빔.
+4. `params` 각 항목: `rows`가 비었거나 `extract`에 없는 id, `min`·`typ`·`max`가 모두 없음. `derive`가 없으면 `rows`는 표 줄 하나여야 하고 `null`이 아닌 값은 그 줄의 같은 칸과 같아야 한다(`abs(a-b) <= 1e-9*max(1,abs(b))`). `derive`가 있으면 빈 문자열이 아니어야 한다(값은 대조하지 않는다).
+5. `model.lib`: `.subckt <subckt>` 줄이 없음, 핀 개수가 `pins`와 다름, `params:` 뒤의 `이름=`이 `model.yaml`의 `params`와 일치하지 않음(양쪽 모두, 대소문자 구분 없음, `+` 이어짐 줄 포함).
+6. `limits`가 목록이 아님 (빈 목록은 허용).
 
 ## 명령
 - 등록: `python scripts/spice_run.py register --mpn <mpn> --file <모델> --url <주소> [--official] [--spiceinit "<한 줄>"]`

@@ -37,8 +37,9 @@
 - ② 없으면 `python scripts/ds_figure.py extract <pdf> <위 경로>`로 만들고 읽는다.
 - ③ 필요한 표가 없으면 `python scripts/ds_figure.py find <pdf> "<문구>"`로 쪽을 찾고 `python scripts/ds_figure.py tables <pdf> <쪽>`. "표 없음"이면 `python scripts/ds_figure.py text <pdf> <쪽>`.
 - ④ 그림(전형 회로·핀 배치·그래프)만 `page`/`crop`으로 그림을 만들어 Read. PDF를 Read(pages)로 읽는 것은 ①~③이 모두 안 될 때 마지막 수단.
-- 한계: 칸 글자를 그대로 옮기지만 열이 어긋나는 표가 있다. `merged` 표시가 붙은 표, 한 칸에 값이 둘 이상("2.5 5.5") 든 표(Maxim 데이터시트 전부), 칸이 깨진 줄은 그 쪽을 `page`·`crop` 그림으로 열을 확인한 뒤 쓴다. `text`는 열을 보여 주지 않는다.
-- 절 이름(`title`)은 쪽 단위 추정이라 같은 쪽 표가 모든 절 아래에 복사되고 이어지는 쪽에 다른 표가 섞이기도 한다. 값의 근거는 `page`와 표의 줄이다. 기호·조건 글자는 아래첨자 때문에 흐트러질 수 있다.
+- 한계: 칸 글자는 그대로 옮기지만 열 배치는 추정이다. `unreliable: true`(명령 출력에서는 `# 주의` 줄)가 붙은 표는 그 쪽을 `page`·`crop` 그림으로 열을 확인한 뒤 쓴다(`text`는 열을 보여 주지 않는다). Maxim형 표(머리 칸에 MIN·TYP·MAX가 함께)는 항상 여기에 해당한다.
+- 표시가 없어도 판정·정격에 쓰는 값(절대 최대, 문턱, 한계)은 그 쪽의 `text` 출력에 같은 숫자와 단위가 있는지 한 번 대조한다. 근거에는 쪽 번호를 적는다.
+- `extract` 결과는 `pages`(쪽마다 표)와 `sections`(절 제목 → 쪽 번호)다. 절 제목은 쪽 단위 추정이고, 기호·조건 글자는 아래첨자 때문에 흐트러질 수 있다.
 - 표준 절 제목에 안 맞는 표(예: "ESD Ratings—JEDEC", "Pin Functions TPD4E05U06")는 `extract`가 놓치니 ③으로 읽는다.
 
 ## 출력 형식

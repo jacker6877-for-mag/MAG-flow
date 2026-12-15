@@ -867,7 +867,7 @@ def main(argv) -> int:
             for k, x in enumerate(t, 1):
                 print(f"# 표 {k} ({len(x['rows'])}줄 × {len(x['rows'][0])}칸, bbox {','.join(map(str, x['bbox']))})")
                 if x.get("unreliable"):
-                    print(f"# 주의: 이 표의 열 배치를 믿을 수 없음 ({x['reason']}) — text 명령으로 확인")
+                    print(f"# 주의: 이 표의 열 배치를 믿을 수 없음 ({x['reason']}) — page·crop 그림으로 열을 확인")
                 print("\n".join(" | ".join(r) for r in x["rows"]))
         elif cmd == "extract" and len(a) in (1, 2):
             out = _out(a[1]) if len(a) == 2 else None

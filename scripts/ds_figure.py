@@ -256,15 +256,63 @@ def _doc(pdf):
     return doc
 
 
+def _clean(x) -> str:
+    return (x or "").replace("\n", " ").strip()
+
+
+def _edges(t) -> list[float]:
+    """표 칸들의 세로 경계 x 좌표(1.5pt 안은 하나로)."""
+    xs = sorted({v for c in t.cells for v in (c[0], c[2])})
+    out = [xs[0]]
+    for x in xs[1:]:
+        if x - out[-1] > 1.5:
+            out.append(x)
+    return out
+
+
+def _split_row(pg, t, ri, edges, plain) -> list[str]:
+    """한 줄을 열 경계 기준으로 다시 놓는다. 여러 열에 걸친 칸은 그 안의 단어를 가운데 x가 속한 열로 나눈다(글자는 안 고침)."""
+    n = len(edges) - 1
+    col = lambda x: next((i for i in range(n) if x < edges[i + 1]), n - 1)
+    out = [""] * n
+    grp, g = [], 0  # 머리 줄 칸 뒤의 None은 그 칸이 옆 열까지 걸친 것
+    for k, c in enumerate(t.rows[0].cells):
+        g = k if c is not None else g
+        grp.append(g)
+    for k, c in enumerate(t.rows[ri].cells):
+        if c is None:
+            continue
+        a, b = col(c[0] + 1), col(c[2] - 1)
+        if a == b:
+            out[a] = plain[k]
+            continue
+        ws = [w for w in pg.get_text("words", clip=pymupdf_rect(c)) if c[0] <= (w[0] + w[2]) / 2 <= c[2]]
+        for i in range(a, b + 1):
+            if grp[i] == i or i == a:  # 머리 줄에서 한 칸으로 합쳐진 열들은 글을 쪼개지 않고 첫 열에 둔다
+                out[i] = " ".join(w[4] for w in sorted((w for w in ws if grp[col((w[0] + w[2]) / 2)] == grp[i]), key=lambda w: w[5:8]))
+    return out
+
+
+def pymupdf_rect(c):
+    return _pymupdf().Rect(*c)
+
+
 def _page_tables(pg) -> list[dict]:
-    """기본 전략의 find_tables만 쓴다(text 전략은 칸 밀림). 칸 글자는 그대로, 줄바꿈만 빈칸."""
+    """기본 전략의 find_tables만 쓴다(text 전략은 칸 밀림). 칸 글자는 그대로, 줄바꿈만 빈칸.
+    세로선 없는 줄은 PyMuPDF가 칸 하나로 합치므로 열 경계로 나눈다. 경계가 열 수와 안 맞으면 나누지 않고 merged 표시."""
     out = []
     for t in pg.find_tables().tables:
-        rows = [[(c or "").replace("\n", " ").strip() for c in r] for r in t.extract()]
+        ext = [[_clean(c) for c in r] for r in t.extract()]
+        edges = _edges(t)
+        ok = len(edges) - 1 == t.col_count and len(t.rows) == len(ext)
+        rows = [_split_row(pg, t, i, edges, r) for i, r in enumerate(ext)] if ok else ext
         rows = [r for r in rows if any(r)]
         if rows:
             w = max(t.col_count, max(map(len, rows)))
-            out.append({"bbox": [round(v) for v in t.bbox], "rows": [r + [""] * (w - len(r)) for r in rows]})
+            d = {"bbox": [round(v) for v in t.bbox], "rows": [r + [""] * (w - len(r)) for r in rows]}
+            if not ok:
+                d["merged"] = True
+            out.append(d)
     return out
 
 
@@ -272,11 +320,16 @@ def tables(pdf, n) -> list[dict]:
     return _page_tables(_doc(pdf)[int(n) - 1])
 
 
+def _headings(text) -> str:
+    """제목 줄만: 앞의 절 번호(또는 'Table 4-1.' 표 캡션)와 뒤의 (continued)를 뗀 줄 글. 본문에서 언급만 한 쪽은 안 잡힌다."""
+    return "\n".join(re.sub(r"\s*\((?:continued|cont\.)\)$", "", re.sub(r"^(?:table\s+)?[\d.-]+\s+", "", ln.strip().lower())) for ln in text.splitlines())
+
+
 def sections(pdf, _doc_tabs=None) -> list[dict]:
     doc, tabs = _doc_tabs or (_doc(pdf), {})
-    txt = [p.get_text().lower() for p in doc]
+    txt = [_headings(p.get_text()) for p in doc]
     tb = lambda i: tabs.setdefault(i, _page_tables(doc[i]))
-    has = lambda i: {t for t, ph in STD_SECTIONS.items() if any(x in txt[i] for x in ph)}
+    has = lambda i: {t for t, ph in STD_SECTIONS.items() if any(x in txt[i].splitlines() for x in ph)}
     out = {}
     for i in range(len(doc)):
         here = has(i)
@@ -285,13 +338,12 @@ def sections(pdf, _doc_tabs=None) -> list[dict]:
             continue  # 목차가 표로 잡힌 쪽
         for t in here:
             if tb(i):
-                pages = out.setdefault(t, [])
-                j = i
-                while len(pages) < MAX_CONT and (j == i or (j < len(doc) and tb(j) and (t in has(j) or not has(j)))):
-                    if j + 1 not in pages:
-                        pages.append(j + 1)
+                run, j = [], i
+                while len(run) < MAX_CONT and (j == i or (j < len(doc) and tb(j) and (t in has(j) or not has(j)))):
+                    run.append(j + 1)
                     j += 1
-    return [{"title": t, "pages": sorted(set(out[t]))} for t in STD_SECTIONS if t in out]
+                out.setdefault(t, set()).update(run)
+    return [{"title": t, "pages": sorted(out[t])} for t in STD_SECTIONS if t in out]
 
 
 def extract(pdf) -> dict:
@@ -732,6 +784,8 @@ def main(argv) -> int:
                 raise SystemExit(f"표 없음: p{a[1]} (text 명령으로 읽을 것)")
             for k, x in enumerate(t, 1):
                 print(f"# 표 {k} ({len(x['rows'])}줄 × {len(x['rows'][0])}칸, bbox {','.join(map(str, x['bbox']))})")
+                if x.get("merged"):
+                    print("# 주의: 열 경계를 못 찾아 합쳐진 칸을 나누지 못함 (최소·전형·최대 위치 믿을 수 없음, text로 확인)")
                 print("\n".join(" | ".join(r) for r in x["rows"]))
         elif cmd == "extract" and len(a) in (1, 2):
             out = _out(a[1]) if len(a) == 2 else None

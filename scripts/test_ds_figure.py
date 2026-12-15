@@ -331,8 +331,11 @@ def _grid_pdf(path, pages):
             nr, nc = len(g), len(g[0])
             for r in range(nr + 1):
                 pg.draw_line((x0, y0 + r * rh), (x0 + nc * cw, y0 + r * rh))
+            nov = spec.get("nov") or {}  # {줄 번호: 그 줄에서 세로선을 빼는 경계 번호들} (합쳐진 칸 흉내)
             for c in range(nc + 1):
-                pg.draw_line((x0 + c * cw, y0), (x0 + c * cw, y0 + nr * rh))
+                for r in range(nr):
+                    if c not in nov.get(r, ()):
+                        pg.draw_line((x0 + c * cw, y0 + r * rh), (x0 + c * cw, y0 + (r + 1) * rh))
             for r, row in enumerate(g):
                 for c, t in enumerate(row):
                     if t:
@@ -411,6 +414,20 @@ class TablesTest(unittest.TestCase):
             self.assertIn("쓰기 금지 경로", out)
         finally:
             shutil.rmtree(proj, ignore_errors=True)
+
+    def test_merged_cells_are_split_by_column_position(self):
+        g = [["Parameter", "Min", "Typ", "Max"], ["A", "1.0", "", "6.0"], ["B", "", "", "4"], ["C", "", "3", ""]]
+        _grid_pdf(self.dir / "m.pdf", [{"lines": ["x"], "grid": g, "nov": {1: {2, 3}, 2: {2, 3}, 3: {2, 3}}}])
+        t = d.tables(self.dir / "m.pdf", 1)
+        self.assertEqual(len(t), 1)
+        self.assertNotIn("merged", t[0])
+        self.assertEqual(t[0]["rows"], g)
+
+    def test_section_needs_heading_line(self):
+        _grid_pdf(self.dir / "h.pdf", [
+            {"lines": ["see the Electrical Characteristics table for details"], "grid": GRID},   # 본문 언급
+            {"lines": ["6.5 Electrical Characteristics (continued)"], "grid": GRID}])
+        self.assertEqual(d.sections(self.dir / "h.pdf"), [{"title": "Electrical Characteristics", "pages": [2]}])
 
     def test_scanned_pdf_is_error(self):
         doc = pymupdf.open()

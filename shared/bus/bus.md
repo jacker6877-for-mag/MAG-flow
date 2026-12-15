@@ -79,6 +79,7 @@ python scripts/bus.py run  --project <p> --agents sch,parts
 ## 회로·PCB 연동 (설계 `docs/superpowers/specs/2026-12-14-sch-pcb-agent-design.md`)
 - **sch** (`.claude/agents/sch.md`): 주제 `sch.netlist`(needs `spec, interface`, 설계의 `sch.draft`)와 `sch.revise`(needs `netlist`). `returns` 강제는 아직 없다. 결과 산출물 type은 `kicad_sch`, `netlist`(파이프라인 `schematic` 단계 gives와 같은 이름), `sch_check_json`, `blocks_yaml`. 형식 계약 `shared/contracts/sch.md`.
 - `agents.yaml`: `mcp_config: shared/bus/mcp/sch.json`(`kicad` MCP 하나), `allowed_tools`는 `mcp__kicad`, `sch_block.py`·`sch_check.py`·`spice_run.py`·`sch_symbol_check.py`·`ds_figure.py`·`backup.py`의 `Bash(python scripts/<이름>:*)`, `Bash(kicad-cli:*)`(PATH의 `C:\Program Files\KiCad\10.0\bin`).
+- **sch-verify** (주제 `sch.verify`): `sch`가 회로도를 그린 뒤 `requests[]`로 올린다. 입력은 `netlist`이고 회로도 경로는 goal에 적는다. 결과는 `sch_verdict.yaml`(`scripts/sch_verdict.py check`로 근거·해시 검사). 검증은 KiCad 묶음(`groups.kicad`)에 없다: MCP 없이 KiCad 파일을 읽기만 하므로 `sch`와 동시에 돌 수 있다. 쌍 `[sch, sch-verify]`.
 - 시험: `python -m unittest scripts.test_sch_block scripts.test_sch_check scripts.test_spice_run scripts.test_sch_symbol_check` (kicad-cli·ngspice가 없으면 해당 시험은 건너뜀).
 
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)

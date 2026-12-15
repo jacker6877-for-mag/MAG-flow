@@ -17,7 +17,7 @@ import yaml  # noqa: E402
 import bus_core  # noqa: E402
 from test_fixtures_parts import BASE, approved  # noqa: E402
 
-AGENTS = {"requirements", "main", "mech", "sch", "parts", "bom", "fw", "codex", "user"}
+AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "parts", "bom", "fw", "codex", "user"}
 
 
 class RegistryTest(unittest.TestCase):
@@ -38,7 +38,8 @@ class RegistryTest(unittest.TestCase):
 
     def test_pairs(self):
         self.assertEqual(set(self.reg["pairs"]), {
-            frozenset({"mech", "sch"}), frozenset({"sch", "parts"}), frozenset({"sch", "fw"})})
+            frozenset({"mech", "sch"}), frozenset({"sch", "parts"}), frozenset({"sch", "fw"}),
+            frozenset({"sch", "sch-verify"})})
 
     def test_owners_valid(self):
         for name, t in self.reg["topics"].items():
@@ -96,6 +97,16 @@ class RegistryTest(unittest.TestCase):
         t = self.reg["topics"]
         self.assertEqual(t["sch.netlist"], {"owner": "sch", "needs": ["spec", "interface"]})
         self.assertEqual(t["sch.revise"], {"owner": "sch", "needs": ["netlist"]})
+
+    def test_sch_verify_registered(self):
+        t, ag = self.reg["topics"]["sch.verify"], self.reg["agents"]["sch-verify"]
+        self.assertEqual(t["owner"], "sch-verify")
+        self.assertEqual(t["needs"], ["netlist"])
+        self.assertIn(frozenset({"sch", "sch-verify"}), set(self.reg["pairs"]))
+        self.assertNotIn("sch-verify", self.reg["groups"]["kicad"])
+        self.assertEqual(ag["mcp_config"], "")
+        self.assertNotIn("Edit", ag["tools"])
+        self.assertEqual(ag["model"], "opus")
 
     def test_stage_topics(self):
         t = self.reg["topics"]

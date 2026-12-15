@@ -340,6 +340,8 @@ def _grid_pdf(path, pages):
                 for c, t in enumerate(row):
                     if t:
                         pg.insert_text((x0 + c * cw + 4, y0 + r * rh + 16), t, fontsize=9)
+        for x, y, t in spec.get("words") or []:
+            pg.insert_text((x, y), t, fontsize=9)
     doc.save(str(path))
     doc.close()
 
@@ -396,8 +398,9 @@ class TablesTest(unittest.TestCase):
 
     def test_extract_yaml_and_not_found(self):
         r = d.extract(self.pdf)
-        self.assertEqual([(s["title"], s["page"]) for s in r["sections"]],
-                         [("Absolute Maximum Ratings", 2), ("Electrical Characteristics", 3), ("Electrical Characteristics", 4)])
+        self.assertEqual(r["sections"], [{"title": "Absolute Maximum Ratings", "pages": [2]},
+                                         {"title": "Electrical Characteristics", "pages": [3, 4]}])
+        self.assertEqual([p["page"] for p in r["pages"]], [2, 3, 4])
         self.assertIn("Thermal Information", r["not_found"])
         self.assertRegex(r["sha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(r["page_count"], 4)
@@ -428,6 +431,68 @@ class TablesTest(unittest.TestCase):
             {"lines": ["see the Electrical Characteristics table for details"], "grid": GRID},   # 본문 언급
             {"lines": ["6.5 Electrical Characteristics (continued)"], "grid": GRID}])
         self.assertEqual(d.sections(self.dir / "h.pdf"), [{"title": "Electrical Characteristics", "pages": [2]}])
+
+    def _tab(self, name, pages):
+        _grid_pdf(self.dir / name, pages)
+        return d.tables(self.dir / name, 1)
+
+    def test_word_on_boundary_is_whole_and_flagged(self):
+        g = [["Parameter", "Min", "Typ", "Max"], ["VIN", "", "", ""], ["IQ", "2", "3", "4"]]
+        t = self._tab("w.pdf", [{"lines": ["x"], "grid": g, "words": [(338, 240, "125")]}])[0]  # 경계 x=350을 가로지름
+        self.assertTrue(t["unreliable"])
+        self.assertIn("열 경계가 낱말을 가름", t["reason"])
+        cells = [c for r in t["rows"] for c in r]
+        self.assertIn("125", cells)
+        self.assertFalse({"12", "5"} & set(cells))
+
+    def test_unreliable_flags(self):
+        g = [["A", "1.0", "", "6.0"], ["B", "", "", "4"], ["C", "1", "2", "3"], ["D", "1", "2", "3"]]
+        everything = {r: {1, 2, 3} for r in range(4)}
+        t = self._tab("h.pdf", [{"lines": ["x"], "grid": g, "nov": everything}])
+        self.assertTrue(not t or t[0].get("unreliable"))  # 세로선도 머리 줄도 없음
+        t = self._tab("f.pdf", [{"lines": ["x"], "grid": g, "nov": {0: {2, 3}}}])[0]  # 첫 줄이 합쳐진 칸
+        self.assertIn("합쳐진 칸", t["reason"])
+        t = self._tab("a.pdf", [{"lines": ["x"], "grid": [["Parameter", "MIN TYP MAX", "", "UNIT"], ["VIN", "2.5 5.5", "", "V"], ["IQ", "1", "2", "mA"], ["X", "1", "2", "mA"]],
+                                 "nov": {0: {2, 3}, 1: {2, 3}}}])[0]
+        self.assertIn("MIN·TYP·MAX가 합쳐짐", t["reason"])
+        self.assertTrue(d._is_list([["a", ""], ["", "b"]]))  # PyMuPDF가 목록을 표로 잡는 PDF는 못 만들어 함수만 시험
+        self.assertFalse(d._is_list([["a", "1"], ["", "b"]]))
+        t = self._tab("ok.pdf", [{"lines": ["x"], "grid": GRID}])[0]
+        self.assertNotIn("unreliable", t)
+
+    def test_full_span_subheading_stays_whole(self):
+        g = [["Parameter", "Min", "Typ", "Max"], ["INPUT CURRENTS AND OTHERS HERE", "", "", ""], ["IQ", "2", "3", "4"]]
+        t = self._tab("s.pdf", [{"lines": ["x"], "grid": g, "nov": {1: {1, 2, 3}}}])[0]
+        self.assertEqual(t["rows"][1], ["INPUT CURRENTS AND OTHERS HERE", "", "", ""])
+
+    def test_heading_tails_and_prose(self):
+        for ok in ("Electrical Characteristics: VIN = 3.3 V", "6.5 Electrical Characteristics, TJ = 25C",
+                   "Electrical Characteristics (VDD = 3.3 V)", "Electrical Characteristics for VIN=5V",
+                   "ESD Ratings\u2014JEDEC Specification"):
+            self.assertIsNotNone(d._std_title(ok), ok)
+        for bad in ("Table 3 shows the Electrical Characteristics", "see the Electrical Characteristics table"):
+            self.assertIsNone(d._std_title(bad), bad)
+
+    def test_continuation_stops(self):
+        _grid_pdf(self.dir / "c.pdf", [
+            {"lines": ["Electrical Characteristics"], "grid": GRID},
+            {"lines": ["more"], "grid": GRID},                                # 이어짐
+            {"lines": ["6.6 Typical Characteristics"], "grid": GRID},         # 다른 번호 제목
+            {"lines": ["more"], "grid": GRID}])
+        self.assertEqual(d.sections(self.dir / "c.pdf"), [{"title": "Electrical Characteristics", "pages": [1, 2]}])
+        _grid_pdf(self.dir / "c2.pdf", [{"lines": ["Electrical Characteristics"], "grid": GRID},
+                                        {"lines": ["more"], "grid": [["a", "b"], ["c", "d"]]}])  # 칸 수가 다름
+        self.assertEqual(d.sections(self.dir / "c2.pdf"), [{"title": "Electrical Characteristics", "pages": [1]}])
+
+    def test_list_of_tables_page_skipped(self):
+        _grid_pdf(self.dir / "lt.pdf", [{"lines": ["List of Tables", "Electrical Characteristics"], "grid": GRID}])
+        self.assertEqual(d.sections(self.dir / "lt.pdf"), [])
+
+    def test_page_range_error(self):
+        for n in ("0", "9"):
+            rc, out = _run("tables", str(self.pdf), n)
+            self.assertEqual(rc, 1)
+            self.assertIn("쪽 번호 범위 밖", out)
 
     def test_scanned_pdf_is_error(self):
         doc = pymupdf.open()

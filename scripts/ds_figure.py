@@ -11,6 +11,8 @@
   tables <pdf> <page>                           그 쪽의 표를 줄·칸 글자로 출력 (없으면 종료 1, text로 읽을 것)
   extract <pdf> [<out.tables.yaml>]             표준 절(절대 최대 정격 등)의 표를 한 번에 YAML로 (없으면 표준 출력)
 
+알려진 한계: 값 앞의 각주 숫자, 세로로 합쳐진 칸(값이 첫 줄에만 나옴), PDF 글자 층 자체의 글리프 오류(°C가 NC 등)는 도구가 못 고친다.
+
 쓰기 경로는 projects/<p>/02-PCB/_temp/ 아래, projects/<p>/02-PCB/05-Datasheet/compare_*.html,
 projects/<p>/02-PCB/05-Datasheet/<부품 폴더>/<이름>.tables.yaml만 허용한다.
 """
@@ -270,76 +272,156 @@ def _edges(t) -> list[float]:
     return out
 
 
-def _split_row(pg, t, ri, edges, plain) -> list[str]:
-    """한 줄을 열 경계 기준으로 다시 놓는다. 여러 열에 걸친 칸은 그 안의 단어를 가운데 x가 속한 열로 나눈다(글자는 안 고침)."""
-    n = len(edges) - 1
-    col = lambda x: next((i for i in range(n) if x < edges[i + 1]), n - 1)
-    out = [""] * n
-    grp, g = [], 0  # 머리 줄 칸 뒤의 None은 그 칸이 옆 열까지 걸친 것
-    for k, c in enumerate(t.rows[0].cells):
-        g = k if c is not None else g
-        grp.append(g)
-    for k, c in enumerate(t.rows[ri].cells):
-        if c is None:
-            continue
-        a, b = col(c[0] + 1), col(c[2] - 1)
-        if a == b:
-            out[a] = plain[k]
-            continue
-        ws = [w for w in pg.get_text("words", clip=pymupdf_rect(c)) if c[0] <= (w[0] + w[2]) / 2 <= c[2]]
-        for i in range(a, b + 1):
-            if grp[i] == i or i == a:  # 머리 줄에서 한 칸으로 합쳐진 열들은 글을 쪼개지 않고 첫 열에 둔다
-                out[i] = " ".join(w[4] for w in sorted((w for w in ws if grp[col((w[0] + w[2]) / 2)] == grp[i]), key=lambda w: w[5:8]))
+HEADER_RE = re.compile(r"\b(min|typ|nom|max|unit|parameter|symbol|pin|name)\b", re.I)
+
+
+def _vlines(pg) -> list[tuple]:
+    """쪽의 세로선 (x, y0, y1). 얇은 사각형도 선으로 본다."""
+    out = []
+    for dr in pg.get_drawings():
+        for it in dr["items"]:
+            if it[0] == "l" and abs(it[1].x - it[2].x) < 1 and abs(it[1].y - it[2].y) > 3:
+                out.append((it[1].x, min(it[1].y, it[2].y), max(it[1].y, it[2].y)))
+            elif it[0] == "re" and it[1].width <= 2 and it[1].height > 3:
+                out.append(((it[1].x0 + it[1].x1) / 2, it[1].y0, it[1].y1))
     return out
 
 
-def pymupdf_rect(c):
-    return _pymupdf().Rect(*c)
+def _rebuild(t, edges, words, why) -> list[list[str]]:
+    """모든 칸을 쪽의 온전한 낱말로 다시 만든다(낱말은 자르지 않고 가운데 좌표가 속한 칸에 배정).
+    여러 열에 걸친 칸은 낱말 가운데 x가 속한 열로 나누되, 머리 줄에서 한 칸으로 합쳐진 열들은 첫 열에 그대로 둔다.
+    한 칸이 모든 열에 걸친 줄(소제목)은 첫 칸에 통째로 둔다."""
+    n = len(edges) - 1
+    col = lambda x: next((i for i in range(n) if x < edges[i + 1]), n - 1)
+    bx0, by0, bx1, by1 = t.bbox
+    inb = [w for w in words if bx0 <= (w[0] + w[2]) / 2 <= bx1 and by0 <= (w[1] + w[3]) / 2 <= by1]
+    grp, g = [], 0
+    for k, c in enumerate(t.rows[0].cells):
+        g = k if c is not None else g
+        grp.append(g)
+    join = lambda ws: " ".join(w[4] for w in sorted(ws, key=lambda w: w[5:8]))
+    used, rows = set(), []
+    for row in t.rows:
+        out = [""] * n
+        cells = [c for c in row.cells if c is not None]
+        for c in cells:
+            ws = [(i, w) for i, w in enumerate(inb) if c[0] <= (w[0] + w[2]) / 2 < c[2] and c[1] <= (w[1] + w[3]) / 2 < c[3]]
+            used.update(i for i, _ in ws)
+            ws = [w for _, w in ws]
+            if any(w[0] < c[0] - 1 or w[2] > c[2] + 1 for w in ws):
+                why.add("열 경계가 낱말을 가름")
+            a, b = col(c[0] + 1), col(c[2] - 1)
+            if a == b or (a == 0 and b == n - 1 and len(cells) == 1):
+                out[a] = join(ws)
+                continue
+            for i in range(a, b + 1):
+                if grp[i] == i or i == a:
+                    out[i] = join(w for w in ws if grp[col((w[0] + w[2]) / 2)] == grp[i])
+        rows.append(out)
+    if len(used) < len(inb):
+        why.add("칸에 안 들어간 낱말이 있음")
+    return rows
+
+
+def _is_list(rows) -> bool:
+    """줄마다 빈칸 아닌 칸이 하나뿐이면 표가 아닌 목록(글머리표 등)으로 본다."""
+    return bool(rows) and all(sum(map(bool, r)) <= 1 for r in rows)
 
 
 def _page_tables(pg) -> list[dict]:
     """기본 전략의 find_tables만 쓴다(text 전략은 칸 밀림). 칸 글자는 그대로, 줄바꿈만 빈칸.
-    세로선 없는 줄은 PyMuPDF가 칸 하나로 합치므로 열 경계로 나눈다. 경계가 열 수와 안 맞으면 나누지 않고 merged 표시."""
-    out = []
+    믿을 수 없는 표는 unreliable: true + reason을 붙인다(열 경계가 낱말을 가름 / 세로선 없고 머리 줄도 없음 /
+    머리 줄 아닌 첫 줄이 합쳐진 칸 / 열 경계가 열 수와 안 맞음)."""
+    words, vl, out = pg.get_text("words"), _vlines(pg), []
     for t in pg.find_tables().tables:
         ext = [[_clean(c) for c in r] for r in t.extract()]
-        edges = _edges(t)
-        ok = len(edges) - 1 == t.col_count and len(t.rows) == len(ext)
-        rows = [_split_row(pg, t, i, edges, r) for i, r in enumerate(ext)] if ok else ext
+        edges, why = _edges(t), set()
+        if len(edges) - 1 == t.col_count and len(t.rows) == len(ext):
+            rows = _rebuild(t, edges, words, why)
+        else:
+            rows = ext
+            why.add("열 경계가 표 열 수와 안 맞음")
+        head = bool(rows) and bool(HEADER_RE.search(" ".join(rows[0])))
+        if not head:
+            if not any(abs(x - e) <= 2 and y1 > t.bbox[1] and y0 < t.bbox[3] for x, y0, y1 in vl for e in edges[1:-1]):
+                why.add("세로선이 없고 머리 줄도 없음")
+            later = [d for r in t.rows[1:] for d in r.cells if d is not None]
+            inside = lambda c, x: c[0] + 1 < x < c[2] - 1
+            if any(inside(c, x) and any(inside(c, d[0]) or inside(c, d[2]) for d in later)
+                   for c in t.rows[0].cells if c is not None for x in edges[1:-1]):
+                why.add("머리 줄 아닌 첫 줄이 합쳐진 칸")
+        if rows and any(len(set(re.findall(r"\b(min|typ|nom|max)\b", c.lower()))) >= 2 for c in rows[0]):
+            why.add("머리 칸에 MIN·TYP·MAX가 합쳐짐")
         rows = [r for r in rows if any(r)]
+        if _is_list(rows):
+            why.add("표가 아닌 목록으로 보임")
         if rows:
             w = max(t.col_count, max(map(len, rows)))
             d = {"bbox": [round(v) for v in t.bbox], "rows": [r + [""] * (w - len(r)) for r in rows]}
-            if not ok:
-                d["merged"] = True
+            if why:
+                d["unreliable"], d["reason"] = True, "; ".join(sorted(why))
             out.append(d)
     return out
 
 
 def tables(pdf, n) -> list[dict]:
-    return _page_tables(_doc(pdf)[int(n) - 1])
+    doc = _doc(pdf)
+    if not 1 <= int(n) <= len(doc):
+        raise SystemExit(f"쪽 번호 범위 밖: {n} (1~{len(doc)})")
+    return _page_tables(doc[int(n) - 1])
 
 
-def _headings(text) -> str:
-    """제목 줄만: 앞의 절 번호(또는 'Table 4-1.' 표 캡션)와 뒤의 (continued)를 뗀 줄 글. 본문에서 언급만 한 쪽은 안 잡힌다."""
-    return "\n".join(re.sub(r"\s*\((?:continued|cont\.)\)$", "", re.sub(r"^(?:table\s+)?[\d.-]+\s+", "", ln.strip().lower())) for ln in text.splitlines())
+SEC_TAIL = re.compile(r"\s*($|[:,(—–]|- )|\s(for|at) ")
+NUM_HEAD = re.compile(r"^\d+(\.\d+)*\s+[A-Z]")
+
+
+def _std_title(line):
+    """제목 줄이면 표준 이름. 앞의 절 번호(또는 'Table 4-1.' 캡션)를 떼고 문구로 시작해, 뒤가 없거나 `:`·`,`·`(`·` for `·` at `·` - `로 이어질 때만.
+    본문 문장은 안 잡힌다. 문구만 있는 줄바꿈된 본문 줄은 오탐 위험이 남는다(알려진 한계)."""
+    ln = re.sub(r"^(?:table\s+)?[\d.-]+\s+", "", line.strip().lower())
+    for t, phs in STD_SECTIONS.items():
+        for ph in phs:
+            if ln.startswith(ph) and SEC_TAIL.match(ln[len(ph):]):
+                return t
+
+
+def _numbered_heads(pg, tabs) -> list[str]:
+    """표 밖의 '6.6 Typical ...' 같은 번호 붙은 제목 줄."""
+    out = []
+    for b in pg.get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            x0, y0, x1, y1 = ln["bbox"]
+            if any(t["bbox"][0] <= (x0 + x1) / 2 <= t["bbox"][2] and t["bbox"][1] <= (y0 + y1) / 2 <= t["bbox"][3] for t in tabs):
+                continue
+            txt = "".join(s["text"] for s in ln["spans"]).strip()
+            if NUM_HEAD.match(txt):
+                out.append(txt)
+    return out
+
+
+LIST_PAGES = {"list of tables", "list of figures", "table of contents", "contents"}
 
 
 def sections(pdf, _doc_tabs=None) -> list[dict]:
     doc, tabs = _doc_tabs or (_doc(pdf), {})
-    txt = [_headings(p.get_text()) for p in doc]
+    lines = [p.get_text().splitlines() for p in doc]
+    heads = [{_std_title(ln) for ln in ls} - {None} for ls in lines]
     tb = lambda i: tabs.setdefault(i, _page_tables(doc[i]))
-    has = lambda i: {t for t, ph in STD_SECTIONS.items() if any(x in txt[i].splitlines() for x in ph)}
+    other = lambda j, t: any(_std_title(h) != t for h in _numbered_heads(doc[j], tb(j)))
+    ncol = lambda j, k: len(tb(j)[k]["rows"][0])
     out = {}
     for i in range(len(doc)):
-        here = has(i)
-        cells = " ".join(c.lower() for t in tb(i) for r in t["rows"] for c in r)
+        here = heads[i]
+        if not here or any(ln.strip().lower() in LIST_PAGES for ln in lines[i]):
+            continue  # 제목 없음 / 목차·표 목록 쪽
+        cells = " ".join(c.lower() for t in tb(i) for r in t["rows"] for c in r) if len(here) >= 4 else ""
         if len(here) >= 4 and sum(any(x in cells for x in STD_SECTIONS[t]) for t in here) >= 4:
             continue  # 목차가 표로 잡힌 쪽
         for t in here:
             if tb(i):
                 run, j = [], i
-                while len(run) < MAX_CONT and (j == i or (j < len(doc) and tb(j) and (t in has(j) or not has(j)))):
+                while len(run) < MAX_CONT and (j == i or (j < len(doc) and tb(j) and not other(j, t) and
+                                                          (t in heads[j] or (not heads[j] and ncol(j, 0) == ncol(j - 1, -1))))):
                     run.append(j + 1)
                     j += 1
                 out.setdefault(t, set()).update(run)
@@ -349,9 +431,9 @@ def sections(pdf, _doc_tabs=None) -> list[dict]:
 def extract(pdf) -> dict:
     doc, tabs = _doc(pdf), {}
     secs = sections(pdf, (doc, tabs))
-    ent = sorted(((p, list(STD_SECTIONS).index(s["title"]), s["title"]) for s in secs for p in s["pages"]))
+    pages = sorted({p for s in secs for p in s["pages"]})
     return {"pdf": Path(pdf).name, "sha256": hashlib.sha256(Path(pdf).read_bytes()).hexdigest(), "page_count": len(doc),
-            "sections": [{"title": t, "page": p, "tables": tabs.setdefault(p - 1, _page_tables(doc[p - 1]))} for p, _, t in ent],
+            "sections": secs, "pages": [{"page": p, "tables": tabs.setdefault(p - 1, _page_tables(doc[p - 1]))} for p in pages],
             "not_found": [t for t in STD_SECTIONS if t not in {s["title"] for s in secs}]}
 
 
@@ -784,8 +866,8 @@ def main(argv) -> int:
                 raise SystemExit(f"표 없음: p{a[1]} (text 명령으로 읽을 것)")
             for k, x in enumerate(t, 1):
                 print(f"# 표 {k} ({len(x['rows'])}줄 × {len(x['rows'][0])}칸, bbox {','.join(map(str, x['bbox']))})")
-                if x.get("merged"):
-                    print("# 주의: 열 경계를 못 찾아 합쳐진 칸을 나누지 못함 (최소·전형·최대 위치 믿을 수 없음, text로 확인)")
+                if x.get("unreliable"):
+                    print(f"# 주의: 이 표의 열 배치를 믿을 수 없음 ({x['reason']}) — text 명령으로 확인")
                 print("\n".join(" | ".join(r) for r in x["rows"]))
         elif cmd == "extract" and len(a) in (1, 2):
             out = _out(a[1]) if len(a) == 2 else None
@@ -795,7 +877,7 @@ def main(argv) -> int:
             y = yaml.safe_dump(r, allow_unicode=True, sort_keys=False, width=1000)
             if out:
                 out.write_text(y, encoding="utf-8")
-                print(f"{a[1]} (절 {len({x['title'] for x in r['sections']})}개, 표 {sum(len(x['tables']) for x in r['sections'])}개, 못 찾음: {', '.join(r['not_found']) or '없음'})")
+                print(f"{a[1]} (절 {len(r['sections'])}개, 쪽 {len(r['pages'])}개, 표 {sum(len(x['tables']) for x in r['pages'])}개, 믿을 수 없는 표 {sum(bool(t.get('unreliable')) for x in r['pages'] for t in x['tables'])}개, 못 찾음: {', '.join(r['not_found']) or '없음'})")
             else:
                 print(y)
         else:

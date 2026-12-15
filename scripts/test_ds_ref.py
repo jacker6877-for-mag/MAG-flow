@@ -171,18 +171,20 @@ class LintTest(Base):
                 r["guidelines"][0].pop("min")
                 r["guidelines"][0].update(g)
             return f
-        self.has(self.lint_ref(mut(min=-3, source={"doc": "ds", "page": 1, "quote": "-5 V"}), pdfs={"ds": pdf}),
+        self.has(self.lint_ref(mut(max=5, source={"doc": "ds", "page": 1, "quote": "-5 V"}), pdfs={"ds": pdf}),
                  "수치가 quote에 없음")
         self.assertEqual(self.lint_ref(mut(min=-5, source={"doc": "ds", "page": 1, "quote": "−5 V"}),
                                        pdfs={"ds": pdf}), [])
 
     def test_lint_range_and_sign(self):
-        cases = [("3.3V-5V", 5, True), ("2.5 \u2013 5.5 V", 5.5, True), ("4.3-5.5", 5.5, True),
-                 ("VOUT \u2013 5 V", 5, True), ("-5 V", 5, True),
+        cases = [("3.3V-5V", 5, True), ("4.3-5.5", 5.5, True), ("2.5 \u2013 5.5 V", 5.5, True),
+                 ("2.5 - 5.5 V", 5.5, True), ("VOUT \u2013 5 V", 5, True), ("2.7V-5.5V", 5.5, True),
+                 ("-5 V", 5, False), ("(-5 V", 5, False), ("to -5 V", 5, False), ("\u22125 V", 5, False),
                  ("-5 V", -5, True), ("(-5 V", -5, True), ("to -5 V", -5, True), ("(\u2212 5 V", -5, True),
                  ("5 V", -5, False), ("VOUT  5 V", -5, False), ("-15 V", -5, False), ("-5.5 V", -5, False),
                  ("10.47", 0.47, False), ("10", 1, False),
-                 ("2.5 \u2013 5.5 V", -5.5, True), ("3.3V-5V", -5, True)]  # 마지막 둘: 알려진 한계(범위가 음수에 맞음)
+                 # 알려진 한계: 범위가 음수에 맞음, 앞은 띄우고 뒤는 붙인 범위의 양수 불일치
+                 ("2.5 \u2013 5.5 V", -5.5, True), ("3.3V-5V", -5, True), ("2.5 -5.5", 5.5, False)]
         for q, v, ok in cases:
             pr = self.lint_ref(lambda r: (r["guidelines"][0].update(min=v),
                                           r["guidelines"][0]["source"].update(quote=q)))

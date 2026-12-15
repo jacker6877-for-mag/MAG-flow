@@ -50,13 +50,10 @@ def _squash(s):
 
 
 def _num_in(v, q):
-    """수 v가 정규화한 quote q에 같은 부호로 있는지. 숫자에 붙은 -는 앞이 (공백 건너) 숫자면 범위, 아니면 부호."""
-    for m in re.finditer(rf"(?<![\d.]){re.escape(f'{abs(v):g}')}(?!\d|\.\d)", q):
-        i = m.start()
-        neg = i > 0 and q[i - 1] == "-" and not re.search(r"\d\s*$", q[:i - 1])
-        if neg == (v < 0):
-            return True
-    return False
+    """수 v가 정규화한 quote q에 있는지. 양수는 숫자 경계만, 음수는 - 뒤 공백 0~1개 다음에 본다.
+    부호는 확실히 가르지 못한다: 양수는 "-5"에도, 음수는 범위 "3.3v-5v"에도 맞는다."""
+    head = r"- ?" if v < 0 else r"(?<![\d.])"
+    return re.search(head + re.escape(f"{abs(v):g}") + r"(?!\d|\.\d)", q) is not None
 
 
 # ---- lint ----

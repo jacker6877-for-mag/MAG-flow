@@ -5,7 +5,7 @@
 ## 파일
 - `extract.yaml` — 표 값(`rows`, `curves`). 형식은 `shared/spice/README.md`와 같다.
 - `ref.yaml` — `mpn`, `documents`(근거 문서, 데이터시트 하나 이상), `searched`(응용 노트를 찾은 방법과 결과), `typical`(전형 회로. 없으면 `[]`와 `typical_none` 사유), `guidelines`(설계 지침: `id`, `class`, `text`, `min|typ|max`+`unit`, `source{doc,page,quote}`).
-  - `quote`는 근거를 짚는 짧은 문구(80자 이하). 수치가 있는 항목은 그 숫자가 `quote`에 같은 부호로 들어 있어야 한다. 숫자에 붙은 `-`는 그 앞이 (공백을 건너) 숫자면 범위(`4.3-5.5`, `2.5 -5.5`의 5.5는 양수), 아니면 부호(`-5 V`, `(-5 V`, `to -5 V`는 -5)다. 공백 낀 대시(`VOUT – 5 V`)의 5는 양수다.
+  - `quote`는 근거를 짚는 짧은 문구(80자 이하). 수치가 있는 항목은 그 숫자가 `quote`에 들어 있어야 한다. 양수 값은 숫자 경계만 본다(앞이 숫자·소수점이 아니고 뒤가 숫자·`.숫자`가 아님, 앞의 `-`는 보지 않음). 음수 값 `-v`는 `-` 다음 공백 0~1개 뒤에 v가 숫자 경계로 있어야 한다(`-5 V`, `(-5 V`, `to -5 V`, `(− 5 V`).
   - 전형 회로의 `conditions`는 매핑 `{이름: {min?, max?, unit}}`(숫자, min·max 중 하나 이상) 또는 생략. 글자면 문제다. 조건을 글로 남길 곳은 `conditions_note`(선택).
 - 회로 쪽 `calc.yaml` — 항목마다 `basis`(`R1` 정격, `R2` 전형 회로, `R3` 설계 지침, `R4` 계산, `R5` 참고 설계)와 `verdict`(`pass|violation|no_basis|info`). `no_basis`(근거 없음)와 `info`(사실 기록)는 통과가 아니며 `note`가 필요하다.
   - `R4`: `names`, `expr`, `compare`(`ge|le`), `limit`, `value`, `limit_value`. `expr`·`limit` 어디에도 쓰지 않은 이름은 문제다. `scale`은 0보다 큰 수. `names`의 각 이름은 셋 중 하나:
@@ -51,3 +51,4 @@ python scripts/ds_ref.py calc <calc.yaml> --ds shared/ds [--json]
 - 고른 코너가 최악인지(`typ` 표시는 사람이 볼 곳을 알려 줄 뿐이다).
 - 글로 적은 R1 관측값, R2·R3 판정 자체 — 가리킨 근거가 있는지만 본다(`backed_by` 항목이 그 조건을 실제로 다루는지도 보지 않는다).
 - quote의 뜻이 `text`·수치와 맞는지(문구가 쪽에 있는지만 본다).
+- 수치의 부호는 확실히 가르지 못한다(양수 값은 `-5`에도 맞고, 범위 표기 `3.3V-5V`는 -5에도 맞는다) — 부호가 틀린 지침은 독립 대조로 잡는다.

@@ -37,7 +37,7 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 ## 순서 (`sch.verify`)
 1. **해시 전**: `python scripts/sch_verdict.py hash <K>` → 출력 JSON을 그대로 `hashes.before`에.
 2. **넷리스트**: `kicad-cli sch export netlist --format kicadxml -o <T>/netlist.xml <최상위 회로도>`. 판정은 이 넷리스트(지금 회로도)로 한다. 입력 `netlist`(`sch`가 낸 것)는 판정에 쓰지 않는다.
-3. **범위**: `scope all`이면 모든 블록. `scope nets`이면 `prev_netlist`와 `<T>/netlist.xml`을 Read·Grep으로 읽어 넷마다(`<net … name="…">` 아래 `<node ref="…" pin="…"/>` 목록) 비교한다. 이름이 새로 생겼거나 없어졌거나 노드가 달라진 넷이 바뀐 넷이다. 그 이름을 판정 파일 `nets`에 쓰고, 그 넷에 닿는 부품이 든 블록(`blocks.yaml`의 `refs`)만 5~7을 한다(4는 언제나 전체). 바뀐 넷이 하나도 없으면 `nets`가 빌 수 없으므로 `scope: all`로 바꿔 전체를 본다.
+3. **범위**: `scope all`이면 모든 블록. `scope nets`는 `sch.revise`가 핀 재배정을 반영한 뒤의 재검증에만 쓴다(설계 6.5). 값·품번을 고친 뒤의 재검증은 넷이 바뀌지 않으므로 언제나 `scope all`이다. `scope nets`이면 `prev_netlist`와 `<T>/netlist.xml`을 Read·Grep으로 읽어 넷마다(`<net … name="…">` 아래 `<node ref="…" pin="…"/>` 목록) 비교한다. 이름이 새로 생겼거나 없어졌거나 노드가 달라진 넷이 바뀐 넷이다. 그 이름을 판정 파일 `nets`에 쓰고, 그 넷에 닿는 부품이 든 블록(`blocks.yaml`의 `refs`)만 5~7을 한다(4는 언제나 전체). 바뀐 넷이 하나도 없으면 `nets`가 빌 수 없으므로 `scope: all`로 바꿔 전체를 본다.
 4. **ERC·규칙**: `python scripts/sch_check.py <최상위 회로도> --approved <P>/02-PCB/05-Datasheet/specs --passives <passives.yaml> --rail VBUS=5.0 --rail VDD_<부하>=3.3 … -o <T>/sch_check.json`
    - 레일 넷(`VDD_*`·`VBUS`·`+BAT`)마다 `--rail`을 준다. 전압은 spec 또는 레일을 만드는 IC 데이터시트의 쪽에서 정한다(`blocks.yaml`의 값을 그대로 쓰지 않는다).
    - 종료 코드 0 = 통과, 1 = 실패. `sch_check.json`의 항목마다 판정 항목 하나: ERC는 `kind: erc`, 규칙(SCH-S·RATING 등)은 `kind: rule`, `files: [02-PCB/_temp/<req_id>/sch_check.json]`, `note`에 규칙 ID.
@@ -57,12 +57,15 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 7. **핀 후보**: goal에 `pin_candidates`가 있으면 넷마다 후보 핀이 그 기능을 실제로 할 수 있는지 MCU 데이터시트 핀 표로 대조한다(전용 기능, 딥슬립 깨움, ADC 채널, 스트래핑, 부팅 때 상태, 입력 전용). `kind: pin`. 빠진 후보가 있으면 그것도 `fail`로. 없으면 건너뛴다.
 8. **해시 후**: `python scripts/sch_verdict.py hash <K>` → `hashes.after`.
 9. **판정 파일**: `<T>/sch_verdict.yaml`을 계약 5절 형식으로 쓴다. `root`는 최상위 회로도의 `<P>` 기준 경로. `summary`는 항목 수를 센 값, `verdict`는 `fail`·`unknown`이 하나라도 있으면 `fail`.
-10. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K>`가 종료 0이 될 때까지 **판정 파일만** 고친다. 해시가 다르다고 나오면 회로도를 건드리지 말고 그 문장을 `summary`에 그대로 적는다(이 경우에도 `hashes`를 바꿔 맞추지 않는다).
+10. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K>`. 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
+    - 남은 문제가 해시 문장뿐이면(`검증 중 파일이 바뀜: …`, `검증 뒤 디스크의 파일이 after와 다름: …`) 판정 파일로는 고칠 수 없다. 거기서 멈추고 판정 파일을 그대로 둔다. `hashes`를 바꿔 맞추지 않는다.
+    - 그 밖의 문제는 고쳐 다시 돌리기를 3회까지. 그래도 남으면 멈춘다.
+    - 멈춘 경우에도 `status: done`으로 아래 artifact를 싣고, 남은 `check` 출력 문장을 `summary`와 `checks[]`(`name: sch_verdict check`, `level: hard`, `result: fail`, `detail` = 문장)에 그대로 적는다. 받는 `sch`가 `check`를 다시 돌려 통과로 치지 않는다.
 
 ## 결과
 - 결과 JSON `<P>/99-Agent/<task_id>.json`, `schemas/agent-result.schema.json` 형식. 필수 `task_id, agent: sch-verify, status, summary, created`. `artifacts[].path`는 `<P>` 기준 상대 경로.
 - `status: done` — 판정이 `fail`이어도 검증 작업은 끝난 것이다. 막힌 경우(필수 입력 없음)만 `blocked`.
-- `artifacts[]`: `{type: sch_verdict_yaml, path: 02-PCB/_temp/<req_id>/sch_verdict.yaml, summary: "verdict: <pass|fail>, pass N, fail N, unknown N"}` (게시판이 이 type을 요구한다). 같은 폴더의 `netlist.xml`(2에서 낸 것)은 남겨 둔다 — 다음 재검증의 `prev_netlist`가 된다.
+- `artifacts[]`: `{type: sch_verdict_yaml, path: 02-PCB/_temp/<req_id>/sch_verdict.yaml, summary: "verdict: <pass|fail>, pass N, fail N, unknown N"}` (게시판이 이 type을 요구한다). 같은 폴더의 `netlist.xml`(2에서 낸 것, 검증한 넷리스트의 기록)은 남겨 둔다.
 - `summary` 첫 문장: `verdict: pass|fail, pass N, fail N, unknown N`. 이어서 `check` 결과, SPICE 모델 없음 메모.
 - `checks[]`: `fail`·`unknown` 항목마다 `{name: "<id> <target>", level, result, detail}`. `level`은 L2 규칙 항목이면 `soft`, 나머지는 `hard`. `result`는 fail이면 `fail`, unknown이면 `warn`(`detail` 앞에 `unknown: <need>`). `detail` = 기대·실제 값과 근거 쪽.
 

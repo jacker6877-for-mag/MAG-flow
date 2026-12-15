@@ -58,10 +58,10 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(승인 부품�
 7. **그리기**: 아래 "도구 쓰는 법". 최상위 시트는 블록 상자와 연결선만, 블록 사이는 라벨(SCH-S10~S12).
 8. **넘기기 전 점검**: 아래 "넘기기 전 점검".
 9. **검증 요청**: 아래 "검증 요청". 통과해야 끝난다.
-10. **일괄 승인은 이번 범위가 아니다**: `parts.select` 하위 요청을 올리지 않는다. `parts_needed.yaml`과 `TBD-` 임시 심볼을 둔 채로 진행한다.
+10. **일괄 승인은 이번 범위가 아니다**: `parts.select` 하위 요청을 올리지 않는다. `parts_needed.yaml`과 `TBD-` 임시 심볼을 둔 채로 검증 요청까지 진행한다. 단 `TBD-` 임시 심볼이 하나라도 남아 있으면 검증은 통과할 수 없다(`sch-verify`가 `unknown`으로 판정). 그때는 "검증 요청"의 카드 A로 사용자에게 묻는다.
 
 ## 수정 (`sch.revise`, 설계 6.4)
-현재 KiCad 파일을 읽는다 → 잠금 확인 → `backup.py`로 백업 → 필요한 부분만 MCP로 고친다 → 넘기기 전 점검 → 검증 요청(`scope nets`, `prev_netlist`는 받은 입력 `netlist`의 경로) → 바뀐 것(부품·넷·값, 전/후)을 `summary`와 `<T>/changes.yaml`에 쓴다.
+현재 KiCad 파일을 읽는다 → 잠금 확인 → `backup.py`로 백업 → 필요한 부분만 MCP로 고친다 → 넘기기 전 점검 → 검증 요청(핀 재배정 반영이면 `scope nets`, `prev_netlist`는 받은 입력 `netlist`의 경로. 그 밖의 수정은 `scope all`) → 바뀐 것(부품·넷·값, 전/후)을 `summary`와 `<T>/changes.yaml`에 쓴다.
 사용자가 고친 부분과 요청이 충돌하면 고치지 않고 `approvals[]`로 묻는다.
 
 ## 도구 쓰는 법
@@ -86,24 +86,35 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(승인 부품�
 
 ## 넘기기 전 점검
 **이 결과는 검증이 아니다.** 뻔한 실패를 걸러 검증 왕복을 줄이는 것뿐이고, 판정은 `sch-verify`가 한다. `sch_check.py`는 **한 번**만 돌린다(L1을 고친 뒤 다시 돌려 확인하지 않는다).
-1. MCP 가독성 검사 `check_schematic_legibility`가 0건이 될 때까지 고친다(SCH-S18).
+1. MCP 가독성 검사 `check_schematic_legibility`가 0건이 될 때까지 고친다(SCH-S18). 3회까지만 고치고, 그래도 남으면 남은 건수를 `checks[]`와 `summary`에 싣는다.
 2. `python scripts/sch_check.py <root.kicad_sch> --approved <P>/02-PCB/05-Datasheet/specs --passives <T>/passives.yaml --rail VBUS=5.0 --rail VDD_<부하>=3.3 … -o <T>/sch_check.json`
    - 레일 넷(`VDD_*`·`VBUS`·`+BAT`)마다 `--rail`을 준다. 종료 코드 0 = 통과, 1 = 실패.
    - L1(ERC 오류, 빈 풋프린트)만 고친다. 전원 구동원 ERC는 실제 입력(USB·배터리 커넥터)마다 `PWR_FLAG` 하나로 해결한다.
    - L2는 고치지 않아도 되지만, 일부러 어긴 규칙은 규칙 ID와 사유를 `blocks.yaml`의 `deviations`에 쓴다.
-   - `TBD-` 임시 심볼은 "승인 대기"(info)로 나온다. 정상이다.
+   - `TBD-` 임시 심볼은 "승인 대기"(info)로 나온다. 점검에서는 정상이지만, 검증에서는 `unknown`이 되어 통과하지 못한다.
 3. 넷리스트: `kicad-cli sch export netlist --format kicadxml -o <T>/netlist.xml <root.kicad_sch>`.
 
 ## 검증 요청
 1. 결과 JSON에 하위 요청을 싣고 `status: waiting`으로 끝낸다:
    `requests: [{topic: sch.verify, inputs: [{kind: netlist, path: 02-PCB/_temp/<req_id>/netlist.xml}], goal: "<최상위 회로도 경로>, passives <경로>, blocks <경로>, [pin_candidates <경로>], scope all"}]`
    - goal의 경로는 `<P>` 기준. `pin_candidates`는 있을 때만.
-   - 재검증은 `scope all` 대신 `scope nets, prev_netlist <경로>`. 이전 넷리스트는 지난 판정 파일과 같은 폴더의 `netlist.xml`(`sch-verify`가 검증한 넷리스트), `sch.revise`의 첫 요청이면 받은 입력 `netlist`.
-2. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 `<하위 req_id> sch.verify <상태> <결과 JSON 경로>` 줄에서 결과 JSON을 Read한다. `artifacts[]`의 `type: sch_verdict_yaml` 항목의 `path`(`<P>` 기준)가 판정 파일이다. 상태가 `done`이 아니거나 그 항목이 없으면 검증을 통과하지 않은 것이다: `summary`에 그대로 적고 `approvals[]` + `status: needs_approval`로 사용자 판단을 구한다.
-3. `python scripts/sch_verdict.py check <판정 파일> --base <P> --project-dir <K>`의 종료 코드가 0인지 본다. 0이 아니면(형식 오류·해시 다름) 회로도도 판정 파일도 고치지 말고 출력 문장을 `summary`에 그대로 적고 `approvals[]` + `status: needs_approval`.
-4. 판정 파일의 `verdict: fail`이면 `fail`·`unknown` 항목을 고친다(`need`가 사용자 자료이면 `approvals[]`로 묻는다). 고친 뒤 넘기기 전 점검 → 다시 1(재검증, `scope nets`).
-5. `verdict: pass`이면 단계 백업 `python scripts/backup.py backup <P>/02-PCB PCB_schematic 04-Project/<프로젝트명>` → `blocks.yaml`의 블록마다 `verify`에 판정 파일 경로 → 아래 "결과"대로 `done`.
-- **`verdict: pass` 없이 `netlist`를 `artifacts`에 싣지 않는다.** 검증을 통과하지 않은 넷리스트는 단계 산출물이 아니다.
+   - 재검증도 언제나 `scope all`이다. 값·품번·부품을 고친 뒤에는 넷이 바뀌지 않으므로 `scope nets`로는 고친 블록이 다시 검증되지 않는다.
+   - 예외는 하나: `sch.revise`가 핀 재배정을 반영한 뒤의 검증만 `scope all` 대신 `scope nets, prev_netlist <경로>`(설계 6.5). `prev_netlist`는 받은 입력 `netlist`의 경로. 그 검증이 `fail`이어서 고친 뒤의 재검증은 다시 `scope all`.
+2. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 `<하위 req_id> sch.verify <상태> <결과 JSON 경로>` 줄에서 결과 JSON을 Read한다. `artifacts[]`의 `type: sch_verdict_yaml` 항목의 `path`(`<P>` 기준)가 판정 파일이다. 상태가 `done`이 아니거나 그 항목이 없으면 통과하지 않은 것이다 → 아래 카드 B.
+3. `python scripts/sch_verdict.py check <판정 파일> --base <P> --project-dir <K>`의 종료 코드가 0인지 본다. 0이 아니면(형식 오류·해시 다름) 회로도도 판정 파일도 고치지 말고 출력 문장을 `summary`에 그대로 적는다 → 아래 카드 B.
+4. 판정 파일의 `verdict: fail`이면:
+   - `fail` 항목과, 에이전트가 풀 수 있는 `unknown` 항목(빠진 데이터시트를 `05-Datasheet/`에 받기 등)을 고친다 → 넘기기 전 점검 → 다시 1(`scope all`).
+   - 사용자만 줄 수 있는 것이 남으면(`TBD-` 부품 승인, `need`가 사용자 자료) → 아래 카드 A.
+5. `verdict: pass`이고 3이 0이면 단계 백업 `python scripts/backup.py backup <P>/02-PCB PCB_schematic 04-Project/<프로젝트명>` → `blocks.yaml`의 블록마다 `verify`에 판정 파일 경로 → 아래 "결과"대로 `done`.
+
+**카드** (`approvals[]` + `status: needs_approval`, 형식은 `schemas/agent-result.schema.json`의 `{id, question, options}`):
+- 카드 A `{id: sch-verify-need, question: "<남은 항목 id·target·need 목록>", options: ["자료·부품을 준다 (메모에 경로·품번)", "보류"]}`
+- 카드 B `{id: sch-verify-error, question: "<하위 요청 상태 또는 check 출력 문장>", options: ["다시 검증 요청", "보류"]}`
+- 답은 재개 지시문의 "사용자 답: [<id>] <선택지>"와 "사용자 메모: …"로 온다.
+  - A의 "자료·부품을 준다": 메모의 자료·품번으로 고친다 → 넘기기 전 점검 → 다시 1(`scope all`). B의 "다시 검증 요청": 다시 1(`scope all`).
+  - 그 밖의 답(보류, 메모 없음, 메모로 풀리지 않음): `status: blocked` + `missing: [{kind: <TBD 분류 또는 자료 이름>, why: "<판정 항목 id>: <need>"}]`로 끝낸다.
+
+**어떤 답이 와도** `verdict: pass`이고 `sch_verdict.py check`가 종료 0인 판정 파일 없이는 `done`을 내지 않고 `netlist`를 `artifacts`에 싣지 않는다. 검증을 통과하지 않은 넷리스트는 단계 산출물이 아니다.
 
 ## 결과
 - `artifacts[]` (`path`는 `<P>` 기준):

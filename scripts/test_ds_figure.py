@@ -1,8 +1,11 @@
 """ds_figure.py 시험 (설계 18장). 실행: python scripts/test_ds_figure.py
 PDF가 필요한 시험은 PyMuPDF가 없으면 건너뛴다."""
+import contextlib
+import io
 import json
 import shutil
 import sys
+import tempfile
 import unittest
 import uuid
 from pathlib import Path
@@ -313,6 +316,111 @@ class PdfFlowTest(unittest.TestCase):
         got = d.write_specs(self.proj, "02-PCB/05-Datasheet/pv.yaml")
         self.assertEqual(got, ["02-PCB/05-Datasheet/specs/A.yaml"])
         self.assertEqual(yaml.safe_load((self.proj / got[0]).read_text(encoding="utf-8"))["source"], "compare_R-1_LDO.html")
+
+
+def _grid_pdf(path, pages):
+    """시험용 PDF. pages: [{"lines": [제목 글자…], "grid": 줄×칸 글자 목록 또는 None}]. 격자는 draw_line으로 그린다."""
+    doc = pymupdf.open()
+    for spec in pages:
+        pg = doc.new_page()
+        for i, t in enumerate(spec.get("lines") or []):
+            pg.insert_text((50, 60 + 14 * i), t, fontsize=11)
+        g = spec.get("grid")
+        if g:
+            x0, y0, cw, rh = 50, 200, 100, 24
+            nr, nc = len(g), len(g[0])
+            for r in range(nr + 1):
+                pg.draw_line((x0, y0 + r * rh), (x0 + nc * cw, y0 + r * rh))
+            for c in range(nc + 1):
+                pg.draw_line((x0 + c * cw, y0), (x0 + c * cw, y0 + nr * rh))
+            for r, row in enumerate(g):
+                for c, t in enumerate(row):
+                    if t:
+                        pg.insert_text((x0 + c * cw + 4, y0 + r * rh + 16), t, fontsize=9)
+    doc.save(str(path))
+    doc.close()
+
+
+GRID = [["Parameter", "Min", "Typ", "Max"], ["VIN", "1.0", "", "6.0"], ["IQ", "2", "3", "4"]]
+STD = ["Absolute Maximum Ratings", "Recommended Operating Conditions", "Thermal Information",
+       "Electrical Characteristics", "Pin Functions"]
+
+
+def _run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = d.main(list(argv))
+    return rc, out.getvalue() + err.getvalue()
+
+
+@unittest.skipIf(pymupdf is None, "PyMuPDF 없음")
+class TablesTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.pdf = self.dir / "t.pdf"
+        _grid_pdf(self.pdf, [
+            {"lines": STD},  # 목차: 표 없음
+            {"lines": ["Absolute Maximum Ratings"], "grid": GRID},
+            {"lines": ["Electrical Characteristics"], "grid": GRID},
+            {"lines": ["Electrical Characteristics (continued)"], "grid": GRID},
+        ])
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_tables_rows_and_empty_cells(self):
+        t = d.tables(self.pdf, 1 + 1)
+        self.assertEqual(len(t), 1)
+        rows = t[0]["rows"]
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(len(r) == 4 for r in rows))
+        self.assertEqual(rows[1], ["VIN", "1.0", "", "6.0"])
+        self.assertEqual(rows[2], ["IQ", "2", "3", "4"])
+
+    def test_tables_none(self):
+        self.assertEqual(d.tables(self.pdf, 1), [])
+        rc, out = _run("tables", str(self.pdf), "1")
+        self.assertEqual(rc, 1)
+        self.assertIn("표 없음", out)
+        rc, out = _run("tables", str(self.pdf), "2")
+        self.assertEqual(rc, 0)
+        self.assertIn("# 표 1 (3줄 × 4칸", out)
+        self.assertIn("VIN | 1.0 |  | 6.0", out)
+
+    def test_sections_skip_toc_and_follow_continued(self):
+        got = {s["title"]: s["pages"] for s in d.sections(self.pdf)}
+        self.assertEqual(got, {"Absolute Maximum Ratings": [2], "Electrical Characteristics": [3, 4]})
+
+    def test_extract_yaml_and_not_found(self):
+        r = d.extract(self.pdf)
+        self.assertEqual([(s["title"], s["page"]) for s in r["sections"]],
+                         [("Absolute Maximum Ratings", 2), ("Electrical Characteristics", 3), ("Electrical Characteristics", 4)])
+        self.assertIn("Thermal Information", r["not_found"])
+        self.assertRegex(r["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(r["page_count"], 4)
+
+    def test_extract_cli_writes_allowed_path(self):
+        proj = d.REPO / "projects" / f"_dsfig_t_{uuid.uuid4().hex[:8]}"
+        ds = proj / "02-PCB" / "05-Datasheet" / "X1"
+        try:
+            rc, out = _run("extract", str(self.pdf), str(ds / "X1.tables.yaml"))
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(yaml.safe_load((ds / "X1.tables.yaml").read_text(encoding="utf-8"))["page_count"], 4)
+            rc, out = _run("extract", str(self.pdf), str(ds / "other.yaml"))
+            self.assertEqual(rc, 1)
+            self.assertIn("쓰기 금지 경로", out)
+        finally:
+            shutil.rmtree(proj, ignore_errors=True)
+
+    def test_scanned_pdf_is_error(self):
+        doc = pymupdf.open()
+        doc.new_page()
+        doc.save(str(self.dir / "s.pdf"))
+        for cmd in (("tables", str(self.dir / "s.pdf"), "1"), ("extract", str(self.dir / "s.pdf"))):
+            rc, out = _run(*cmd)
+            self.assertEqual(rc, 1)
+            self.assertIn("글자 없음", out)
+
 
 if __name__ == "__main__":
     unittest.main()

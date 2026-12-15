@@ -8,10 +8,14 @@
   verify <compare.yaml>                         칸마다 원문 문구가 PDF 해당 쪽에 있는지 + 필수 항목 → verify.json
   diff   <compare.yaml> <codex_compare.yaml>    Codex 독립 추출과 칸마다 대조 → diff.json
   html   <compare.yaml> <out.html>              비교표 HTML (verify·diff 결과 필요)
+  tables <pdf> <page>                           그 쪽의 표를 줄·칸 글자로 출력 (없으면 종료 1, text로 읽을 것)
+  extract <pdf> [<out.tables.yaml>]             표준 절(절대 최대 정격 등)의 표를 한 번에 YAML로 (없으면 표준 출력)
 
-쓰기 경로는 projects/<p>/02-PCB/_temp/ 아래와 projects/<p>/02-PCB/05-Datasheet/compare_*.html만 허용한다.
+쓰기 경로는 projects/<p>/02-PCB/_temp/ 아래, projects/<p>/02-PCB/05-Datasheet/compare_*.html,
+projects/<p>/02-PCB/05-Datasheet/<부품 폴더>/<이름>.tables.yaml만 허용한다.
 """
 import base64
+import hashlib
 import html as H
 import json
 import os
@@ -30,7 +34,7 @@ KINDS = ("min", "typ", "max")
 # ---- 경로·입력 ----
 
 def _out_ok(p: Path) -> bool:
-    """쓰기 허용 경로: projects/*/02-PCB/_temp/** 또는 projects/*/02-PCB/05-Datasheet/compare_*.html."""
+    """쓰기 허용 경로: projects/*/02-PCB/_temp/**, 05-Datasheet/compare_*.html, 05-Datasheet/<부품 폴더>/*.tables.yaml."""
     p = p.resolve()
     try:
         rel = p.relative_to((REPO / "projects").resolve()).parts
@@ -38,7 +42,8 @@ def _out_ok(p: Path) -> bool:
         return False
     if len(rel) < 4 or rel[1] != "02-PCB" or ".." in rel:
         return False
-    return rel[2] == "_temp" or (rel[2] == "05-Datasheet" and len(rel) == 4 and re.fullmatch(r"compare_[\w-]+\.html", rel[3]))
+    return (rel[2] == "_temp" or (rel[2] == "05-Datasheet" and len(rel) == 4 and re.fullmatch(r"compare_[\w-]+\.html", rel[3]))
+            or (rel[2] == "05-Datasheet" and len(rel) == 5 and rel[4].endswith(".tables.yaml")))
 
 
 def _out(path) -> Path:
@@ -227,6 +232,75 @@ def crop(pdf, n, box, out, dpi=200) -> str:
     x0, y0, x1, y1 = (float(v) for v in str(box).split(","))
     pm.open(pdf)[int(n) - 1].get_pixmap(dpi=int(dpi), clip=pm.Rect(x0, y0, x1, y1)).save(str(_out(out)))
     return str(out)
+
+
+# ---- 표 추출: tables·sections·extract ----
+
+STD_SECTIONS = {  # 표준 이름: 찾는 문구(소문자)
+    "Absolute Maximum Ratings": ("absolute maximum ratings",),
+    "ESD Ratings": ("esd ratings",),
+    "Recommended Operating Conditions": ("recommended operating conditions",),
+    "Thermal Information": ("thermal information",),
+    "Electrical Characteristics": ("electrical characteristics",),
+    "Timing Requirements": ("timing requirements",),
+    "Switching Characteristics": ("switching characteristics",),
+    "Pin Functions": ("pin functions", "pin description", "pin definitions"),
+}
+MAX_CONT = 6  # 한 절이 이어지는 최대 연속 쪽 수
+
+
+def _doc(pdf):
+    doc = _pymupdf().open(str(pdf))
+    if not any(p.get_text().strip() for p in doc):
+        raise SystemExit(f"글자 없음(스캔본): {pdf}")
+    return doc
+
+
+def _page_tables(pg) -> list[dict]:
+    """기본 전략의 find_tables만 쓴다(text 전략은 칸 밀림). 칸 글자는 그대로, 줄바꿈만 빈칸."""
+    out = []
+    for t in pg.find_tables().tables:
+        rows = [[(c or "").replace("\n", " ").strip() for c in r] for r in t.extract()]
+        rows = [r for r in rows if any(r)]
+        if rows:
+            w = max(t.col_count, max(map(len, rows)))
+            out.append({"bbox": [round(v) for v in t.bbox], "rows": [r + [""] * (w - len(r)) for r in rows]})
+    return out
+
+
+def tables(pdf, n) -> list[dict]:
+    return _page_tables(_doc(pdf)[int(n) - 1])
+
+
+def sections(pdf, _doc_tabs=None) -> list[dict]:
+    doc, tabs = _doc_tabs or (_doc(pdf), {})
+    txt = [p.get_text().lower() for p in doc]
+    tb = lambda i: tabs.setdefault(i, _page_tables(doc[i]))
+    has = lambda i: {t for t, ph in STD_SECTIONS.items() if any(x in txt[i] for x in ph)}
+    out = {}
+    for i in range(len(doc)):
+        here = has(i)
+        cells = " ".join(c.lower() for t in tb(i) for r in t["rows"] for c in r)
+        if len(here) >= 4 and sum(any(x in cells for x in STD_SECTIONS[t]) for t in here) >= 4:
+            continue  # 목차가 표로 잡힌 쪽
+        for t in here:
+            if tb(i):
+                pages = out.setdefault(t, [])
+                j = i
+                while len(pages) < MAX_CONT and (j == i or (j < len(doc) and tb(j) and (t in has(j) or not has(j)))):
+                    if j + 1 not in pages:
+                        pages.append(j + 1)
+                    j += 1
+    return [{"title": t, "pages": sorted(set(out[t]))} for t in STD_SECTIONS if t in out]
+
+
+def extract(pdf) -> dict:
+    doc, tabs = _doc(pdf), {}
+    secs = sections(pdf, (doc, tabs))
+    ent = sorted(((p, list(STD_SECTIONS).index(s["title"]), s["title"]) for s in secs for p in s["pages"]))
+    return {"pdf": Path(pdf).name, "sha256": hashlib.sha256(Path(pdf).read_bytes()).hexdigest(), "page_count": len(doc),
+            "sections": [{"title": t, "page": p, "tables": tabs.setdefault(p - 1, _page_tables(doc[p - 1]))} for p, _, t in ent],
+            "not_found": [t for t in STD_SECTIONS if t not in {s["title"] for s in secs}]}
 
 
 # ---- compare.yaml ----
@@ -652,6 +726,24 @@ def main(argv) -> int:
                 print(f"  {m['cell']}: claude {m['claude']} / codex {m['codex']}")
         elif cmd == "html" and len(a) == 2:
             print(build_html(*a))
+        elif cmd == "tables" and len(a) == 2:
+            t = tables(*a)
+            if not t:
+                raise SystemExit(f"표 없음: p{a[1]} (text 명령으로 읽을 것)")
+            for k, x in enumerate(t, 1):
+                print(f"# 표 {k} ({len(x['rows'])}줄 × {len(x['rows'][0])}칸, bbox {','.join(map(str, x['bbox']))})")
+                print("\n".join(" | ".join(r) for r in x["rows"]))
+        elif cmd == "extract" and len(a) in (1, 2):
+            out = _out(a[1]) if len(a) == 2 else None
+            r = extract(a[0])
+            if not r["sections"]:
+                raise SystemExit(f"표준 절의 표를 못 찾음: {a[0]} (못 찾음: {', '.join(r['not_found'])}; text·find로 읽을 것)")
+            y = yaml.safe_dump(r, allow_unicode=True, sort_keys=False, width=1000)
+            if out:
+                out.write_text(y, encoding="utf-8")
+                print(f"{a[1]} (절 {len({x['title'] for x in r['sections']})}개, 표 {sum(len(x['tables']) for x in r['sections'])}개, 못 찾음: {', '.join(r['not_found']) or '없음'})")
+            else:
+                print(y)
         else:
             print(__doc__)
             return 2

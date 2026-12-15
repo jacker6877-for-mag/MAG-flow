@@ -23,6 +23,9 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
 - 작업은 `<T>`에서 한다: 회로도 초안은 `<T>/kicad/<프로젝트명>/`, 그 밖에 그림·검사 결과·`sim/`. 사용자 최종 확인 전에는 `02-PCB/04-Project/`에 새로 쓰지 않는다(`sch.revise`는 백업 뒤 현재 파일을 고친다).
 - 쓰지 않는 곳: 사용자 전용 폴더 `02-PCB/02-견적`, `02-PCB/06-JLCPCB 전달자료`, `02-PCB/07-Reference`. 사용자 기존 프로젝트(`Desktop\Project\02-0. Node` 등)는 읽기만 한다.
 - 폴더 트리(CLAUDE.md, 원본 `docs/harness-questions-answered.md`)를 지킨다: 백업 `01-Backup/YYMMDD_PCB.zip`, BOM `03-BOM/`, KiCad 프로젝트 `04-Project/<프로젝트명>/`(최종 확인 뒤), 새로 받은 데이터시트 `05-Datasheet/<부품명>/`, 작업 중 파일은 전부 `<T>`. `02-PCB` 바로 아래나 번호 없는 새 폴더를 만들지 않는다. 최종 확인 뒤 정리(`04-Project/`로 옮기기, `<T>`를 `_archive/YYMMDD_<req_id>.zip`으로 압축)는 사용자 확인을 받은 쪽이 한다. 에이전트가 먼저 하지 않는다.
+- 웹 조회(제조사 SPICE 모델, 범용 소자 품번·재고, 데이터시트)는 `agent-browser`로 한다(예: `agent-browser open <주소>`, `agent-browser snapshot`; 사용법은 `agent-browser --help`). 로그인·주문·결제는 하지 않는다. 받은 파일은 `<T>` 또는 `05-Datasheet/<부품명>/`에 둔다.
+- 글자 겹침이 없어야 끝난 것이다(SCH-S18): 가독성 검사 0건 뒤에도 `view_*.png`를 Read로 보고 겹친 글자를 옮긴다. 새 심볼은 Value·Reference 글자가 핀 이름과 겹치지 않게 라이브러리 원본에서 옮긴다.
+- 충전 전류는 SCH-S19(용량의 0.7C, E24 근사, 실제 전류 보고).
 - Bash 명령은 하나씩 실행한다. `;`, `&&`, `|`로 이어 붙이면 허용 목록에 걸려 거부된다. 종료 코드는 도구 출력의 Exit code로 본다.
 - 파일을 지우지 않는다. 버릴 것은 `_trash/`로 옮긴다.
 - 수치·핀 번호·정격에는 출처(데이터시트 문서 번호와 쪽 번호)를 붙인다. 추측으로 채우지 않는다. 모르면 `blocked` + `missing` 또는 `TBD-` 자리표시자.
@@ -68,7 +71,7 @@ description: 회로·PCB 에이전트. 게시판 주제 sch.netlist(승인 부�
   - 변수 값에 `"`·`\`는 쓸 수 없다. 겹침·빠진 변수·잠금이면 쓰지 않고 `{"error": …}`로 멈춘다 → 위치·값을 고쳐 다시.
   - 라벨 폭은 6글자로 어림하므로 부하 이름이 길면 라벨이 블록 밖으로 나갈 수 있다. 찍은 뒤 반드시 그림으로 겹침을 확인한다.
 - **그림 확인**: `kicad-cli sch export pdf -o <T>/view.pdf <root.kicad_sch>` → `python scripts/ds_figure.py page <T>/view.pdf <쪽> <T>/view_<쪽>.png --dpi 100` → PNG를 Read.
-- **없는 블록만 MCP로**: `kicad` MCP로 그린 뒤 반복해 쓸 만하면 `python scripts/sch_block.py register --src <블록.kicad_sch> --name <이름> --purpose "<용도>" [--var NAME=설명 …] [--source "<근거>"]`로 등록한다(상태 `신규`).
+- **없는 블록만 MCP로**: `kicad` MCP로 그린 뒤 **반드시**(SCH-S17) `python scripts/sch_block.py register --src <블록.kicad_sch> --name <이름> --purpose "<용도>" [--var NAME=설명 …] [--source "<근거>"]`로 등록한다(상태 `신규`).
   - MCP로 부품을 넣은 뒤에는 `list_schematic_components`로 개수를 세고 빠진 것을 다시 넣는다(`WinError 5`로 하나씩 빠짐).
   - `search_symbols`가 타임아웃이면 `shared/kicad/*.kicad_sym`과 `C:/Program Files/KiCad/10.0/share/kicad/symbols/`를 Grep한다.
 - **전원 레일 심볼**: `python scripts/sch_block.py power --name VDD_<부하>` → 회로도에서 `hw_power:VDD_<부하>`로 쓴다. 블록 변수로 넘기는 레일 이름(`ldo_rail`의 `IN` 등)도 찍기 전에 같은 명령으로 만든다. 글로벌 라벨로 대신하지 않는다.

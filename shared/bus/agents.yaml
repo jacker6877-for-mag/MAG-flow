@@ -1,28 +1,33 @@
 # 에이전트별 claude 실행 플래그 (설계 13.3). 값은 측정(docs/evaluations/2026-11-30_baseline-tokens.md) 뒤 사용자 승인(2026-11-30)으로 정함.
 # 키: model, tools[], mcp_config(""=MCP 없음 | 저장소 기준 경로), setting_sources, exclude_dynamic_sections, allowed_tools[]. --bare 금지.
 # allowed_tools: 무인 실행의 권한 허용 목록. setting_sources가 사용자 설정을 빼서 허용 규칙이 없으면 WebSearch 등이 거부된다 (2026-12-01).
-# 모델은 지정하지 않음(상위 모델 유지, 정확도 우선). 각 에이전트를 만들 때 시험 1회로 도구 부족 여부를 확인한다.
+# 모델은 모든 에이전트 opus (사용자 결정 2026-12-15: 최상위 모델은 설계 단계에서만 쓴다). 각 에이전트를 만들 때 시험 1회로 도구 부족 여부를 확인한다.
 agents:
   parts:
+    model: opus
     tools: [Read, Write, Grep, Glob, WebFetch, WebSearch, Bash]
     allowed_tools: [WebSearch, WebFetch, "Bash(python scripts/ds_figure.py:*)"]  # Bash는 비교표 도구만 (설계 18장)
     mcp_config: ""
     setting_sources: "project,local"
   bom:
+    model: opus
     tools: [Read, Write, Grep, Glob]
     mcp_config: ""
     setting_sources: "project,local"
   sch-pcb:
+    model: opus
     tools: [Read, Write, Edit, Grep, Glob, Bash]
-    allowed_tools: [mcp__kicad, "Bash(python scripts/sch_block.py:*)", "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_symbol_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/backup.py:*)", "Bash(kicad-cli:*)"]
+    allowed_tools: [mcp__kicad, "Bash(python scripts/sch_block.py:*)", "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_symbol_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/backup.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]  # 웹 조회는 agent-browser (사용자 결정 2026-12-15)
     mcp_config: "shared/bus/mcp/sch-pcb.json"  # kicad MCP 하나만 (설계 D10)
     setting_sources: "project,local"
   mech:
+    model: opus
     tools: [Read, Write, Grep, Glob, Bash]
     allowed_tools: ["Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)", "Bash(python scripts/fusion/measure.py:*)", "Bash(python scripts/check_interface.py:*)", "Bash(python scripts/check_pcb_part.py:*)", "Bash(python scripts/footprint.py:*)", "Bash(python scripts/fusion/section.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/mech_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/mech_dxf.py:*)", "Bash(python scripts/case_features.py:*)"]
     mcp_config: ""
     setting_sources: "project,local"
   fw:
+    model: opus
     tools: [Read, Write, Edit, Grep, Glob, Bash]
     mcp_config: ""
     setting_sources: "project,local"

@@ -290,6 +290,29 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(r["status"], "error")
         self.assertIn("singular matrix", str(r["detail"]))
 
+    DC_FAIL_LOG = "Warning: source stepping failed\nNote: Transient op started\n vout = 1.65\n vdo = 0.2\n"
+
+    def test_dc_convergence_failure_is_error(self):
+        res_ok = {"ok": True, "errors": [], "log": self.DC_FAIL_LOG, "outputs": []}
+        _, res, _ = self.check(lambda t: res_ok if "I1" in t else OK_VALUES, **self.ok_kw())
+        self.assertFalse(res["ok"])
+        r = self.result(res, "dropout")
+        self.assertEqual(r["status"], "error")
+        self.assertIn("DC 수렴 실패", r["detail"])
+        self.assertIn("source stepping failed", r["detail"])
+
+    def test_crosscheck_dc_convergence_failure(self):
+        import scripts.spice_run as sr
+        d = make_checked(self.ds, checks=lambda c: c["checks"][0].update(official_deck="checks/dropout.cir"), **self.ok_kw())
+        lib = self.tmp / "x_official.lib"
+        lib.write_text("* official\n", encoding="utf-8")
+        sr.register_model("X", lib, "https://example.com", True, root=self.tmp / "root")
+        bad = {"ok": True, "errors": [], "log": self.DC_FAIL_LOG, "outputs": []}
+        run = fake_run(lambda t: {"vdo": 0.2} if "x_official.lib" in t else bad)
+        r = sm.crosscheck(d, self.work, root=self.tmp / "root", run=run)["results"][0]
+        self.assertIsNone(r["diff_pct"])
+        self.assertIn("DC 수렴 실패", r["detail"])
+
     def test_measure_missing_is_error(self):
         d, res, _ = self.check({"vout": 3.3}, **self.ok_kw())
         r = self.result(res, "dropout")

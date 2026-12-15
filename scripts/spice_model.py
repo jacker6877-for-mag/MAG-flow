@@ -254,6 +254,7 @@ def corner(model, pick):
     return out
 
 
+DC_FAIL = re.compile(r"(?i)stepping failed|transient op")
 INCLUDE = re.compile(r"^\.(include|inc|lib)\b\s*(\S*)", re.I)
 
 
@@ -376,7 +377,11 @@ def _run_one(run, work, name, tpl, lib, params, vars_, spiceinit, measure):
     r = run(d / "deck.cir", d / "out")
     if not r["ok"]:
         return None, "; ".join(r["errors"]) or "실행 실패", d
-    found = re.findall(rf"(?im)^\s*{re.escape(str(measure))}\s*=\s*([-+0-9.eE]+)", r["log"])
+    # ngspice는 DC 수렴에 실패해도 transient op로 넘어가 틀린 값을 낸다(spice_run은 ok로 본다)
+    bad = next((ln.strip() for ln in r["log"].splitlines() if DC_FAIL.search(ln)), None)
+    if bad:
+        return None, f"DC 수렴 실패(로그: {bad})", d
+    found =re.findall(rf"(?im)^\s*{re.escape(str(measure))}\s*=\s*([-+0-9.eE]+)", r["log"])
     try:
         return float(found[-1]), None, d
     except (IndexError, ValueError):

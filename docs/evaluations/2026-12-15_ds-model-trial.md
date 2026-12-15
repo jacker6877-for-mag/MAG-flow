@@ -9,6 +9,7 @@
   - `lint`: 정상.
   - `check`: **fail** — behavior 1/4 일치, input 24/26 일치, error 0.
   - `status`: **fail**.
+- 새 검수 형식으로 다시 판정한 결과는 10장: `fail` — budget 분류만 fail(iq_max), rail·protection·startup은 limited, threshold는 input_only, pass 분류 없음.
 
 "실행해 확인"은 도구나 ngspice를 실제로 돌린 결과이고, "읽음"은 PDF나 코드를 읽고 판단한 것이다. 독립 검토(검토 1회)를 받아 그래프 점을 다시 읽고, 항목 분류와 빠진 검수를 고쳤다. 바뀐 것은 9장에 모았다.
 
@@ -368,3 +369,121 @@ iq = 6.024785e-03
 | 더한 항목 | — | uvlo_min, uvlo_max, uvlo_hyst_typ, iq_min | 빠진 코너·하강 문턱 |
 | 만들지 못한 항목 | — | 최악 코너 behavior | 형식 빈칸 4장 (c) |
 | 방전 저항 서술 | "표와 그래프가 어긋남" | "조건이 달라 모순이라 단정할 수 없음" | 그림에 VIN 없음 |
+
+## 10. 새 검수 형식으로 다시 판정 (2026-12-15, 실행해 확인)
+
+계획 `.superpowers/sdd/2026-12-15-ds-check-format/` 작업 2다. 작업 1(`70c5e76`)에서 넓힌 `checks.yaml` 형식(증명 분류, 계산된 기대값, 미리 선언하는 불일치 성격, 필수 항목 규칙, le/ge 양쪽 범위)으로 같은 모델을 옮기고 다시 돌렸다. **모델 값(`model.lib`, `model.yaml` params, `extract.yaml`)은 바꾸지 않았다.** `model.yaml`에서 바뀐 것은 `limits`를 `{id, text}`로 바꾼 것과 새 한계 하나, 그리고 도구가 다시 쓴 `check` 기록뿐이다.
+
+### 10.1 실행 전에 정한 것
+아래는 첫 `check` 실행 전에 정해 작업 보고(`task-2-report.md` 1장)에 먼저 적었다. 실행 뒤에 바꾼 것은 없다.
+
+- **class**: 출력 정확도·드롭아웃·부하 레귤레이션·최악 코너 → `rail`(8개), EN·UVLO 문턱 → `threshold`(8개), 전류 제한·단락·폴드백 → `protection`(7개), 켜짐·방전 → `startup`(4개), 접지·셧다운 전류 → `budget`(5개). 능동 방전(`rpd_tau`, `rpd_graph_5mA`)은 꺼질 때의 동작이라 켜짐과 같지 않다. 그래도 투입·차단 순서를 보는 분류가 `startup`뿐이라 그곳에 두었다.
+- **band_pct**: le/ge 항목 11개(acc_min, acc_max, vdo_500_max, icl_min, iq_min, iq_max, ishdn_max, en_on_le_vhi, en_off_ge_vlo, uvlo_min, uvlo_max)는 모두 코너 값이 기대 칸 값과 같다(코너가 한계를 그대로 냄). 그래서 모두 `band_pct: 1`이다. 표의 min~max 폭으로 계산해야 하는 항목은 없었다.
+- **그래프 항목 8개**는 `expect: {curve, value}`로 바꿨다. 값은 그대로다. en_on_graph·en_off_graph만 곡선 단위(mV)에 맞춰 `value: 701.9`/`675.9`, `scale: 0.001`로 적었다. 비교되는 기대값(0.7019V/0.6759V)은 같다.
+- **on_mismatch 5개** (브리프대로, 그 밖에는 선언하지 않음):
+  - vdo_100_graph → `known_limit: dropout_single_r`
+  - foldback_1v_graph → `known_limit: foldback_shape`
+  - tstr_typ → `undefined_spec` (row `tstr`, "표에 시작·끝 정의 없음, 켜짐은 그림 5-9·5-11이 기준")
+  - isc_graph → `ds_conflict` (row `isc` typ 355mA, curve `foldback_25c`, curve_value 303)
+  - rpd_graph_5mA → `known_limit: discharge_curve_vin_unknown` (새 한계: 그림 5-25에 VIN이 없음)
+- **iq_max에는 선언하지 않았다.** 이전 측정 40.058µA는 새 한계 쪽 고정 폭(40µA의 0.1% = 40.04µA)을 넘으므로 `mismatch`가 될 것으로 실행 전에 예상했다. 원인은 이미 limits에 적힌 RENX 누설(`renx_leak`)이다. 하지만 모델이 데이터시트 최대값을 넘는 것은 모델 쪽 오류이고 브리프의 선언 목록에도 없어서, 성격을 붙여 넘기지 않았다.
+- **새 항목 2개**:
+  - `vout_worst` (rail, behavior): 4장 (c)에서 만들지 못했던 최악 코너. 식 `min(VNOM*(1+ACC/100) - LR*IOUT, VIN - RDO*IOUT)`, ACC = `vout_acc_1v` min −1.5%, LR = `loadreg_dqn` typ 0.036V/A, RDO = 파라미터 RDO max 0.476Ω, VNOM 3.3V, VIN 3.538V, IOUT 0.5A → 기대 3.2325V. 코너 `{VOUT_ACC: min, RDO: max}`, eq 2%. 회로 틀 `checks/vout.cir`(dropout.cir과 같은 회로, 측정만 VOUT).
+  - `startup_en_90` (startup, input): 필수 곡선 `startup_en_25c`의 항목. 그림 5-11 조건(VIN 5V, IOUT 100mA = 33Ω, EN 1V/µs, COUT은 그림에 없어 1µF)에서 EN이 그림과 같이 0.7929ms에 2.5V를 지나게 두고, VOUT 90%(2.97V) 시각을 그림 점 1.2851ms와 비교한다. TDLY+0.9×TRAMP를 되돌리므로 input이다. eq **2%**: 절대 시각에 그래프 10%를 쓰면 ±128µs로 너무 느슨하다. 모델 TDLY는 두 그림 지연(0.2185·0.1939ms)의 평균이라 이 그림보다 약 12µs 이르게 나올 것을 실행 전에 알았다. 2%(±25.7µs)는 그 차이와 읽기 불확실도 ±5µs를 덮는 폭이다. 예상 1.2788ms.
+- **excluded 1개**: `{curve: startup_vin_25c}` — 그림 5-9는 VIN=VEN 계단의 기울기와 IOUT이 그림·extract에 없다. 모델이 켜지는 시각은 VIN이 UVLO 1.3V를 지나는 시각이라 기울기에 달린다. 그래서 같은 조건의 회로를 만들 수 없다. 같은 TDLY·TRAMP를 쓰는 startup_en_90으로 대신한다.
+- 필수 항목 규칙이 요구하는 나머지(VOUT_ACC·ICL·IQ·VUVLO의 min·max, RDO·ISHDN·VEN_ON의 max, VEN_OFF의 min, 곡선 `en_thr_pos`·`en_thr_neg`)는 기존 항목이 이미 덮고 있었다.
+- 모델 머리 주석의 "만들지 못한 항목" 문단은 지웠다(vout_worst를 만들었으므로).
+
+### 10.2 결과
+명령과 종료 코드:
+```
+python scripts/spice_model.py lint shared/spice/TLV75533PDQNR/ds                          → 정상 (종료 0)
+python scripts/spice_model.py check shared/spice/TLV75533PDQNR/ds --work <scratch>/chk2/chk → 결과: fail, 제외 1개 (종료 1)
+python scripts/spice_model.py status shared/spice/TLV75533PDQNR/ds                        → fail (종료 1)
+python scripts/spice_model.py status shared/spice/TLV75533PDQNR/ds --class rail,threshold,budget → fail (종료 1)
+python scripts/spice_model.py crosscheck shared/spice/TLV75533PDQNR/ds --work <scratch>/chk2/cross → 종료 0 (10.4)
+python -m unittest scripts.test_spice_model scripts.test_spice_run scripts.test_ds_curve   → 85개 OK
+```
+
+분류별 상태 (`check` 출력):
+
+| 분류 | status | behavior 맞음/전체 | input 맞음/전체 | ds_conflict | undefined_spec | known_limit | mismatch | error |
+|---|---|---|---|---|---|---|---|---|
+| rail | limited | 2/3 | 5/5 | 0 | 0 | 1 | 0 | 0 |
+| protection | limited | 0/1 | 5/6 | 1 | 0 | 1 | 0 | 0 |
+| budget | **fail** | 0/0 | 4/5 | 0 | 0 | 0 | 1 | 0 |
+| threshold | input_only | 0/0 | 8/8 | 0 | 0 | 0 | 0 | 0 |
+| startup | limited | 0/1 | 2/3 | 0 | 1 | 1 | 0 | 0 |
+
+- 전체 `result: fail`. `status`는 `fail`(분류: rail limited, protection limited, budget fail, threshold input_only, startup limited). `--class rail,threshold,budget`도 `fail`이다.
+- 항목 32개 = behavior 5 + input 27. error 0.
+- 새 항목과 바뀐 판정:
+  - vout_worst: 측정 3.23249V, 기대 3.2325V → match. 최악 코너의 레일 동작이 식대로 나왔다(모델이 같은 식이므로 예상한 결과다).
+  - startup_en_90: 측정 1.27906ms, 기대 1.2851ms(−0.47%) → match. 예상대로 약 6µs 이르다(EN 문턱 0.702V가 2.5V보다 1.8µs 이르고, 지연이 평균값이라 그 나머지).
+  - isc_graph: 측정 355.0mA, 기대(그림) 303mA → **ds_conflict**. 표 355와 그림 303이 10% 밖으로 다르고 측정이 표와 맞아서 인정되었다.
+  - vdo_100_graph(30.0 대 37.6mV), foldback_1v_graph(631.5 대 466mA), rpd_graph_5mA(600.0 대 496.8mV) → **known_limit**.
+  - tstr_typ: 515.9 대 550µs → **undefined_spec**.
+  - iq_max: 측정 40.058µA, 상한 40.04µA → **mismatch**. 이전 형식(le 1%)에서는 match였다. 한계 쪽 폭이 0.1%로 고정되면서 RENX 누설 58nA가 걸렸다.
+- 한계 쪽 0.1% 폭에 가까웠던 항목: acc_min −1.5014%(하한 −1.5015%, 여유 0.0001%p), en_off_ge_vlo 0.299948V(하한 0.2997V), vdo_500_max 238.001mV(상한 238.238mV), ishdn_max 1.000024µA(상한 1.001µA). 모두 통과했다.
+
+### 10.3 선언과 다르게 나온 항목
+없다. 32개 항목과 5개 분류의 결과가 모두 실행 전 예상(10.1, 작업 보고 1.8)과 같았다. `ds_conflict`로 선언한 isc_graph도 조건을 채워 `ds_conflict`로 나왔다. 실행 뒤에 고친 형식 오류도 없다(첫 `lint`·`check`에서 형식 문제 0개).
+
+### 10.4 교차 확인 (데이터시트 모델·공식 모델 모두 typ)
+
+| 항목 | 데이터시트 모델 | 공식 모델 | official_status |
+|---|---|---|---|
+| acc_min (%) | −0.0014 | +0.432 | mismatch (아래 주의) |
+| vdo_500_typ | 150.0mV | 161.4mV | mismatch |
+| vdo_200_graph | 60.0mV | 138.3mV | mismatch |
+| vdo_100_graph | 30.0mV | 130.5mV | mismatch |
+| loadreg_typ | 0.0360V/A | 0.0410V/A | mismatch |
+| icl_typ | 720.0mA | 720.0mA | match |
+| icl_graph_3v0 | 720.0mA | 720.0mA | match |
+| isc_typ | 355.0mA | — | error (공식 모델 DC 수렴 실패) |
+| foldback_1v_graph | 631.5mA | 720.0mA | mismatch |
+| iq_typ | 25.06µA | 1.73µA | mismatch |
+| ishdn_typ | 0.100µA | 0.496µA | mismatch |
+| en_on_graph | 0.702V | 0.900V | mismatch |
+| en_off_graph | 0.676V | — | error (공식 모델 측정 실패: `find(AT) out of interval`) |
+| uvlo_typ | 1.2998V | 0.0509V | mismatch (측정 방법이 공식 모델에서 깨짐, 5장) |
+| tstr_typ | 515.9µs | 42.3µs | mismatch |
+| rpd_tau | 119.96Ω | 120.45Ω | match |
+| rpd_graph_5mA | 600.0mV | 600.0mV | mismatch |
+
+출력 끝 줄 "공식 모델 쪽 불일치": acc_min, vdo_500_typ, vdo_200_graph, vdo_100_graph, loadreg_typ, foldback_1v_graph, iq_typ, ishdn_typ, en_on_graph, uvlo_typ, tstr_typ, rpd_graph_5mA (12개).
+
+주의할 점(읽음 + 실행 결과로 확인):
+- **acc_min의 공식 모델 쪽 불일치는 공식 모델 탓이 아니다.** 이 항목은 `corner: {VOUT_ACC: min}`, `ge`, 기대 −1.5%, band 1%라 −1.5015 ~ −1.485%만 맞는다. 교차 확인은 두 모델을 모두 typ로 돌리므로, 정상인 모델은 0% 근처가 나와 반드시 `mismatch`가 된다(같은 기준이면 데이터시트 모델 −0.0014%도 mismatch다). 코너 항목에 `official_deck`을 붙이면 `official_status`가 뜻이 없어진다. 작업 보고에 도구 결함 후보로 적었다(고치지 않음).
+- uvlo_typ는 5장에서 본 대로 측정 회로(IN 전류 10µA 문턱)가 대기 전류가 작은 공식 모델에서 깨진 것이다. 공식 모델의 UVLO가 틀렸다는 뜻이 아니다.
+- vdo_500_typ(161.4mV)·ishdn_typ(0.496µA)는 표 typ와 2% 밖으로 다르지만 표 max(215mV, 1µA) 안이다.
+- 나머지(저전류 드롭아웃, 부하 레귤레이션, 폴드백, 대기 전류, EN 문턱, 켜짐 시간, 방전 그림)는 5장의 해석과 같다. 공식 모델도 그림 5-25(496.8mV)와 다르게 표 120Ω대로 600mV를 낸다.
+
+### 10.5 이전 판정과의 차이
+| | 이전 (2026-12-15, 옛 형식) | 지금 |
+|---|---|---|
+| 항목 | 30 (behavior 4, input 26) | 32 (behavior 5, input 27), 제외 1 |
+| behavior 맞음 | 1/4 | 2/5 (vout_worst 추가) |
+| input 맞음 | 24/26 | 24/27 |
+| mismatch | 5 | 1 (iq_max) |
+| 판정 | fail (전체 하나) | fail (budget 분류만 fail, 나머지 limited 3·input_only 1) |
+
+- 어긋났던 5개는 모두 선언대로 성격이 붙었다(ds_conflict 1, undefined_spec 1, known_limit 3). 그래서 그 항목들이 다른 분류를 막지 않는다.
+- 대신 iq_max가 새로 `mismatch`가 되었다. 옛 형식의 le 1% 허용이 숨기고 있던 것(2장 "허용 오차에 기대어 통과")을 양쪽 범위 규칙이 드러냈다.
+
+### 10.6 이 모델로 회로 검증이 증명할 수 있는 것
+도구 규칙("status가 pass가 아닌 분류는 회로 증명에 쓰지 않는다")대로 보면, **지금 이 모델로 pass인 분류는 하나도 없다.** 분류마다 이유와 필요한 것은 다음과 같다.
+
+| 분류 | 상태 | 막는 것 | 회로 검증에 쓰려면 |
+|---|---|---|---|
+| rail | limited | vdo_100_graph(저전류 드롭아웃, 모델이 30 대 37.6mV로 낙관적) | 드롭아웃 여유가 큰 회로라도 도구는 limited로 낸다. 저전류 드롭아웃을 담도록 모델을 고치거나(값 변경이라 사용자 승인), 드롭아웃 여유를 손 계산(VIN−VOUT ≥ 그림 5-13 값)으로 대체 근거 처리 |
+| threshold | input_only | behavior 항목이 없음. 문턱은 표 값 그대로라 본래 input이다 | EN 분압 회로처럼 문턱이 다른 값과 얽히는 behavior 항목을 만들거나, 표 한계 대조를 대체 근거로 |
+| budget | fail | iq_max: RENX 수렴 보조값 누설 58nA로 IQ max 40µA를 0.06µA 넘음 | 모델 수정(보조값을 누설이 IN 전류에 안 잡히게)이 필요. 모델 값 변경이라 이번 작업에서 하지 않음. known_limit로 선언해도 limited이지 pass가 아니다 |
+| protection | limited | 폴드백 모양(known_limit), ISC 표·그림 불일치(ds_conflict는 막지 않음) | 전류 제한 값 자체는 input으로 맞는다. 단락·폴드백 동작은 대체 근거(그림 5-26 직접 대조) |
+| startup | limited | 방전 그림 VIN 불명(known_limit), tSTR 정의 없음(undefined_spec는 막지 않음) | 켜짐 시각은 그림 5-11 조건에서만 맞음을 확인(startup_en_90). 다른 조건·방전은 대체 근거 |
+| rating·power·setting·signal | 항목 없음 | 열 모델·루프 동특성 없음, 고정 출력 | 손 계산(정격 표 대조, (VIN−VOUT)×IOUT×RθJA) |
+
+정리:
+- 새 형식은 "어긋난 그래프 항목 하나가 모델 전체를 막는" 문제(7장 제안 5)를 풀었다. 성격이 붙은 항목은 개수로 남고 다른 분류를 막지 않았다.
+- 그러나 분류 상태 규칙상 known_limit가 하나라도 있으면 그 분류는 `limited`이고, 표 줄만으로 된 분류는 `input_only`다. 이 부품에서는 레일·보호·켜짐이 limited, 문턱이 input_only라, 모델 값을 바꾸지 않는 한 `pass`에 이르는 분류가 없다. 레일에서 "저전류 드롭아웃 밖에서는 맞다"처럼 범위를 좁혀 통과시키는 방법은 지금 형식에 없다.
+- budget의 fail은 진짜 모델 결함(수렴 보조값의 누설)이다. 고치는 것은 모델 값 변경이므로 사용자 판단이 필요하다.

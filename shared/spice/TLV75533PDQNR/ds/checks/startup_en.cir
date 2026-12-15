@@ -1,0 +1,14 @@
+* 그림 5-11 EN 켜짐 조건: VIN={VIN} V, IOUT 100mA(저항 {RL}), EN 기울기 1V/us로 0->5V, COUT은 그림에 없어 표 머리 1uF
+* EN이 그림과 같은 시각(0.7929ms)에 2.5V를 지나게 {TEN0}~{TEN1}에 올린다. VOUT이 {VT} V를 처음 지나는 시각(그림의 가로축 시각, s)
+.include {MODEL}
+VIN in 0 dc {VIN}
+VEN en 0 pwl(0 0 {TEN0} 0 {TEN1} 5)
+XU en 0 in out TLV75533PDQNR_DS {PARAMS}
+COUT out 0 1u
+RL out 0 {RL}
+.control
+tran 1u 1.6m
+meas tran t90 when v(out)={VT} rise=1
+wrdata out.txt v(out)
+.endc
+.end

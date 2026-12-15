@@ -254,6 +254,49 @@ def corner(model, pick):
     return out
 
 
+INCLUDE = re.compile(r"^\.(include|inc|lib)\b\s*(\S*)", re.I)
+
+
+def _deck_problems(tag, key, rel, ds_dir):
+    """회로 틀은 checks/ 안에만(해시 대상), {MODEL}·{PARAMS} 필수, 포함 줄은 {MODEL}만."""
+    if _blank(rel) or Path(rel).is_absolute() or Path(rel).drive or ".." in Path(rel).parts:
+        return [f"{tag}: {key}는 checks/ 아래 상대 경로여야 함: {rel!r}"]
+    p = (Path(ds_dir) / rel).resolve()
+    if not p.is_relative_to((Path(ds_dir) / "checks").resolve()):
+        return [f"{tag}: {key}는 checks/ 아래 상대 경로여야 함: {rel!r}"]
+    if not p.is_file():
+        return [f"{tag}: {key} 파일 없음: {rel!r}"]
+    try:
+        text = p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        return [f"{tag}: {key}를 읽을 수 없음: {e}"]
+    out = [f"{tag}: {key}에 {ph} 자리가 없음" for ph in ("{MODEL}", "{PARAMS}") if ph not in text]
+    for ln in text.splitlines():
+        m = INCLUDE.match(ln.lstrip())
+        if m and m.group(2).strip("\"'") != "{MODEL}":
+            out.append(f"{tag}: {key}의 포함 줄은 {{MODEL}}만 가리켜야 함: {ln.strip()}")
+    return out
+
+
+def _validate(ds_dir, work):
+    """(문제 목록, load 결과, checks 목록, 표 줄). 문제가 있으면 아무것도 실행하지 않는다."""
+    ds_dir = Path(ds_dir)
+    if Path(work).resolve().is_relative_to(ds_dir.resolve()):
+        return [f"work 폴더가 ds 폴더 안에 있음 (해시 대상을 더럽힘): {work}"], None, None, None
+    problems = lint(ds_dir)
+    if problems:
+        return problems, None, None, None
+    d = load(ds_dir)
+    cl = d["checks"].get("checks") if isinstance(d["checks"], dict) else None
+    if not isinstance(cl, list) or not cl:
+        return ["checks.yaml이 없거나 checks가 비었음"], d, None, None
+    rows = {r["id"]: r for r in d["extract"]["rows"]}
+    seen = set()
+    for n, c in enumerate(cl):
+        problems += _item_problems(n, c, ds_dir, d["model"], rows, seen)
+    return problems, d, cl, rows
+
+
 def _item_problems(n, c, ds_dir, model, rows, seen):
     if not isinstance(c, dict):
         return [f"checks[{n}]가 매핑이 아님"]
@@ -267,19 +310,23 @@ def _item_problems(n, c, ds_dir, model, rows, seen):
     seen.add(cid)
     if c.get("kind") not in ("input", "behavior"):
         out.append(f"{tag}: kind가 input|behavior가 아님: {c.get('kind')!r}")
-    deck = c.get("deck")
-    if _blank(deck) or not (ds_dir / deck).is_file():
-        out.append(f"{tag}: deck 파일 없음: {deck!r}")
+    out += _deck_problems(tag, "deck", c.get("deck"), ds_dir)
+    if "official_deck" in c:
+        out += _deck_problems(tag, "official_deck", c["official_deck"], ds_dir)
     if not (isinstance(c.get("measure"), str) and re.fullmatch(r"\w+", c["measure"])):
         out.append(f"{tag}: measure가 이름이 아님: {c.get('measure')!r}")
     if c.get("compare") not in ("eq", "le", "ge"):
         out.append(f"{tag}: compare가 eq|le|ge가 아님: {c.get('compare')!r}")
     if not (_num(c.get("tol_pct")) and c["tol_pct"] >= 0):
         out.append(f"{tag}: tol_pct가 0 이상의 숫자가 아님: {c.get('tol_pct')!r}")
-    if not _num(c.get("scale", 1)):
-        out.append(f"{tag}: scale이 숫자가 아님: {c.get('scale')!r}")
-    if not isinstance(c.get("vars", {}), dict):
+    if not (_num(c.get("scale", 1)) and c.get("scale", 1) > 0):  # 음수면 le/ge가 뒤집힌다
+        out.append(f"{tag}: scale이 0보다 큰 유한한 숫자가 아님: {c.get('scale')!r}")
+    vs = c.get("vars", {})
+    if not isinstance(vs, dict):
         out.append(f"{tag}: vars가 매핑이 아님")
+    else:
+        out += [f"{tag}: vars의 {k!r}는 이름(문자열)에 숫자 또는 문자열 값이어야 함: {v!r}"
+                for k, v in vs.items() if not (isinstance(k, str) and re.fullmatch(r"\w+", k) and (_num(v) or isinstance(v, str)))]
     pick = c.get("corner", "typ")
     if not (pick in VALS or isinstance(pick, dict) and all(k in model["params"] and v in VALS for k, v in pick.items())):
         out.append(f"{tag}: corner가 min|typ|max 또는 {{파라미터: min|typ|max}}가 아님: {pick!r}")
@@ -345,6 +392,9 @@ def _sha(b):
     return hashlib.sha256(b.replace(b"\r\n", b"\n")).hexdigest()
 
 
+SUMMARY = ("result", "behavior", "input")
+
+
 def _hashes(ds_dir, model):
     ds_dir = Path(ds_dir)
     rels = ["extract.yaml", "model.lib", "checks.yaml"]
@@ -353,6 +403,9 @@ def _hashes(ds_dir, model):
     out = {r: _sha((ds_dir / r).read_bytes()) for r in rels if (ds_dir / r).is_file()}
     body = {k: v for k, v in model.items() if k != "check"}
     out["model.yaml#body"] = _sha(yaml.safe_dump(body, sort_keys=True, allow_unicode=True).encode("utf-8"))
+    rec = model.get("check") if isinstance(model.get("check"), dict) else {}
+    # 판정·개수만 손으로 고쳐도 stale이 되게 묶는다
+    out["check#summary"] = _sha(yaml.safe_dump({k: rec.get(k) for k in SUMMARY}, sort_keys=True).encode("utf-8"))
     return out
 
 
@@ -366,22 +419,12 @@ def check(ds_dir, work, run=spice_run.run, write=True):
 
     def fail(problems):
         return {"ok": False, "results": [], "behavior": {"total": 0, "match": 0}, "problems": problems}
-    problems = lint(ds_dir)
-    if problems:
-        return fail(problems)
-    d = load(ds_dir)
-    model = d["model"]
-    cl = d["checks"].get("checks") if isinstance(d["checks"], dict) else None
-    if not isinstance(cl, list) or not cl:
-        return fail(["checks.yaml이 없거나 checks가 비었음"])
-    rows = {r["id"]: r for r in d["extract"]["rows"]}
-    seen = set()
-    for n, c in enumerate(cl):
-        problems += _item_problems(n, c, ds_dir, model, rows, seen)
-    if not any(isinstance(c, dict) and c.get("kind") == "behavior" for c in cl):
+    problems, d, cl, rows = _validate(ds_dir, work)
+    if cl is not None and not any(isinstance(c, dict) and c.get("kind") == "behavior" for c in cl):
         problems.append("behavior 항목이 0개 (입력 일치만으로는 통과가 아님)")
     if problems:
         return fail(problems)
+    model = d["model"]
     results = []
     for c in cl:
         ex = c["expect"]
@@ -402,20 +445,35 @@ def check(ds_dir, work, run=spice_run.run, write=True):
     ok = all(r["status"] == "match" for r in results)
     if write:
         model["check"] = {"result": "pass" if ok else "fail", "date": date.today().isoformat(),
-                          "behavior": count("behavior"), "input": count("input"), "sha256": _hashes(ds_dir, model)}
+                          "behavior": count("behavior"), "input": count("input")}
+        model["check"]["sha256"] = _hashes(ds_dir, model)
         (ds_dir / "model.yaml").write_text(yaml.safe_dump(model, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return {"ok": ok, "results": results, "behavior": count("behavior"), "problems": []}
 
 
+def _counts_ok(c, need_one):
+    return (isinstance(c, dict) and all(type(c.get(k)) is int for k in ("total", "match"))
+            and c["match"] == c["total"] and (c["total"] >= 1 or not need_one))
+
+
 def status(ds_dir):
-    """none(기록 없음) | pass | fail | stale(기록 뒤 파일이 바뀜)."""
-    m = load(ds_dir)["model"]
-    rec = m.get("check") if isinstance(m, dict) else None
-    if rec is None:
+    """none(model.yaml에 기록 없음) | pass | fail | stale(기록 뒤 파일이 바뀜, 또는 기록을 일관되게 읽을 수 없음)."""
+    p = Path(ds_dir) / "model.yaml"
+    if not p.is_file():
         return "none"
-    if not isinstance(rec, dict) or rec.get("sha256") != _hashes(ds_dir, m) or rec.get("result") not in ("pass", "fail"):
+    try:
+        m = yaml.safe_load(p.read_text(encoding="utf-8"))
+        rec = m.get("check") if isinstance(m, dict) else "bad"
+        if rec is None:
+            return "none"
+        if not isinstance(rec, dict) or rec.get("result") not in ("pass", "fail") or rec.get("sha256") != _hashes(ds_dir, m):
+            return "stale"
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return "stale"
-    return rec["result"]
+    if rec["result"] == "fail":
+        return "fail"
+    # pass는 개수도 맞아야 한다: behavior 1개 이상 모두 일치, input 모두 일치
+    return "pass" if _counts_ok(rec.get("behavior"), True) and _counts_ok(rec.get("input"), False) else "stale"
 
 
 def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
@@ -425,23 +483,25 @@ def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
     model = d["model"] if isinstance(d["model"], dict) else {}
     off = spice_run.find_model(model.get("mpn"), root, kind="official") if not _blank(model.get("mpn")) else None
     if not off or not Path(off["path"]).is_file():
-        return {"skipped": "공식 모델 없음", "results": []}
-    cl = d["checks"].get("checks") if isinstance(d["checks"], dict) else None
+        return {"skipped": "공식 모델 없음", "results": [], "problems": []}
+    problems, d, cl, _ = _validate(ds_dir, work)
+    if problems:
+        return {"skipped": None, "results": [], "problems": problems}
     results = []
-    for c in cl if isinstance(cl, list) else []:
-        if not (isinstance(c, dict) and c.get("official_deck")):
+    for c in cl:
+        if not c.get("official_deck"):
             continue
-        r = {"id": c.get("id"), "ds": None, "official": None, "diff_pct": None}
+        r = {"id": c["id"], "ds": None, "official": None, "diff_pct": None}
         try:
             params = _params_text(corner(model, "typ"))
-        except (ValueError, KeyError, AttributeError) as e:
+        except ValueError as e:
             r["detail"] = f"데이터시트 모델 typ 코너: {e}"
             results.append(r)
             continue
-        r["ds"], e1, _ = _run_one(run, work, f"{c.get('id')}_ds", ds_dir / str(c.get("deck")), ds_dir / "model.lib",
-                                  params, c.get("vars"), model.get("spiceinit"), c.get("measure"))
-        r["official"], e2, _ = _run_one(run, work, f"{c.get('id')}_official", ds_dir / c["official_deck"], off["path"],
-                                        "", c.get("vars"), off.get("spiceinit"), c.get("measure"))
+        r["ds"], e1, _ = _run_one(run, work, f"{c['id']}_ds", ds_dir / c["deck"], ds_dir / "model.lib",
+                                  params, c.get("vars"), model.get("spiceinit"), c["measure"])
+        r["official"], e2, _ = _run_one(run, work, f"{c['id']}_official", ds_dir / c["official_deck"], off["path"],
+                                        "", c.get("vars"), off.get("spiceinit"), c["measure"])
         if e1 or e2:
             r["detail"] = "; ".join(f"{k}: {e}" for k, e in (("ds", e1), ("official", e2)) if e)
         elif r["official"] == 0:
@@ -449,7 +509,7 @@ def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
         else:
             r["diff_pct"] = (r["ds"] - r["official"]) / r["official"] * 100
         results.append(r)
-    return {"skipped": None, "results": results}
+    return {"skipped": None, "results": results, "problems": []}
 
 
 def main(argv=None):
@@ -468,15 +528,18 @@ def main(argv=None):
     if not args.ds_dir.is_dir():
         print(f"ds 폴더가 아님: {args.ds_dir}")
         return 1 if args.cmd == "status" else 2
-    try:
-        load(args.ds_dir)
-    except ValueError as e:
-        print(e)
-        return 1 if args.cmd == "status" else 2
     if args.cmd == "status":
         st = status(args.ds_dir)
         print(st)
         return 0 if st == "pass" else 1
+    try:
+        load(args.ds_dir)
+    except ValueError as e:
+        print(e)
+        return 2
+    if args.cmd != "lint" and args.work.resolve().is_relative_to(args.ds_dir.resolve()):
+        print(f"work 폴더가 ds 폴더 안에 있음: {args.work}")
+        return 2
     if args.cmd == "check":
         res = check(args.ds_dir, args.work)
         print(json.dumps(res, ensure_ascii=False, indent=1))
@@ -485,6 +548,8 @@ def main(argv=None):
         res = crosscheck(args.ds_dir, args.work)
         if res["skipped"]:
             print(f"건너뜀: {res['skipped']}")
+        for p in res["problems"]:
+            print(f"문제: {p}")
         print("id\tds\tofficial\tdiff_pct\tdetail")
         for r in res["results"]:
             print(f"{r['id']}\t{r['ds']}\t{r['official']}\t{r['diff_pct']}\t{r.get('detail', '')}")

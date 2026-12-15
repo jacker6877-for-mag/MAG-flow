@@ -384,7 +384,129 @@ class CheckTest(unittest.TestCase):
     def test_crosscheck_skipped_without_official(self):
         d = make_checked(self.ds, checks=lambda c: c["checks"][0].update(official_deck="checks/dropout.cir"), **self.ok_kw())
         res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=fake_run(OK_VALUES))
-        self.assertEqual(res, {"skipped": "공식 모델 없음", "results": []})
+        self.assertEqual(res, {"skipped": "공식 모델 없음", "results": [], "problems": []})
+
+    def test_crosscheck_skipped_when_official_file_missing(self):
+        import scripts.spice_run as sr
+        d = make_checked(self.ds, checks=lambda c: c["checks"][0].update(official_deck="checks/dropout.cir"), **self.ok_kw())
+        lib = self.tmp / "x_official.lib"
+        lib.write_text("* official\n", encoding="utf-8")
+        reg = sr.register_model("X", lib, "https://example.com", True, root=self.tmp / "root")
+        (reg / "x_official.lib").rename(reg / "moved.lib")
+        run = fake_run(OK_VALUES)
+        res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=run)
+        self.assertEqual(res["skipped"], "공식 모델 없음")
+        self.assertEqual(len(run.calls), 0)
+
+    def test_crosscheck_bad_shapes_no_exception(self):
+        import scripts.spice_run as sr
+        lib = self.tmp / "x_official.lib"
+        lib.write_text("* official\n", encoding="utf-8")
+        sr.register_model("X", lib, "https://example.com", True, root=self.tmp / "root")
+        for fix in (lambda c: c["checks"][0].update(official_deck=5),
+                    lambda c: c["checks"][0].update(official_deck="checks/dropout.cir", vars=[1])):
+            with self.subTest():
+                d = make_checked(self.ds, checks=fix, **self.ok_kw())
+                run = fake_run(OK_VALUES)
+                res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=run)
+                self.assertTrue(res["problems"])
+                self.assertEqual((res["results"], len(run.calls)), ([], 0))
+
+    def blocked(self, text, **kw):
+        """형식 문제로 막혀 실행기가 한 번도 불리지 않았는지."""
+        d, res, run = self.check(**self.ok_kw(**kw))
+        self.assertFalse(res["ok"])
+        self.assertTrue(any(text in p for p in res["problems"]), (text, res["problems"]))
+        self.assertEqual(len(run.calls), 0)
+        return d
+
+    def test_deck_outside_checks(self):
+        def to(rel):
+            return lambda c: c["checks"][0].update(deck=rel)
+        other = self.ds / "other"
+        other.mkdir()
+        (other / "d.cir").write_text(DECK, encoding="utf-8")
+        (self.tmp / "out.cir").write_text(DECK, encoding="utf-8")
+        for rel in ("other/d.cir", str(self.tmp / "out.cir"), "checks/../../out.cir", "../out.cir", "model.lib"):
+            with self.subTest(rel=rel):
+                self.blocked("checks/ 아래 상대 경로", checks=to(rel))
+
+    def test_template_placeholders_required(self):
+        for bad, text in ((DECK.replace(" {PARAMS}", ""), "{PARAMS} 자리가 없음"),
+                          (DECK.replace(".include {MODEL}", ".include ../model.lib"), "{MODEL} 자리가 없음"),
+                          (DECK.replace(".include {MODEL}", ".include {MODEL}\n  .INCLUDE other.lib"), "포함 줄"),
+                          (DECK.replace(".include {MODEL}", ".include {MODEL}\n.lib other.lib tt"), "포함 줄")):
+            with self.subTest(text=text):
+                d =make_checked(self.ds, **self.ok_kw())
+                (d / "checks" / "dropout.cir").write_text(bad, encoding="utf-8")
+                run = fake_run(OK_VALUES)
+                res = sm.check(d, self.work, run=run)
+                self.assertTrue(any(text in p for p in res["problems"]), (text, res["problems"]))
+                self.assertEqual(len(run.calls), 0)
+
+    def test_negative_scale(self):
+        self.blocked("scale", checks=lambda c: c["checks"][0].update(scale=-0.001))
+
+    def test_bad_vars(self):
+        for v in ({"ILOAD": [1]}, {"ILOAD": True}, {1: 0.5}, [1]):
+            with self.subTest(v=v):
+                self.blocked("vars", checks=lambda c: c["checks"][0].update(vars=v))
+
+    def test_work_inside_ds(self):
+        d = make_checked(self.ds, **self.ok_kw())
+        run = fake_run(OK_VALUES)
+        res = sm.check(d, d / "work", run=run)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("work" in p for p in res["problems"]))
+        self.assertEqual(len(run.calls), 0)
+        r = subprocess.run([sys.executable, str(SCRIPT), "check", str(d), "--work", str(d / "w")], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 2)
+
+    def edit_record(self, d, fn):
+        m = yaml.safe_load((d / "model.yaml").read_text(encoding="utf-8"))
+        fn(m["check"])
+        (d / "model.yaml").write_text(yaml.safe_dump(m, allow_unicode=True), encoding="utf-8")
+
+    def test_hand_edited_record_not_pass(self):
+        d, res, _ = self.check({"vdo": 0.3, "vout": 3.3}, **self.ok_kw())
+        self.assertEqual(sm.status(d), "fail")
+        self.edit_record(d, lambda r: r.update(result="pass"))
+        self.assertNotEqual(sm.status(d), "pass")
+        d, res, _ = self.check(**self.ok_kw())
+        self.assertEqual(sm.status(d), "pass")
+        self.edit_record(d, lambda r: r["input"].update(total=2))
+        self.assertEqual(sm.status(d), "stale")
+
+    def test_ge_tolerance(self):
+        for v, want in ((0.21, "match"), (0.20, "mismatch")):  # 0.215 - 5% = 0.20425
+            with self.subTest(v=v):
+                _, res, _ = self.check({"vdo": v, "vout": 3.3}, checks=lambda c: c["checks"][0].update(compare="ge"), **self.ok_kw())
+                self.assertEqual(self.result(res, "dropout")["status"], want)
+
+    def test_stale_checks_tree_and_tol(self):
+        def add(d):
+            (d / "checks" / "new.cir").write_text("*", encoding="utf-8")
+
+        def remove(d):
+            (d / "checks" / "vnom.cir").rename(self.tmp / "vnom_moved.cir")
+
+        def tol(d):
+            c = yaml.safe_load((d / "checks.yaml").read_text(encoding="utf-8"))
+            c["checks"][0]["tol_pct"] = 50
+            (d / "checks.yaml").write_text(yaml.safe_dump(c), encoding="utf-8")
+        for edit in (add, remove, tol):
+            with self.subTest(edit=edit.__name__):
+                d, res, _ = self.check(**self.ok_kw())
+                self.assertEqual(sm.status(d), "pass")
+                edit(d)
+                self.assertEqual(sm.status(d), "stale")
+
+    def test_status_broken_yaml(self):
+        d, res, _ = self.check(**self.ok_kw())
+        (d / "model.yaml").write_text("a: [1, 2\n", encoding="utf-8")
+        self.assertEqual(sm.status(d), "stale")
+        r = subprocess.run([sys.executable, str(SCRIPT), "status", str(d)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "stale"))
 
     def test_crosscheck_diff(self):
         import scripts.spice_run as sr

@@ -118,6 +118,26 @@ class T(unittest.TestCase):
         v = good(); del v["hashes"]["before"]
         self.assertTrue(sv.check(v, self.base))
 
+    def test_basis_path_outside_base(self):
+        out = self.base.parent / (self.base.name + "_out.pdf")
+        out.write_bytes(b"")
+        self.addCleanup(out.unlink)
+        for f in (str(out), "../" + out.name):
+            v = good(); v["items"][0]["basis"][0]["file"] = f
+            self.assertTrue(sv.check(v, self.base), f)
+            v = good(); self.item(v, kind="spice", basis=[], files=[f])
+            self.assertTrue(sv.check(v, self.base), f)
+
+    def test_empty_or_bad_hashes(self):
+        for h in ({"before": {}, "after": {}}, {"before": {"x": None}, "after": {"x": None}},
+                  {"before": {"x": "zz"}, "after": {"x": "zz"}}):
+            v = good(); v["hashes"] = h
+            self.assertTrue(sv.check(v, self.base), h)
+
+    def test_hash_cli_bad_dir(self):
+        r = subprocess.run([sys.executable, str(SCRIPT), "hash", str(self.base / "nope")], capture_output=True)
+        self.assertEqual(r.returncode, 2)
+
     def test_cli_exit_codes(self):
         def run(*a):
             return subprocess.run([sys.executable, str(SCRIPT), *a], capture_output=True).returncode

@@ -6,6 +6,7 @@
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import yaml
 TOP = ("req_id", "root", "scope", "hashes", "items", "summary", "verdict")
 RESULTS, KINDS = ("pass", "fail", "unknown"), ("typical", "rating", "calc", "spice", "pin", "erc", "rule")
 NEED_BASIS = ("typical", "rating", "calc", "pin")
+_SHA = re.compile(r"^[0-9a-f]{64}$")
 PATTERNS = ("*.kicad_sch", "*.kicad_pcb", "*.kicad_pro", "sym-lib-table")
 
 
@@ -22,6 +24,14 @@ def hashes(project_dir):
     root = Path(project_dir)
     files = {p for pat in PATTERNS for p in root.rglob(pat) if p.is_file()}
     return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)}
+
+
+def _inside(base, f):
+    """f가 base 아래에 있는 실제 파일인가 (절대 경로·`..`로 base 밖을 가리키면 거짓)."""
+    if _blank(f):
+        return False
+    p = (base / f).resolve()
+    return p.is_relative_to(base.resolve()) and p.is_file()
 
 
 def _blank(x):
@@ -59,14 +69,14 @@ def _item_problems(it, base, tag):
                 if isinstance(pg, bool) or not (isinstance(pg, int) or (isinstance(pg, str) and pg.strip())):
                     out.append(f"{tag}: basis[{i}]에 page(쪽 번호)가 없음")
                 f = b.get("file")
-                if _blank(f) or not (base / f).is_file():
+                if not _inside(base, f):
                     out.append(f"{tag}: basis[{i}].file이 base 아래에 없음: {f!r}")
     if kind in ("spice", "erc", "rule"):
         files = it.get("files")
         if not isinstance(files, list) or not files:
             out.append(f"{tag}: {kind}인데 files가 비었음")
         else:
-            out += [f"{tag}: files에 없는 파일: {f!r}" for f in files if _blank(f) or not (base / f).is_file()]
+            out += [f"{tag}: files에 없는 파일: {f!r}" for f in files if not _inside(base, f)]
     return out
 
 
@@ -121,6 +131,10 @@ def check(verdict, base, project_dir=None):
             out.append("hashes에 before·after 매핑이 있어야 함")
         else:
             b, a = h["before"], h["after"]
+            for name, d in (("before", b), ("after", a)):
+                if not d:
+                    out.append(f"hashes.{name}가 비었음 (아무것도 증명하지 못함)")
+                out += [f"hashes.{name}[{k}]가 sha256(64자리 16진수)이 아님" for k, v in d.items() if not _SHA.match(v) ] if all(isinstance(v, str) for v in d.values()) else [f"hashes.{name}에 문자열이 아닌 값이 있음"]
             out += [f"검증 중 파일이 바뀜: {k}" for k in sorted(set(b) | set(a)) if b.get(k) != a.get(k)]
             if project_dir is not None:
                 d = hashes(project_dir)
@@ -140,6 +154,9 @@ def main(argv=None):
     s.add_argument("--project-dir", type=Path)
     args = ap.parse_args(argv)
     if args.cmd == "hash":
+        if not args.project_dir.is_dir():
+            print(f"KiCad 프로젝트 폴더가 아님: {args.project_dir}")
+            return 2
         print(json.dumps(hashes(args.project_dir), ensure_ascii=False, indent=2))
         return 0
     try:

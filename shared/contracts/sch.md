@@ -138,12 +138,12 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 
 1. 최상위 필수 키(`req_id, root, scope, hashes, items, summary, verdict`) 누락, `items`가 비었음.
 2. `result`·`kind`·`scope`·`verdict`가 위 값이 아님, `id` 중복.
-3. `kind`가 `typical|rating|calc|pin`이고 `result`가 `pass` 또는 `fail`인데 `basis`가 비었음, `doc`이 비었음, `page`가 없음(빈 문자열 불가), `file`이 `base` 아래에 없음.
-4. `kind: spice|erc|rule`인데 `files`가 비었거나 없는 파일.
+3. `kind`가 `typical|rating|calc|pin`이고 `result`가 `pass` 또는 `fail`인데 `basis`가 비었음, `doc`이 비었음, `page`가 없음(빈 문자열 불가), `file`이 `base` 아래의 실제 파일이 아님(절대 경로·`..`로 밖을 가리키면 안 됨).
+4. `kind: spice|erc|rule`인데 `files`가 비었거나 `base` 아래에 없는 파일.
 5. `result: unknown`인데 `need`가 비었음.
 6. `expected` 또는 `actual`이 비었음 (`unknown` 제외).
 7. `summary` 개수가 `items`와 다름. `verdict: pass`인데 `fail`·`unknown`이 있음. `fail`·`unknown`이 없는데 `verdict: fail`.
-8. `hashes.before`와 `hashes.after`가 다름("검증 중 파일이 바뀜"). `--project-dir`를 주면 지금 디스크의 해시와 `after`도 비교.
+8. `hashes.before`·`after`가 비었거나 값이 sha256(64자리 16진수)이 아님, 또는 둘이 다름("검증 중 파일이 바뀜"). `--project-dir`를 주면 지금 디스크의 해시와 `after`도 비교.
 9. `scope: nets`인데 `nets`가 비었음.
 
 형식이 어긋난 입력(`items`가 목록이 아님 등)은 예외 없이 문제 문장으로 보고한다.

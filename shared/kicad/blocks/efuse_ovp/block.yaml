@@ -1,0 +1,14 @@
+name: efuse_ovp
+purpose: 'USB 입력 eFuse 보호(TPS26621DRCR): {IN} → 과전압 차단(OVP 분압 1M/240K, 6.2V 차단) ·
+  전류 제한(ILIM 10K, 0.66A) · 출력 상승 1ms(dVdT 10nF) → {OUT} + 출력 캡 1uF·100nF·10nF. UVLO는
+  1M로 IN에 연결(미사용), SHDN·FLT 미연결, RTN·GND·PAD는 GND(역극성 보호 불필요한 USB-C용). 입력 캡은 앞 블록(usb_c_in)에
+  있음'
+status: 신규
+size:
+- 72.39
+- 46.99
+vars:
+  IN: 입력 레일 이름 (전원 심볼 hw_power:{IN}, 예 VBUS)
+  OUT: 보호된 출력 레일 이름 (전원 심볼 hw_power:{OUT}, 예 VDD_CHGIN)
+source: projects/interview-test Power.kicad_sch usb_protect 블록 (R-20261215-0003 그림,
+  R-20261215-0004 등록). 값 근거 SLVSDT4F p.18 식2, p.20 식3, p.26 식6, p.4 핀2

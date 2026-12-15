@@ -112,13 +112,13 @@
     (in_bom yes)
     (on_board yes)
     (property "Reference" "U"
-      (at 2.54 0 0)
+      (at 0 12.7 0)
       (effects
         (font (size 1.27 1.27))
       )
     )
     (property "Value" "BQ25185DLH"
-      (at 0 -2.54 0)
+      (at 0 10.16 0)
       (effects
         (font (size 1.27 1.27))
       )
@@ -261,7 +261,7 @@
         )
       )
       (pin passive line
-        (at 0 -10.16 90)
+        (at -2.54 -10.16 90)
         (length 2.54)
         (name "PAD"
           (effects (font (size 1.27 1.27)))
@@ -277,13 +277,13 @@
     (in_bom yes)
     (on_board yes)
     (property "Reference" "U"
-      (at 2.54 0 0)
+      (at 0 12.7 0)
       (effects
         (font (size 1.27 1.27))
       )
     )
     (property "Value" "TPS26621DRC"
-      (at 0 -2.54 0)
+      (at 0 10.16 0)
       (effects
         (font (size 1.27 1.27))
       )

@@ -1,0 +1,12 @@
+name: battery_conn
+purpose: 1셀 배터리 커넥터(2핀) + 배터리 레일 캡 10uF·100nF·1uF. 핀1 = {BAT}, 핀2 = GND (극성은 배터리 실물·판매처로
+  확인 후 확정). {BAT}에 PWR_FLAG(배터리가 외부 전원 입력)
+status: 신규
+size:
+- 40.64
+- 16.51
+vars:
+  BAT: 배터리 레일 이름 (전원 심볼 hw_power:{BAT}, 예 +BAT)
+  CONN: 커넥터 값 (승인 품번, 미승인이면 TBD-battery_connector)
+source: 'projects/interview-test Power.kicad_sch battery 블록 (R-20261215-0003 그림, R-20261215-0004
+  등록). BAT 캡 1uF 이상: SLUSF65B p.4 핀2'

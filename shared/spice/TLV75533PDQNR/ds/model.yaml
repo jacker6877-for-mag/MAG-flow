@@ -165,8 +165,9 @@ limits:
   text: 켜짐 모양은 그림 5-9·5-11(25°C, 한 조건씩)의 지연 0.206ms + 선형 상승 0.313ms로 둠. 그림은 90% 위에서
     끝이 둥글게 늦어지지만(3.25V까지 EN 뒤 약 0.59ms) 모델은 직선으로 끝남. 온도·VIN·COUT에 따른 변화는 데이터 없음. 표
     tSTR 550µs는 정의가 없어 모델에 넣지 않음
-- id: renx_leak
-  text: EN 켜짐 상태에서 수렴 보조값(RENX) 때문에 방전 경로로 약 55nA가 새어 IN 전류가 IQ보다 약 0.06µA 큼
+- id: aux_leak
+  text: 켜짐에서 [보조4] RLEAK 1e9가 OUT→GND로 약 3.3nA(VOUT 3.3V)를 흘려 IN 전류가 IQ보다 그만큼 큼. RENX
+    때문에 방전 경로로 새던 약 55nA는 BPD 개폐 계수를 max(0,1-2·enx)로 잘라 없앰(model.lib [보조7])
 - id: tdly_ref_offset
   text: 켜짐 지연 TDLY는 그림의 VOUT 0.1V 도달 시각으로 쟀으나 모델은 TDLY에서 0V부터 오르므로 0.1V 도달이 약 9.5µs(0.1/3.3×TRAMP)
     늦음
@@ -175,7 +176,7 @@ limits:
     약 99Ω)과 같은 조건인지 알 수 없어 그림 쪽 값은 담지 않음 — 검수 rpd_graph_5mA
 check:
   date: '2026-12-15'
-  result: fail
+  result: pass
   classes:
     rail:
       status: limited
@@ -190,6 +191,8 @@ check:
       known_limit: 1
       mismatch: 0
       error: 0
+      limits:
+      - dropout_single_r
     protection:
       status: limited
       behavior:
@@ -203,24 +206,27 @@ check:
       known_limit: 1
       mismatch: 0
       error: 0
+      limits:
+      - foldback_shape
     budget:
-      status: fail
+      status: input_only
       behavior:
         total: 0
         match: 0
       input:
         total: 5
-        match: 4
+        match: 5
       ds_conflict: 0
       undefined_spec: 0
       known_limit: 0
-      mismatch: 1
+      mismatch: 0
       error: 0
+      limits: []
     threshold:
-      status: input_only
+      status: pass
       behavior:
-        total: 0
-        match: 0
+        total: 1
+        match: 1
       input:
         total: 8
         match: 8
@@ -229,6 +235,7 @@ check:
       known_limit: 0
       mismatch: 0
       error: 0
+      limits: []
     startup:
       status: limited
       behavior:
@@ -242,11 +249,13 @@ check:
       known_limit: 1
       mismatch: 0
       error: 0
+      limits:
+      - discharge_curve_vin_unknown
   excluded: 1
   sha256:
-    extract.yaml: 39c9349d4544b9697ea540d1054585c571918247ff418183ab998ebe8f64c5e3
-    model.lib: a16678d660e403d3920a7f3c6f3d3693540e2383b7ced374097a412a5c828511
-    checks.yaml: c964ca173ba0cc92ed0b5c23645ccf5654859e78f02873527ec7efd0a4431048
+    extract.yaml: 965375c12e78a7bc2ea5cbb1772141d982fc5b40e851d1436fc99766f3b552b4
+    model.lib: a69e420f4987542b699f6b116997bbc5a19686ff83811cc50ef5a3fd23f0c4cb
+    checks.yaml: 6bd86c78c1a89ad0437de0ce994c30195614743404ce3c75f28291debef17b0e
     checks/acc.cir: 9272d6cbac2dcc4472df6af2d1842c984abf902add02f9dea9e007be133d6606
     checks/acc_official.cir: aa8c8b9aff242d6e67241686eb1da3386622f8760259235e09ff785920940960
     checks/discharge.cir: c58f6ae1662518ac22e7a360883af0793802eb144330e890d67d7ec3866385dd
@@ -272,5 +281,5 @@ check:
     checks/uvlo_hyst.cir: 839df912d0997937db8b14ead2a736b4c08fbac7bccd19fe8480c0d05f5c7b7b
     checks/uvlo_official.cir: 68f3314892562084a9f29c6de160b2d2c54fcdf36833ab969255b0c82239ed40
     checks/vout.cir: f496e894b551d243a5288772126fbd78bccdc7a99b7fa93b2fbe4b450394b81f
-    model.yaml#body: 4a28311ba9f5baffb2c0661df7282413cbc55f1dbb2321a59e6a33d24a78e654
-    check#summary: f6ff9ce6361a13c0da8f63e3bc765b911416aa9252b95f02e0e85c164d70b1de
+    model.yaml#body: 06c51febe0dea1e3471a9bfe4941407a884b34d5fd644c9f77b009fd30ce71d4
+    check#summary: d8516845bde760514362cfa53f64546f761da9718af9c888d659ada93b1d5737

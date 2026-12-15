@@ -83,7 +83,7 @@ checks:
   corner: typ
   vars: {VIN: 3.3, ILOAD: 0.2}
   measure: vdo
-  expect: {curve: vdo_vs_iout_25c, value: 60.6}
+  expect: {curve: vdo_vs_iout_25c, x: 200}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -95,7 +95,7 @@ checks:
   corner: typ
   vars: {VIN: 3.3, ILOAD: 0.1}
   measure: vdo
-  expect: {curve: vdo_vs_iout_25c, value: 37.6}
+  expect: {curve: vdo_vs_iout_25c, x: 100}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -155,7 +155,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8, VF: 3.0}
   measure: icl
-  expect: {curve: foldback_25c, value: 667}
+  expect: {curve: foldback_25c, y: 3.0}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -179,11 +179,11 @@ checks:
   corner: typ
   vars: {VIN: 3.8, VF: 0}
   measure: icl
-  expect: {curve: foldback_25c, value: 303}
+  expect: {curve: foldback_25c, y: 0.05}   # 회로는 VOUT=0V, 곡선은 0.05V에서 끝남(y=0은 범위 밖)
   scale: 0.001
   compare: eq
   tol_pct: 10
-  on_mismatch: {kind: ds_conflict, row: isc, col: typ, curve: foldback_25c, curve_value: 303}
+  on_mismatch: {kind: ds_conflict, row: isc, col: typ, curve: foldback_25c, y: 0.05}
 - id: foldback_1v_graph
   class: protection
   kind: behavior
@@ -192,7 +192,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8, VF: 1.0}
   measure: icl
-  expect: {curve: foldback_25c, value: 466}
+  expect: {curve: foldback_25c, y: 1.0}
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -274,7 +274,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8}
   measure: ven_on
-  expect: {curve: en_thr_pos, value: 701.9}   # 곡선 단위 mV, 측정 V
+  expect: {curve: en_thr_pos, x: 25}   # 곡선 단위 mV, 측정 V
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -296,7 +296,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8}
   measure: ven_off
-  expect: {curve: en_thr_neg, value: 675.9}   # 곡선 단위 mV, 측정 V
+  expect: {curve: en_thr_neg, x: 25}   # 곡선 단위 mV, 측정 V
   scale: 0.001
   compare: eq
   tol_pct: 10
@@ -343,6 +343,21 @@ checks:
   expect: {row: uvlo, col: typ}
   compare: eq
   tol_pct: 2
+# UVLO 하강 문턱 (threshold, behavior): 표 두 줄 uvlo(VIN rising typ 1.3V)와 uvlo_hyst(VIN falling typ 40mV)로 1.26V.
+#   같은 회로(uvlo_hyst.cir)가 내는 voff를 잰다. tol_pct 0.5(±6.3mV): 히스테리시스 40mV가 하강에 들어갔는지 보려는 항목이라
+#   2%(±25mV)면 히스테리시스 절반을 놓쳐도 통과한다. 0.5%는 40mV의 16%, 1차 측정 오프셋(약 0.16mV)의 40배.
+- id: uvlo_fall
+  class: threshold
+  kind: behavior
+  deck: checks/uvlo_hyst.cir
+  corner: typ
+  vars: {}
+  measure: voff
+  expect:
+    formula: "VR - VH/1000"
+    rows: {VR: {row: uvlo, col: typ}, VH: {row: uvlo_hyst, col: typ}}
+  compare: eq
+  tol_pct: 0.5
 # ---- 켜짐 시간 (startup, behavior: 모델의 켜짐은 그림 5-9·5-11에서 온 TDLY+TRAMP이고, 표 tSTR 550µs는 모델에 넣지 않았다.
 #      tSTR의 시작·끝 정의가 표에 없어 'EN 0.5V 상승부터 VOUT 99%(3.267V)까지'로 잰다 — 이 정의는 해석)
 - id: tstr_typ
@@ -357,7 +372,7 @@ checks:
   scale: 1.0e-06
   compare: eq
   tol_pct: 2
-  on_mismatch: {kind: undefined_spec, row: tstr, note: "표에 시작·끝 정의 없음, 켜짐은 그림 5-9·5-11이 기준"}
+  on_mismatch: {kind: undefined_spec, row: tstr}   # 사유는 extract.yaml tstr 줄의 undefined
 # 그림 5-11 조건으로 VOUT 90%(2.97V) 시각 (input: TDLY+0.9×TRAMP를 되돌림, 둘 다 이 곡선에서 derive).
 #   EN이 그림처럼 0.7929ms에 2.5V를 지나도록 0.7904ms부터 1V/µs로 올림. 기대 = 곡선 점 [1.2851ms, 2.97V]의 시각.
 #   tol_pct 2(±25.7µs): 절대 시각에 그래프 10%를 쓰면 ±128µs로 너무 느슨하다. 모델 TDLY는 그림 5-11(0.2185ms)과 5-9(0.1939ms)의
@@ -369,7 +384,7 @@ checks:
   corner: typ
   vars: {VIN: 5.0, RL: 33, TEN0: 7.904e-4, TEN1: 7.954e-4, VT: 2.97}
   measure: t90
-  expect: {curve: startup_en_25c, value: 1.2851}
+  expect: {curve: startup_en_25c, y: 2.97}
   scale: 0.001
   compare: eq
   tol_pct: 2
@@ -393,7 +408,7 @@ checks:
   corner: typ
   vars: {VIN: 3.8, IF: 0.005}
   measure: vpd
-  expect: {curve: pulldown_25c, value: 496.8}
+  expect: {curve: pulldown_25c, x: 4.99}   # 회로는 5mA, 곡선은 4.99mA에서 끝남(x=5는 범위 밖)
   scale: 0.001
   compare: eq
   tol_pct: 10

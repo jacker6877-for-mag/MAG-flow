@@ -8,6 +8,8 @@
 *   [보조5] RTM 1e6 : tm 노드 DC 경로. 상승 구간에 기울기 0인 가지만 걸려 행렬이 특이해지는 것을 막음(누설 최대 약 0.52µA, 충전 1A 대비 무시)
 *   [보조6] BPASS 역방향 기울기 1e-6 : 아래 패스 소자 설명
 *   [보조4] RLEAK 1e9 : OUT 누설 저항. 무부하 DC에서 패스 전류가 0 꺾임점에 걸려 행렬이 특이해지는 것을 막음(3.3nA)
+*   [보조7] BPD 개폐 계수의 2 : max(0,1-2*enx). 켜짐 enx = 0.999998(스위치 ron 2Ω과 RENX의 분압)이라 1-enx = 2e-6이 남아
+*           OUT에서 약 55nA가 새고 IN이 공급해 접지 전류가 IQ보다 커졌다. 2배로 잘라 켜짐에서 정확히 0, 꺼짐에서 0.999998
 .subckt TLV75533PDQNR_DS EN GND IN OUT params: VOUT_NOM=3.3 VOUT_ACC=0 RDO=0.3 ROUT=0.036
 + ICL=0.72 ISC=0.355 VFB_KNEE=0.4 IQ=2.5e-05 ISHDN=1e-07 VEN_ON=0.702 VEN_OFF=0.676
 + VUVLO=1.3 VUVLO_HYST=0.04 TDLY=0.000206 TRAMP=0.000313 RPD=120
@@ -37,6 +39,6 @@ BPASS IN OUT I=V(enx,GND)*max(V(x,GND),V(x,GND)*1e-6)
 BQ IN GND I=IQ*V(enx,GND)+ISHDN*(1-V(enx,GND))
 
 * 능동 방전: 꺼짐일 때 OUT-GND 저항 RPD
-BPD OUT GND I=(1-V(enx,GND))*V(OUT,GND)/RPD
+BPD OUT GND I=max(0,1-2*V(enx,GND))*V(OUT,GND)/RPD
 RLEAK OUT GND 1e9
 .ends TLV75533PDQNR_DS

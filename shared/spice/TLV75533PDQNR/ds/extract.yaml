@@ -134,7 +134,7 @@ rows:
   - {id: vn, table: electrical, param: "Output noise voltage", symbol: VN, conditions: "BW=10Hz~100kHz, VOUT=1.2V, IOUT=50mA (이 품번 전압 아님)", min: null, typ: 71.5, max: null, unit: "µVRMS", page: 6}
   - {id: uvlo, table: electrical, param: "Undervoltage lockout", symbol: VUVLO, conditions: "VIN rising", min: 1.21, typ: 1.3, max: 1.44, unit: V, page: 6}
   - {id: uvlo_hyst, table: electrical, param: "Undervoltage lockout hysteresis", symbol: VUVLO_HYST, conditions: "VIN falling", min: null, typ: 40, max: null, unit: mV, page: 6}
-  - {id: tstr, table: electrical, param: "Startup time", symbol: tSTR, conditions: "조건 칸 비어 있음 — 시작·끝 기준(EN 몇 V에서 VOUT 몇 %까지)이 정의되지 않음", min: null, typ: 550, max: null, unit: "µs", page: 6}
+  - {id: tstr, table: electrical, param: "Startup time", symbol: tSTR, conditions: "조건 칸 비어 있음 — 시작·끝 기준(EN 몇 V에서 VOUT 몇 %까지)이 정의되지 않음", min: null, typ: 550, max: null, unit: "µs", page: 6, undefined: "표에 시작·끝 정의 없음; 켜짐은 그림 5-9·5-11이 기준"}
   - {id: vhi, table: electrical, param: "EN pin high voltage (enabled)", symbol: VHI, conditions: "", min: 1, typ: null, max: null, unit: V, page: 6}
   - {id: vlo, table: electrical, param: "EN pin low voltage (표 문구는 '(enabled)'이나 핀 표·6.3.2로 보아 꺼짐 문턱)", symbol: VLO, conditions: "", min: null, typ: null, max: 0.3, unit: V, page: 6}
   - {id: ien, table: electrical, param: "Enable pin current", symbol: IEN, conditions: "EN=5.5V", min: null, typ: 10, max: null, unit: nA, page: 6}

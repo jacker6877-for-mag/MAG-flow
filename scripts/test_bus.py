@@ -86,7 +86,7 @@ class RegistryTest(unittest.TestCase):
         tools = next(l for l in fm.splitlines() if l.startswith("tools:"))
         self.assertEqual(set(re.findall(r"Bash\([^)]*\)", tools)), set(want))
 
-    def test_sch_pcb_agent_registered(self):
+    def test_sch_agent_registered(self):
         repo = Path(__file__).resolve().parent.parent
         ag = self.reg["agents"]["sch"]
         mcp = json.loads((repo / ag["mcp_config"]).read_text(encoding="utf-8"))
@@ -107,6 +107,12 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(ag["mcp_config"], "")
         self.assertNotIn("Edit", ag["tools"])
         self.assertEqual(ag["model"], "opus")
+        self.assertEqual(t["returns"], "sch_verdict_yaml")
+        self.assertEqual(ag["tools"], ["Read", "Write", "Grep", "Glob", "Bash"])
+        self.assertEqual(ag["allowed_tools"], [
+            "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)",
+            "Bash(python scripts/ds_figure.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"])
+        self.assertIn("Bash(python scripts/sch_verdict.py:*)", self.reg["agents"]["sch"]["allowed_tools"])
 
     def test_stage_topics(self):
         t = self.reg["topics"]
@@ -2012,6 +2018,96 @@ class PartsResultTest(BusTestBase):
         got = self.run_one([{"status": "done", "artifacts": [self.art("02-PCB/_temp/x.yaml")]}] * 3)
         self.assertEqual(got["status"], "failed")
         self.assertTrue(got["detail"].startswith("parts_verified 오류"), got["detail"])
+
+
+class SchVerdictResultTest(BusTestBase):
+    """sch가 netlist를 싣고 done이면 통과한 sch_verdict_yaml이 있어야 한다 (설계 9장)."""
+    V = "02-PCB/_temp/R-1/sch_verdict.yaml"
+    NET = {"type": "netlist", "path": "02-PCB/_temp/R-0/netlist.xml"}
+
+    def setUp(self):
+        super().setUp()
+        import sch_verdict
+        for rel, data in (("02-PCB/04-Project/t/t.kicad_sch", b"x"), ("02-PCB/05-Datasheet/a.pdf", b""),
+                          ("02-PCB/_temp/R-0/netlist.xml", b"<x/>")):
+            (self.p / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.p / rel).write_bytes(data)
+        h = sch_verdict.hashes(self.p / "02-PCB/04-Project/t")
+        self.verdict = {
+            "req_id": "R-1", "root": "02-PCB/04-Project/t/t.kicad_sch", "scope": "all", "nets": [],
+            "hashes": {"before": h, "after": dict(h)},
+            "items": [{"id": "V001", "block": "b", "kind": "calc", "expected": "e", "actual": "a", "result": "pass",
+                       "basis": [{"doc": "D", "page": 3, "file": "02-PCB/05-Datasheet/a.pdf"}]}],
+            "summary": {"pass": 1, "fail": 0, "unknown": 0}, "verdict": "pass"}
+
+    def put_verdict(self, v):
+        (self.p / self.V).parent.mkdir(parents=True, exist_ok=True)
+        (self.p / self.V).write_text(yaml.safe_dump(v, allow_unicode=True), encoding="utf-8")
+
+    def run_one(self, results, topic="sch.netlist"):
+        self.script({topic: results})
+        inputs = [self.SPEC, self.IFACE] if topic == "sch.netlist" else [{"kind": "netlist", "path": self.NET["path"]}]
+        req = self.post(topic, inputs)
+        self.run_idle()
+        return self.get(req)
+
+    def rejected(self, arts, topic="sch.netlist"):
+        got = self.run_one([{"status": "done", "artifacts": arts}] * 3, topic)
+        self.assertEqual(got["status"], "failed")
+        self.assertTrue(got["detail"].startswith("결과 JSON 오류"), got["detail"])
+        return got["detail"]
+
+    def test_netlist_without_verdict_rejected(self):
+        self.assertIn("sch_verdict_yaml", self.rejected([self.NET]))
+        self.assertIn("sch_verdict_yaml", self.rejected([self.NET], "sch.revise"))
+
+    def test_fail_or_bad_verdict_rejected(self):
+        art = {"type": "sch_verdict_yaml", "path": self.V}
+        v = copy.deepcopy(self.verdict); v["verdict"] = "fail"
+        self.put_verdict(v)
+        self.rejected([self.NET, art])
+        v = copy.deepcopy(self.verdict); v["items"][0]["basis"][0]["page"] = "see table"  # pass라고 적었지만 check 실패
+        self.put_verdict(v)
+        self.rejected([self.NET, art])
+        (self.p / "02-PCB/04-Project/t/t.kicad_sch").write_bytes(b"changed")  # 검증 뒤 회로도가 바뀜
+        self.put_verdict(self.verdict)
+        self.rejected([self.NET, art])
+        for path in ("02-PCB/_temp/R-1/none.yaml", "../밖.yaml"):  # 없음·밖
+            self.rejected([self.NET, {"type": "sch_verdict_yaml", "path": path}])
+        (self.p / self.V).write_text(":::\n- [", encoding="utf-8")  # 깨진 YAML
+        self.rejected([self.NET, art])
+        (self.p / self.V).write_text("- 1\n", encoding="utf-8")  # 매핑 아님
+        self.rejected([self.NET, art])
+
+    def test_passing_verdict_accepted(self):
+        self.put_verdict(self.verdict)
+        got = self.run_one([{"status": "done", "artifacts": [self.NET, {"type": "sch_verdict_yaml", "path": self.V}]}])
+        self.assertEqual(got["status"], "done")
+
+    def test_other_statuses_unaffected(self):
+        got = self.run_one([{"status": "done", "artifacts": []}], "sch.revise")  # netlist 없는 done
+        self.assertEqual(got["status"], "done")
+        ap = [{"question": "q", "options": ["a"]}]
+        got = self.run_one([{"status": "needs_approval", "approvals": ap, "artifacts": [self.NET]}])
+        self.assertEqual(got["status"], "needs_approval")
+        got = self.run_one([{"status": "blocked", "artifacts": [self.NET]}])
+        self.assertEqual(got["status"], "blocked")
+        req = {"task_id": "T-w", "topic": "sch.netlist", "req_id": "R-w"}
+        (self.p / "99-Agent").mkdir(exist_ok=True)
+        (self.p / "99-Agent/T-w.json").write_text(json.dumps({
+            "task_id": "T-w", "agent": "sch", "status": "waiting", "summary": "s", "created": "2026-12-15",
+            "artifacts": [self.NET], "requests": [{"topic": "sch.verify", "goal": "g", "inputs": [{"kind": "netlist", "path": self.NET["path"]}]}]}),
+            encoding="utf-8")
+        res, err = self.flow._check_result(self.p, self.reg, req, "sch")
+        self.assertIsNone(err)
+
+    def test_other_owner_netlist_unaffected(self):
+        (self.p / "99-Agent").mkdir(exist_ok=True)
+        (self.p / "99-Agent/T-p.json").write_text(json.dumps({
+            "task_id": "T-p", "agent": "fw", "status": "done", "summary": "s", "created": "2026-12-15",
+            "artifacts": [self.NET]}), encoding="utf-8")
+        res, err = self.flow._check_result(self.p, self.reg, {"task_id": "T-p", "topic": "fw.x", "req_id": "R-p"}, "fw")
+        self.assertIsNone(err)
 
 
 class MethodCardTest(BusTestBase):

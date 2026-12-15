@@ -114,7 +114,7 @@ items:
     result: pass        # pass | fail | unknown
     basis:
       - {doc: SLUSF65B, page: 12, file: 02-PCB/05-Datasheet/BQ25185DLHR/Charger_TexasInstruments_BQ25185DLHR.pdf}
-    files: []           # spice: deck·결과 파일, erc/rule: sch_check.json
+    files: []           # spice: deck·결과 파일(+ basis에 기대값의 데이터시트 쪽), erc/rule: sch_check.json
     note: ""
     need: ""            # unknown일 때 필요한 자료
 summary: {pass: 1, fail: 0, unknown: 0}
@@ -125,24 +125,29 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 | 키 | 설명 |
 |---|---|
 | `hashes.before/after` | 검증 전후 `*.kicad_sch`·`*.kicad_pcb`·`*.kicad_pro`·`sym-lib-table`의 `{프로젝트 폴더 기준 상대 경로: sha256}`. `python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더>`가 낸다 |
+| `items[].block` | 이 항목의 블록. `blocks.yaml`(2절)의 `id` |
 | `items[].kind` | `typical` 전형 회로, `rating` 절대 최대 정격, `calc` 계산, `spice` 시뮬레이션, `pin` 핀 기능, `erc` ERC, `rule` 규칙 |
-| `items[].basis` | `doc` 문서 번호, `page` 쪽 번호(정수 또는 `"7, 12"`), `file` 데이터시트 PDF (`base` 기준 상대 경로) |
+| `items[].basis` | `doc` 문서 번호, `page` PDF 쪽 번호(1부터, PDF 뷰어가 보여 주는 쪽 번호. 인쇄된 쪽 번호가 아님. 정수 또는 `"7, 12"`·`"12-13"`), `file` 데이터시트 PDF (`base` 기준 상대 경로, `02-PCB/05-Datasheet/` 아래의 `.pdf`) |
 | `items[].files` | `spice`: deck·결과 파일. `erc`·`rule`: `sch_check.json`. `base` 기준 상대 경로 |
 | `items[].need` | `result: unknown`일 때 필요한 자료 |
 | `notes` | 선택 항목. 판정에 영향 없는 메모 목록. 최상위·항목의 알 수 없는 추가 키는 모두 무시한다 |
 
-실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일을 못 읽거나 YAML 오류.
+실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`)을 못 읽거나 YAML 오류.
+`--sent`는 요청 쪽이 검증 요청 전에 `python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더> -o <hashes_sent.json>`으로 남긴 해시다(설계 9장).
 
-`check`가 문제로 잡는 것 (9가지):
+`check`가 문제로 잡는 것 (12가지):
 
 1. 최상위 필수 키(`req_id, root, scope, hashes, items, summary, verdict`) 누락, `items`가 비었음.
 2. `result`·`kind`·`scope`·`verdict`가 위 값이 아님, `id` 중복.
-3. `kind`가 `typical|rating|calc|pin`이고 `result`가 `pass` 또는 `fail`인데 `basis`가 비었음, `doc`이 비었음, `page`가 없음(빈 문자열 불가), `file`이 `base` 아래의 실제 파일이 아님(절대 경로·`..`로 밖을 가리키면 안 됨).
+3. `kind`가 `typical|rating|calc|pin|spice`이고 `result`가 `pass` 또는 `fail`인데 `basis`가 비었음, `doc`이 비었음, `page`가 1 이상 정수나 숫자·쉼표·공백·`-`로 된 문자열(숫자 하나 이상, 0 없음)이 아님, `file`이 `base/02-PCB/05-Datasheet/` 아래의 실제 `.pdf`가 아님(절대 경로·`..`로 밖을 가리키면 안 됨).
 4. `kind: spice|erc|rule`인데 `files`가 비었거나 `base` 아래에 없는 파일.
 5. `result: unknown`인데 `need`가 비었음.
-6. `expected` 또는 `actual`이 비었음 (`unknown` 제외).
+6. `expected` 또는 `actual`이 비었음 (`unknown` 제외, 숫자는 값으로 인정).
 7. `summary` 개수가 `items`와 다름. `verdict: pass`인데 `fail`·`unknown`이 있음. `fail`·`unknown`이 없는데 `verdict: fail`.
 8. `hashes.before`·`after`가 비었거나 값이 sha256(64자리 16진수)이 아님, 또는 둘이 다름("검증 중 파일이 바뀜"). `--project-dir`를 주면 지금 디스크의 해시와 `after`도 비교.
 9. `scope: nets`인데 `nets`가 비었음.
+10. `verdict: pass`인데 `kind: typical|rating|calc`이고 `result: pass`인 항목이 하나도 없음.
+11. `--blocks`를 주면: 그 파일의 블록 `id`마다 `block`이 같은 `typical|rating|calc` 항목(결과 무관)이 없음. `--scope`를 주면: 판정 파일의 `scope`가 다름.
+12. `--sent`를 주면: `hashes.before`가 보낸 해시와 다름("보낸 해시와 hashes.before가 다름: <파일>").
 
 형식이 어긋난 입력(`items`가 목록이 아님 등)은 예외 없이 문제 문장으로 보고한다.

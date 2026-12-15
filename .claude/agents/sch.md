@@ -95,13 +95,14 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(승인 부품�
 3. 넷리스트: `kicad-cli sch export netlist --format kicadxml -o <T>/netlist.xml <root.kicad_sch>`.
 
 ## 검증 요청
-1. 결과 JSON에 하위 요청을 싣고 `status: waiting`으로 끝낸다:
+검증 왕복(`sch` ↔ `sch-verify`)은 게시판이 root 요청마다 3회로 제한한다. 넘으면 게시판이 사용자 카드를 올리고, "계속" 답은 기존 카드 규칙(아래 "카드")대로 처리한다.
+1. 요청 직전에 보낸 해시를 남긴다: `python scripts/sch_verdict.py hash <K> -o <T>/hashes_sent.json`. 그다음 결과 JSON에 하위 요청을 싣고 `status: waiting`으로 끝낸다:
    `requests: [{topic: sch.verify, inputs: [{kind: netlist, path: 02-PCB/_temp/<req_id>/netlist.xml}], goal: "<최상위 회로도 경로>, passives <경로>, blocks <경로>, [pin_candidates <경로>], scope all"}]`
    - goal의 경로는 `<P>` 기준. `pin_candidates`는 있을 때만.
    - 재검증도 언제나 `scope all`이다. 값·품번·부품을 고친 뒤에는 넷이 바뀌지 않으므로 `scope nets`로는 고친 블록이 다시 검증되지 않는다.
    - 예외는 하나: `sch.revise`가 핀 재배정을 반영한 뒤의 검증만 `scope all` 대신 `scope nets, prev_netlist <경로>`(설계 6.5). `prev_netlist`는 받은 입력 `netlist`의 경로. 그 검증이 `fail`이어서 고친 뒤의 재검증은 다시 `scope all`.
 2. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 `<하위 req_id> sch.verify <상태> <결과 JSON 경로>` 줄에서 결과 JSON을 Read한다. `artifacts[]`의 `type: sch_verdict_yaml` 항목의 `path`(`<P>` 기준)가 판정 파일이다. 상태가 `done`이 아니거나 그 항목이 없으면 통과하지 않은 것이다 → 아래 카드 B.
-3. `python scripts/sch_verdict.py check <판정 파일> --base <P> --project-dir <K>`의 종료 코드가 0인지 본다. 0이 아니면(형식 오류·해시 다름) 회로도도 판정 파일도 고치지 말고 출력 문장을 `summary`에 그대로 적는다 → 아래 카드 B.
+3. `python scripts/sch_verdict.py check <판정 파일> --base <P> --project-dir <K> --sent <T>/hashes_sent.json --scope <요청한 scope> --blocks <T>/blocks.yaml`의 종료 코드가 0인지 본다(`--blocks`는 `scope all`일 때만. `scope nets`는 바뀐 넷의 블록만 검증한다). 0이 아니면(형식 오류·해시 다름) 회로도도 판정 파일도 고치지 말고 출력 문장을 `summary`에 그대로 적는다 → 아래 카드 B.
 4. 판정 파일의 `verdict: fail`이면:
    - `fail` 항목과, 에이전트가 풀 수 있는 `unknown` 항목(빠진 데이터시트를 `05-Datasheet/`에 받기 등)을 고친다 → 넘기기 전 점검 → 다시 1(`scope all`).
    - 사용자만 줄 수 있는 것이 남으면(`TBD-` 부품 승인, `need`가 사용자 자료) → 아래 카드 A.
@@ -119,8 +120,9 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(승인 부품�
 ## 결과
 - `artifacts[]` (`path`는 `<P>` 기준):
   - `kicad_sch`: 최상위 회로도
-  - `netlist`: `<T>/netlist.xml` (파이프라인 `schematic` 단계의 gives·`sch.revise`의 needs와 같은 이름). 마지막 판정이 `verdict: pass`일 때만.
-  - `sch_verdict_yaml`: 통과한 판정 파일
+  - `done`이면 아래 둘을 **함께** 싣는다. 게시판이 `netlist`를 싣는 `sch`의 `done`에서 `sch_verdict_yaml`을 찾아 `verdict: pass`와 `sch_verdict.py check` 통과를 확인하고, 아니면 결과를 거부한다.
+    - `netlist`: `<T>/netlist.xml` (파이프라인 `schematic` 단계의 gives·`sch.revise`의 needs와 같은 이름).
+    - `sch_verdict_yaml`: 통과한 판정 파일. 하위 요청 결과 JSON의 `sch_verdict_yaml` 항목 `path`를 그대로 쓴다.
   - `blocks_yaml`: `<T>/blocks.yaml`
 - `summary`에 블록 수, 부품 수, 판정(`verdict`, pass·fail·unknown 개수, 검증 왕복 횟수), `parts_needed` 분류 수, 새 심볼 수를 적는다.
 - `checks[]`에 판정 파일의 `fail`·`unknown` 항목(남아 있으면)과 `deviations`를 옮긴다: L2 → `level: soft` + `reason`(사유).

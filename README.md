@@ -60,7 +60,7 @@
 
 ```
 python scripts/bus.py post   --project <p> --topic sch.netlist --from user --goal "회로 작성" --input spec=00-Spec/spec.yaml
-python scripts/bus.py run    --project <p> --agents sch,parts
+python scripts/bus.py run    --project <p> --agents sch,sch-verify,parts
 python scripts/bus.py status --project <p>
 python scripts/bus.py answer <req_id> <선택> --project <p>
 ```
@@ -132,7 +132,7 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 | `CLAUDE.md` | 에이전트 공통 규칙 (규칙 우선순위, 작업 원칙, 프로젝트 폴더 트리) |
 | `docs/` | `HANDOFF.md`(진행 상황), `architecture.md`(v0.5), `superpowers/specs·plans`(설계·구현 계획), `evaluations/`(평가·측정) |
 | `rules/` | L2 Soft 규칙, 부품 판정 기준(`parts-criteria.md`), 비교표 항목(`parts-compare.md`) |
-| `.claude/agents/` | 하위 에이전트 정의 (`parts.md`, `mech.md`, `sch.md`) |
+| `.claude/agents/` | 하위 에이전트 정의 (`parts.md`, `mech.md`, `sch.md`, `sch-verify.md`) |
 | `schemas/` | 에이전트 결과 JSON 스키마 |
 | `shared/bus/` | 게시판 등록부(topics·artifacts·pipeline·agents), 요청 스키마, 설명서 |
 | `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`), 기구 `interface.md`·`pcb_part.md` |
@@ -148,7 +148,7 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 
 ```
 # 의존성: pyyaml, ezdxf (pip install ezdxf)
-python scripts/test_bus.py                  # Agent Bus·parts 241개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
+python scripts/test_bus.py                  # Agent Bus·parts 246개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
 python scripts/test_ds_figure.py            # 비교표·사양 요약 12개
 python scripts/test_check_spec_contract.py  # 전달 계약 검사
 python scripts/test_check_parts_verified.py # 부품 결과 검사기

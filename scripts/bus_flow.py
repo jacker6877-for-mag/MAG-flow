@@ -19,6 +19,7 @@ import bus_index
 import check_parts_verified
 import ds_figure
 import parts_cost
+import sch_verdict
 
 REPO = Path(__file__).resolve().parent.parent
 AGENTS_DIR = REPO / ".claude" / "agents"
@@ -320,7 +321,38 @@ def _check_result(project, reg, req, owner):
             err = _check_parts_artifact(project, a["path"], st, req["req_id"], req)
             if err:
                 return None, f"parts_verified 오류: {err}"
+    if owner == "sch" and st == "done" and any(a.get("type") == "netlist" for a in arts):  # 검증을 통과한 넷리스트만 sch를 떠난다 (설계 9장)
+        err = _check_sch_verdict(project, arts)
+        if err:
+            return None, f"결과 JSON 오류: {err}"
     return res, None
+
+
+def _check_sch_verdict(project, arts):
+    """netlist를 싣는 sch done의 sch_verdict_yaml 검사. 오류 문구 또는 None."""
+    art = next((a for a in arts if a.get("type") == "sch_verdict_yaml"), None)
+    if art is None:
+        return "netlist를 싣는데 sch_verdict_yaml 없음"
+    rel = art["path"]
+    f = _inside(project, rel)
+    if f is None:
+        return f"sch_verdict_yaml 프로젝트 밖 경로: {rel}"
+    try:
+        v = yaml.safe_load(bus_core._retry(lambda: f.read_text(encoding="utf-8")))
+    except (OSError, ValueError, yaml.YAMLError) as e:  # 없음, UTF-8 아님, YAML 깨짐
+        return f"sch_verdict_yaml 읽기 실패 ({rel}): {e}"
+    if not isinstance(v, dict) or v.get("verdict") != "pass":
+        return f"sch_verdict_yaml의 verdict가 pass가 아님 ({rel})"
+    kdir = _inside(project, Path(v["root"]).parent) if _is_str(v.get("root")) else None
+    if kdir is None or not kdir.is_dir():
+        return f"sch_verdict_yaml의 root가 프로젝트 안 회로도가 아님: {v.get('root')!r}"
+    try:
+        errs = sch_verdict.check(v, project, kdir)
+    except OSError as e:  # 디스크 해시를 못 읽음
+        errs = [f"KiCad 파일 읽기 실패: {e}"]
+    if errs:
+        return f"sch_verdict_yaml 검사 실패 ({rel}): " + errs[0] + (f" 외 {len(errs) - 1}건" if len(errs) > 1 else "")
+    return None
 
 
 def _from_mech(project, rid) -> bool:

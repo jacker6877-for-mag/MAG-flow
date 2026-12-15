@@ -13,8 +13,9 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/sch_check.py:*), Bash(python
 ## 먼저 읽을 것
 1. 요청 파일 `<P>/98-Bus/02-Claimed/<req_id>.json` — `goal`, `inputs`(`netlist`).
    goal 형식(경로는 `<P>` 기준): `<회로도 최상위 경로>, passives <경로>, blocks <경로>, [pin_candidates <경로>], scope all` 또는 `…, scope nets, prev_netlist <경로>`. `<K>`는 최상위 회로도가 든 폴더다.
-2. 판정 파일 계약 `shared/contracts/sch.md` 5절 (`sch_verdict.yaml` 형식과 `check`가 잡는 9가지).
+2. 판정 파일 계약 `shared/contracts/sch.md` 5절 (`sch_verdict.yaml` 형식과 `check`가 잡는 12가지).
 3. 규칙 `rules/soft-rules.md`의 SCH 절.
+4. spec `<P>/00-Spec/spec.yaml` (레일 전압).
 goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `blocked` + `missing[{kind, why}]`.
 
 ## 쓰는 곳과 쓰지 않는 곳
@@ -31,7 +32,8 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 - 데이터시트는 `<P>/02-PCB/05-Datasheet/<부품명>/`의 PDF(Glob).
 - 쪽 찾기: `python scripts/ds_figure.py find <pdf> "<문구>"` (예: "Typical Application", "Absolute Maximum").
 - 값 읽기: `python scripts/ds_figure.py text <pdf> <쪽>` 또는 Read(pages). 그림(전형 회로·핀 배치)은 `python scripts/ds_figure.py page <pdf> <쪽> <T>/ds/<부품명>_p<쪽>.png --dpi 100` → PNG를 Read.
-- `basis`의 `page`는 PDF 쪽 번호(위 명령에 준 번호, 1부터), `doc`은 데이터시트 문서 번호(예: `SLUSF65B`), `file`은 PDF의 `<P>` 기준 상대 경로.
+- `basis`의 `page`는 PDF 쪽 번호(위 명령에 준 번호, 1부터. 인쇄된 쪽 번호가 아님), `doc`은 데이터시트 문서 번호(예: `SLUSF65B`), `file`은 `02-PCB/05-Datasheet/` 아래 PDF의 `<P>` 기준 상대 경로.
+- 항목의 `block`은 `blocks.yaml`의 `id`다. `scope all`이면 블록마다 `typical`·`rating`·`calc` 항목이 하나 이상 있어야 하고, `verdict: pass`에는 그중 `pass` 항목이 하나 이상 있어야 한다. `spice` 항목도 기대값의 데이터시트 쪽을 `basis`에 적는다.
 - 데이터시트가 없는 부품의 항목은 `result: unknown`, `need: "<부품> 데이터시트"`. 추측으로 채우지 않는다.
 
 ## 순서 (`sch.verify`)
@@ -57,7 +59,7 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 7. **핀 후보**: goal에 `pin_candidates`가 있으면 넷마다 후보 핀이 그 기능을 실제로 할 수 있는지 MCU 데이터시트 핀 표로 대조한다(전용 기능, 딥슬립 깨움, ADC 채널, 스트래핑, 부팅 때 상태, 입력 전용). `kind: pin`. 빠진 후보가 있으면 그것도 `fail`로. 없으면 건너뛴다.
 8. **해시 후**: `python scripts/sch_verdict.py hash <K>` → `hashes.after`.
 9. **판정 파일**: `<T>/sch_verdict.yaml`을 계약 5절 형식으로 쓴다. `root`는 최상위 회로도의 `<P>` 기준 경로. `summary`는 항목 수를 센 값, `verdict`는 `fail`·`unknown`이 하나라도 있으면 `fail`.
-10. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K>`. 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
+10. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K> --scope <goal의 scope> [--blocks <goal의 blocks 경로>]`(`--blocks`는 `scope all`일 때만. 보낸 해시는 요청한 `sch`만 갖고 있으므로 `--sent`는 쓰지 않는다). 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
     - 남은 문제가 해시 문장뿐이면(`검증 중 파일이 바뀜: …`, `검증 뒤 디스크의 파일이 after와 다름: …`) 판정 파일로는 고칠 수 없다. 거기서 멈추고 판정 파일을 그대로 둔다. `hashes`를 바꿔 맞추지 않는다.
     - 그 밖의 문제는 고쳐 다시 돌리기를 3회까지. 그래도 남으면 멈춘다.
     - 멈춘 경우에도 `status: done`으로 아래 artifact를 싣고, 남은 `check` 출력 문장을 `summary`와 `checks[]`(`name: sch_verdict check`, `level: hard`, `result: fail`, `detail` = 문장)에 그대로 적는다. 받는 `sch`가 `check`를 다시 돌려 통과로 치지 않는다.

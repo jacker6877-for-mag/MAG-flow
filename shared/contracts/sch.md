@@ -42,8 +42,7 @@ blocks:
     refs: [U1, B1, C1, C2, C3, C4, C5, R1, TP-P1]
     purpose: ESP32 모듈용 3.3V 레일
     basis: [{claim: "CIN·COUT 1uF 이상", source: "TLV75533 SBVS320D p.3"}]
-    verify:
-      - {method: spice | typical | calc | none, result: pass | fail | 모델 없음, files: [], note: ""}
+    verify: 02-PCB/_temp/R-20261215-0009/sch_verdict.yaml   # 통과한 sch-verify 판정 파일 (5절)
     deviations: [{rule: SCH-S02, reason: ""}]
 ```
 
@@ -57,7 +56,7 @@ blocks:
 | `refs` | 이 블록의 부품 번호 목록 (접두어 `R C L D Q U J B MIC TP-<글자>`, SCH-S13) |
 | `purpose` | 블록의 용도 |
 | `basis` | 설계 근거 `[{claim, source}]`. 수치에는 데이터시트와 페이지(CLAUDE.md 작업 원칙) |
-| `verify` | 검증 결과 목록. `method`는 `spice`(ngspice 실행) \| `typical`(데이터시트 전형 회로와 대조) \| `calc`(계산) \| `none`. `result`는 `pass` \| `fail` \| `모델 없음`. `files`는 산출물, `note`는 메모 |
+| `verify` | `sch-verify` 판정 파일 경로(`<P>` 기준, 5절). `sch`는 검증 결과를 직접 쓰지 않고 `verdict: pass`인 판정 파일 경로만 적는다. `sch-verify`는 이 값을 믿지 않는다 |
 | `deviations` | 규칙을 어긴 곳 `[{rule, reason}]`. L2 규칙 위반은 ID와 사유를 반드시 기록 |
 
 ## 3. 범용 소자 — `<P>/02-PCB/_temp/<req_id>/passives.yaml`

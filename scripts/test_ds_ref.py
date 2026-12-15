@@ -176,6 +176,25 @@ class LintTest(Base):
         self.assertEqual(self.lint_ref(mut(min=-5, source={"doc": "ds", "page": 1, "quote": "−5 V"}),
                                        pdfs={"ds": pdf}), [])
 
+    def test_lint_range_and_sign(self):
+        cases = [("2.5 \u2013 5.5 V", 5.5, True), ("2.5 \u2013 5.5 V", -5.5, False),
+                 ("2.5 - 5.5 V", 5.5, True), ("2.5 - 5.5 V", -5.5, False),
+                 ("2.5 -5.5", 5.5, True), ("2.5 -5.5", -5.5, False),
+                 ("4.3-5.5", 5.5, True), ("4.3-5.5", -5.5, False),
+                 ("VOUT \u2013 5 V", 5, True), ("VOUT \u2013 5 V", -5, False),
+                 ("-5 V", -5, True), ("-5 V", 5, False),
+                 ("(-5 V", -5, True), ("(-5 V", 5, False),
+                 ("to -5 V", -5, True), ("to -5 V", 5, False)]
+        for q, v, ok in cases:
+            pr = self.lint_ref(lambda r: (r["guidelines"][0].update(min=v),
+                                          r["guidelines"][0]["source"].update(quote=q)))
+            self.assertEqual(not any("수치가 quote에 없음" in x for x in pr), ok, (q, v, pr))
+        sq = ds_ref._squash
+        self.assertEqual(sq("Junction\u2010to\u00ad ambient"), "junction-to-ambient")
+        self.assertEqual(sq("a\u2011b"), "a-b")
+        self.assertEqual(sq("2.5 - 5.5 V"), "2.5 - 5.5 v")
+        self.assertEqual(sq("VOUT -  5"), "vout - 5")
+
     def test_lint_strict(self):
         self.has(ds_ref.lint(self.d, strict=True), "미확인 quote")
         run = lambda *a: subprocess.run([sys.executable, str(SCRIPT), "lint", str(self.d), *a],
@@ -234,10 +253,10 @@ class CalcTest(Base):
         self.has(self.calc(item(note="사유", **{**r2, "same": "false"}))["problems"], "same")
 
     def test_calc_scale(self):
-        for sc in (0, True, "x"):
+        for sc in (0, -0.001, True, "x"):
             d = calc_doc(limit_value=0.0)
             d["checks"][0]["names"]["VDO"]["scale"] = sc
-            self.has(self.calc(d)["problems"], "scale")
+            self.has(self.calc(d)["problems"], "scale이 0보다 큰 유한한 수가 아님")
 
     def one(self, c):
         r = self.calc({"checks": [c]})
@@ -250,7 +269,7 @@ class CalcTest(Base):
         r, i = self.one(r4({"CEFF_MIN": ceff}, "CEFF_MIN", 0.047, compare="ge", limit="0.01", limit_value=0.01))
         self.assertEqual((r["problems"], i["flags"]), ([], ["unchecked"]))
         no_kind = {"value": 0.047, "source": "x"}
-        self.has(self.one(r4({"C": no_kind}, "C", 0.047, compare="ge", limit="0", limit_value=0))[0]["problems"], "kind")
+        self.has(self.one(r4({"C": no_kind}, "C", 0.047, compare="ge", limit="0", limit_value=0))[0]["problems"], "kind(circuit|min|max|typ|curve)가 필요함")
         r, i = self.one(r4({"C": {**ceff, "kind": "curve"}}, "C", 0.047, compare="ge", limit="0", limit_value=0))
         self.assertEqual((r["problems"], i["flags"]), ([], ["typ", "unchecked"]))
         g = {"mpn": MPN, "guideline": "g1", "field": "min"}
@@ -258,7 +277,11 @@ class CalcTest(Base):
         self.assertEqual(r["problems"], [])
         self.assertAlmostEqual(i["value"], 0.47)
         self.assertEqual(i["flags"], [])
-        self.has(self.one(r4({"G": {**g, "guideline": "zz"}}, "G", 0.47))[0]["problems"], "zz")
+        self.has(self.one(r4({"G": {**g, "guideline": "zz"}}, "G", 0.47))[0]["problems"], "지침 'zz'이 없음")
+        circ = {"value": 0.047, "source": "x", "kind": "circuit"}
+        r, i = self.one(r4({"A": VDO, "C": circ}, "C", 0.047, compare="ge", limit="0", limit_value=0))
+        self.has(r["problems"], "이름 A: expr·limit에 쓰지 않은 이름")
+        self.assertIsNone(i["verdict"])
 
     def test_r1_numeric(self):
         def r1(**kw):
@@ -274,8 +297,13 @@ class CalcTest(Base):
         self.assertEqual((r["problems"], i["verdict"]), ([], "violation"))
         r, i = self.one(r1(observed="4.59 V"))
         self.assertEqual((r["problems"], i["flags"]), ([], ["unchecked"]))
-        self.has(self.one(r1())[0]["problems"], "observed")
-        self.has(self.one(r1(ref={"mpn": MPN, "row": "vout_nom"}, observed_max=1))[0]["problems"], "max")
+        self.has(self.one(r1())[0]["problems"], "observed_min·observed_max(숫자) 또는 observed(글)가 필요함")
+        self.has(self.one(r1(ref={"mpn": MPN, "row": "vout_nom"}, observed_max=1))[0]["problems"],
+                 "줄 vout_nom에 max 칸이 없음")
+        for v in ("info", "no_basis"):  # 숫자 R1은 info·no_basis로 적어도 다시 판정한다
+            r, i = self.one(r1(observed_max=12, verdict=v, note="n"))
+            self.has(r["problems"], "verdict가 pass|violation이어야 함")
+            self.assertIsNone(i["verdict"])
 
     def test_r2_conditions(self):
         r = ref()
@@ -290,25 +318,41 @@ class CalcTest(Base):
         r4_ok = r4({"A": VDO}, "A", 0.238, id="r4_ok")
         other = r2(id="r2_other", at=ok_at)
         run = lambda *cs: self.calc({"checks": list(cs)})
-        self.has(run(r2())["problems"], "at")
+        self.has(run(r2())["problems"], "at.vin: 전형 회로 조건이 있어")
+        self.has(run(r2())["problems"], "at.iout: 전형 회로 조건이 있어")
+        self.assertEqual(run(r2(verdict="info", note="사실"))["problems"], [])
         res = run(r2(at=ok_at))
         self.assertEqual(res["problems"], [])
         self.assertNotIn("outside", res["items"][0])
-        self.has(run(r2(at=wide))["problems"], "backed_by")
+        self.has(run(r2(at=wide))["problems"], "pass이고 backed_by가 없음")
         res = run(r2(at=wide, backed_by=["r4_ok"]), r4_ok)
         self.assertEqual(res["problems"], [])
         self.assertEqual(res["items"][0]["outside"], ["vin", "iout"])
-        self.has(run(r2(at=wide, backed_by=["r2_other"]), other)["problems"], "backed_by")
-        self.has(run(r2(at=wide, backed_by=["nope"]))["problems"], "backed_by")
-        self.has(self.lint_ref(lambda r: r["typical"][0].update(conditions="Vin 4.3 V")), "conditions")
+        not_backing = "같은 파일에서 판정이 pass인 R3·R4 항목이 아님"
+        self.has(run(r2(at=wide, backed_by=["r2_other"]), other)["problems"], not_backing)
+        self.has(run(r2(at=wide, backed_by=["nope"]))["problems"], not_backing)
+        bad = r4({"A": VDO}, "A", 0.238, compare="ge", id="r4_bad")  # 적힌 pass, 다시 낸 판정 violation
+        res = run(r2(at=wide, backed_by=["r4_bad"]), bad)
+        self.has(res["problems"], "backed_by 'r4_bad': " + not_backing)
+        self.assertIsNone(res["items"][0]["verdict"])
+        self.has(run(r2(at=wide, backed_by=["r2"]))["problems"], "자기 자신을 가리킴")
+        self.has(self.lint_ref(lambda r: r["typical"][0].update(conditions="Vin 4.3 V")), "fig.conditions가 매핑")
+        for conds in ("Vin 4.3 V", {"vin": {"min": "4.3", "unit": "V"}}):  # 묶음 문제는 쓰는 항목을 실패로
+            r = ref()
+            r["typical"][0]["conditions"] = conds
+            write(self.d, "ref.yaml", r)
+            res = run(r2())
+            self.has(res["problems"], f"calc r2: 묶음 {MPN}에 문제가 있음")
+            self.assertEqual((res["items"][0]["verdict"], res["summary"]["error"]), (None, 1))
 
     def test_info_and_error_summary(self):
         info = chk("R3", ref={"mpn": MPN, "guideline": "g1"}, verdict="info", note="사실")
         r = self.calc({"checks": [info]})
         self.assertEqual(r["problems"], [])
         self.assertEqual((r["summary"]["info"], r["summary"]["pass"]), (1, 0))
-        self.has(self.calc({"checks": [{**info, "note": ""}]})["problems"], "note")
-        self.has(self.calc({"checks": [r4({"A": VDO}, "A", 0.238, verdict="info", note="n")]})["problems"], "info")
+        self.has(self.calc({"checks": [{**info, "note": ""}]})["problems"], "info인데 note(사유)가 없음")
+        self.has(self.calc({"checks": [r4({"A": VDO}, "A", 0.238, verdict="info", note="n")]})["problems"],
+                 "R4에는 info를 쓸 수 없음")
         s = self.calc({"checks": [r4({"A": VDO}, "A +", 0.238)]})["summary"]
         self.assertEqual((s["pass"], s["error"]), (0, 1))
 
@@ -330,7 +374,9 @@ class CalcTest(Base):
         r = ref()
         r["searched"] = ""
         write(self.d, "ref.yaml", r)
-        self.assertTrue(any(p.startswith(f"묶음 {MPN}:") for p in self.calc(calc_doc())["problems"]))
+        res = self.calc(calc_doc())
+        self.assertTrue(any(p.startswith(f"묶음 {MPN}: ref: searched") for p in res["problems"]), res["problems"])
+        self.assertEqual((res["items"][0]["verdict"], res["summary"]["error"]), (None, 1))
 
 
 class CliTest(Base):

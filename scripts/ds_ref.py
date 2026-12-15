@@ -8,8 +8,10 @@ calc: 식(R4)과 숫자로 적은 정격(R1)을 다시 판정해 적힌 값·판
 종료 코드: 0 = 정상(위반·근거 없음 판정이 있어도 0), 1 = 형식·대조 문제, 2 = 사용법·파일 없음.
 """
 import argparse
+import ast
 import hashlib
 import json
+import math
 import re
 import sys
 import unicodedata
@@ -34,6 +36,28 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}$")
 SHA = re.compile(r"[0-9a-fA-F]{64}$")
 R1_NUMS = ("observed_max", "observed_min")
 R4_KEYS = ("names", "expr", "compare", "limit", "value", "limit_value")
+R1_TABLES = ("abs_max", "recommended")
+
+
+def _pow10(x):
+    return sm._num(x) and x > 0 and abs(math.log10(x) - round(math.log10(x))) <= 1e-9
+
+
+def _hand_constant(*exprs):
+    """식에 0과 10의 거듭제곱이 아닌 숫자 상수가 있는지."""
+    for e in exprs:
+        try:
+            nodes = ast.walk(ast.parse(e, mode="eval")) if isinstance(e, str) else ()
+        except (SyntaxError, RecursionError, MemoryError):
+            continue
+        if any(isinstance(n, ast.Constant) and sm._num(n.value) and n.value != 0 and not _pow10(n.value)
+               for n in nodes):
+            return True
+    return False
+
+
+def _unit(u):
+    return "".join(str(u).replace("\u00b5", "\u03bc").split())
 
 
 def _load(path):
@@ -76,6 +100,8 @@ def lint(ds_dir, pdfs=None, stats=None, strict=False):
         ex, out = None, [f"extract.yaml을 읽을 수 없음: {e}"]
     if ex is not None:
         out += sm._extract_problems(ex)[0]
+        if isinstance(ex, dict) and not sm._blank(ex.get("mpn")) and str(ex["mpn"]) != d.name:
+            out.append(f"extract: mpn {ex['mpn']!r}이 폴더 이름 {d.name!r}과 다름")
     try:
         ref = _load(d / "ref.yaml")
     except (OSError, yaml.YAMLError, UnicodeDecodeError) as e:
@@ -84,6 +110,8 @@ def lint(ds_dir, pdfs=None, stats=None, strict=False):
         return out + ["ref.yaml 최상위가 매핑이 아님"]
     if sm._blank(ref.get("mpn")):
         out.append("ref: mpn 없음")
+    elif str(ref["mpn"]) != d.name:
+        out.append(f"ref: mpn {ref['mpn']!r}이 폴더 이름 {d.name!r}과 다름")
     if sm._blank(ref.get("searched")):
         out.append("ref: searched(응용 노트를 찾은 방법과 결과)가 비었음")
 
@@ -152,6 +180,8 @@ def lint(ds_dir, pdfs=None, stats=None, strict=False):
         need_doc(f"ref: {tag}", "doc", t.get("doc"))
         if "conditions" in t:
             out += _conditions_problems(f"ref: {tag}.conditions", t["conditions"])
+        if not (isinstance(t.get("conditions"), dict) and t["conditions"]) and sm._blank(t.get("conditions_none")):
+            out.append(f"ref: {tag}에 conditions(비어 있지 않은 매핑)도 conditions_none(사유)도 없음")
         if sm._blank(t.get("figure")):
             out.append(f"ref: {tag}.figure가 비었음")
         if not sm._page_ok(t.get("page")):
@@ -169,6 +199,8 @@ def lint(ds_dir, pdfs=None, stats=None, strict=False):
             if not isinstance(p, dict) or sm._blank(p.get("pin")) or sm._blank(p.get("connect")):
                 out.append(f"ref: {tag}.pins[{n2}]에 pin·connect 없음")
                 continue
+            if not isinstance(p.get("conditions_apply", True), bool):
+                out.append(f"ref: {tag}.pins {p['pin']}: conditions_apply가 bool이 아님")
             src(f"ref: {tag}.pins {p['pin']}", t.get("doc"), p.get("page"), p.get("quote"))
 
     ids = set()
@@ -340,6 +372,8 @@ def calc(calc_path, ds_root):
                     p.append(f"backed_by {x!r}: 자기 자신을 가리킴")
                 elif not (o and o["basis"] in ("R3", "R4") and o["verdict"] == "pass"):
                     p.append(f"backed_by {x!r}: 같은 파일에서 판정이 pass인 R3·R4 항목이 아님")
+                else:  # 받침의 표시는 받쳐진 판정에도 남는다
+                    item["flags"] = [f for f in FLAGS if f in item["flags"] or f in o["flags"]]
             if p:
                 item["verdict"] = None
     for tag, _, item, p in entries:
@@ -378,6 +412,8 @@ def _r4(c, rows_of, bundle, flags, p):
                 sc = s.get("scale", 1)
                 if not sm._num(sc) or sc <= 0:
                     raise ValueError(f"scale이 0보다 큰 유한한 수가 아님: {sc!r}")
+                if not _pow10(sc):
+                    raise ValueError(f"scale이 10의 거듭제곱이 아님: {sc!r}")
                 if "row" in s:
                     rows, col = rows_of(s.get("mpn")), s.get("col")
                     if rows is None:
@@ -396,18 +432,24 @@ def _r4(c, rows_of, bundle, flags, p):
             flags.update(NAME_KINDS[s["kind"]])
         else:
             p.append(f"이름 {nm}: 손으로 적은 값은 숫자 value, 출처 source, kind({'|'.join(NAME_KINDS)})가 필요함")
-    if not direct:
+    if not direct or _hand_constant(c.get("expr"), c.get("limit")):
         flags.add("unchecked")
-    used = f"{c.get('expr')} {c.get('limit')}"
-    for nm in names:
-        if not re.search(rf"(?<![\w.]){re.escape(str(nm))}(?!\w)", used):
-            p.append(f"이름 {nm}: expr·limit에 쓰지 않은 이름")
     res = {}
     try:
         v, lim = sm._formula(c.get("expr"), vals), sm._formula(c.get("limit"), vals)
     except ValueError as e:
         p.append(f"식: {e}")
         return res
+    same = lambda a, b: abs(a - b) <= 1e-12 * max(abs(a), abs(b))
+    for nm in names:  # 값을 1%(0이면 +1) 흔들어 식의 결과가 그대로면 장식 이름
+        x = vals.get(nm)
+        try:
+            bumped = {**vals, nm: x * 1.01 if x else 1} if x is not None else None
+            if bumped is None or not (same(v, sm._formula(c["expr"], bumped)) and same(lim, sm._formula(c["limit"], bumped))):
+                continue
+        except ValueError:
+            continue
+        p.append(f"이름 {nm}: 식의 결과에 영향이 없음")
     for k, got in (("value", v), ("limit_value", lim)):
         if not sm._num(c.get(k)) or not _close(got, c[k]):
             p.append(f"{k}: 적힌 {c.get(k)!r}, 다시 계산한 값 {got:g}")
@@ -443,6 +485,8 @@ def _ref(c, rows_of, bundle, flags, p):
         row = rows.get(r.get("row")) if rows else None
         if row is None:
             p.append(f"ref: {mpn}의 extract.yaml에 줄 {r.get('row')!r}이 없음")
+        elif row.get("table") not in R1_TABLES:
+            p.append(f"ref: 줄 {r.get('row')}의 표가 정격·권장({'|'.join(R1_TABLES)})이 아님: {row.get('table')!r}")
         if judged or any(k in c for k in R1_NUMS):
             res.update(_r1(c, row, r.get("row"), flags, p))
         return res
@@ -464,6 +508,9 @@ def _ref(c, rows_of, bundle, flags, p):
         if c.get("same") is False and v == "pass" and sm._blank(c.get("note")):
             p.append("전형 회로와 다른데 pass이고 note(사유)가 없음")
         conds = t.get("conditions") if t else None
+        pin = next((x for x in t.get("pins") or [] if isinstance(x, dict) and x.get("pin") == r.get("pin")), None) if t else None
+        if pin is not None and pin.get("conditions_apply") is False:
+            conds = None  # 조건과 무관한 핀(접지 등)은 at을 요구하지 않는다
         if isinstance(conds, dict) and v not in ("no_basis", "info"):
             res.update(_r2_at(c, conds, p))
     return res
@@ -478,6 +525,12 @@ def _r1(c, row, rid, flags, p):
             flags.add("unchecked")  # 글로 적은 관측값은 다시 판정하지 않는다
         return {}
     margins = []
+    if sm._blank(c.get("observed_unit")):
+        p.append("observed_unit이 비었음 (숫자 R1은 줄의 단위를 적는다)")
+    elif row is not None and _unit(c["observed_unit"]) != _unit(row.get("unit")):
+        p.append(f"observed_unit {c['observed_unit']!r}이 줄 {rid}의 단위 {row.get('unit')!r}와 다름")
+    if row is not None and len(nums) == 1 and all(sm._num(row.get(k)) for k in ("min", "max")):
+        flags.add("unchecked")  # 줄은 양쪽 한계인데 한쪽만 비교했다
     for k, x in nums.items():
         col = k[len("observed_"):]
         if not sm._num(x):
@@ -513,7 +566,7 @@ def _summary(items):
     ps = [i for i in items if i["verdict"] == "pass"]
     n = lambda v: sum(1 for i in items if i["verdict"] == v)
     f = lambda k: sum(1 for i in ps if k in i["flags"])
-    return {"pass": len(ps), "pass_weak": sum(1 for i in ps if i["flags"]), "typ": f("typ"),
+    return {"pass": len(ps), "pass_tool": sum(1 for i in ps if "margin" in i), "pass_weak": sum(1 for i in ps if i["flags"]), "typ": f("typ"),
             "unchecked": f("unchecked"), "violation": n("violation"), "no_basis": n("no_basis"),
             "info": n("info"), "error": n(None)}
 
@@ -568,7 +621,7 @@ def main(argv=None):
                 line += f" [{','.join(i['flags'])}]"
             print(line)
         print("\n".join(r["problems"]))
-        print(f"통과 {s['pass']} (약한 근거 {s['pass_weak']}: 전형·곡선 {s['typ']}, 대조 안 됨 {s['unchecked']}), "
+        print(f"통과 {s['pass']} (도구 재판정 {s['pass_tool']}, 약한 근거 {s['pass_weak']}: 전형·곡선 {s['typ']}, 대조 안 됨 {s['unchecked']}), "
               f"위반 {s['violation']}, 근거 없음 {s['no_basis']}, 사실 기록 {s['info']}, 검사 실패 {s['error']}")
     return 1 if r["problems"] else 0
 

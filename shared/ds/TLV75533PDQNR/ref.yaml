@@ -44,7 +44,7 @@ typical:
       - {pin: IN, connect: "저임피던스 전원(그림은 DC/DC 컨버터 출력)에 직접, CIN", page: 19, quote: "DC/DC Converter"}
       - {pin: EN, connect: "ON/OFF 제어 신호", page: 19, quote: "OFF ON"}
       - {pin: OUT, connect: "부하, COUT", page: 19, quote: "Load"}
-      - {pin: GND, connect: "접지", page: 19, quote: "GND"}
+      - {pin: GND, connect: "접지", page: 19, quote: "GND", conditions_apply: false}
       - {pin: PAD, connect: "넓은 GND 면 (DQN은 가운데 패드, 내부에서 GND 연결)", page: 3, quote: "Connect the thermal pad to a large-area ground plane."}
 guidelines:
   # ---- 수치가 있는 요구

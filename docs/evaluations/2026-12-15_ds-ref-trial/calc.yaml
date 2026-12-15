@@ -19,6 +19,8 @@
 #   TA [-40, 125] °C — 주변 온도 미정이라 부품 TJ 권장 범위(tj_roc) 전체로 적음. 좁혀 전형 조건 안에 넣지 않았다.
 #   그래서 모든 R2 항목이 세 조건 모두 전형 조건 밖이다. 통과로 두려면 그 핀의 그 조건을 다루는 R3·R4 통과 항목이 있어야 하고,
 #   없으면 no_basis로 내렸다(평가 문서 "형식 개정 뒤 다시 판정" 절의 목록).
+# 전체 검토 뒤(2026-12-16): 숫자 R1에 observed_unit, GND 핀은 conditions_apply: false라 u5·u8_r2_gnd를 at 없이 pass로 되돌림,
+#   u5_r4_ignd_budget의 영향 없는 이름(IGND_MAX)을 뺌. 그 밖의 판정은 그대로.
 project: interview-test
 sheet: Power
 checks:
@@ -27,20 +29,20 @@ checks:
   - {id: u5_r1_vin_absmax, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압 ≤ 절대 최대 6.0V, ≥ -0.3V",
      ref: {mpn: TLV75533PDQNR, row: vin_absmax},
-     observed_min: 3.0, observed_max: 4.59,
+     observed_min: 3.0, observed_max: 4.59, observed_unit: V,
      observed_source: "VDD_SYS(비드 B1 뒤라 IN ≤ VDD_SYS). 상한 BQ25185 p7 VSYS_REG 4.5V typ, VSYS_REG_ACC +2% max → 4.59V; 하한 배터리 모드 spec.yaml input_range 3.0V(비드 강하는 DCR을 몰라 빼지 않음)"}
   - {id: u5_r1_vin_roc, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압이 권장 1.45~5.5V 안",
      ref: {mpn: TLV75533PDQNR, row: vin_roc},
-     observed_min: 3.0, observed_max: 4.59, observed_source: "u5_r1_vin_absmax와 같음"}
+     observed_min: 3.0, observed_max: 4.59, observed_unit: V, observed_source: "u5_r1_vin_absmax와 같음"}
   - {id: u5_r1_ven_absmax, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "EN 전압 ≤ 절대 최대 6.0V",
      ref: {mpn: TLV75533PDQNR, row: ven_absmax},
-     observed_min: 3.0, observed_max: 4.59, observed_source: "넷리스트 VDD_SYS: U5.3(EN), 비드 앞이라 EN = VDD_SYS; 값은 u5_r1_vin_absmax"}
+     observed_min: 3.0, observed_max: 4.59, observed_unit: V, observed_source: "넷리스트 VDD_SYS: U5.3(EN), 비드 앞이라 EN = VDD_SYS; 값은 u5_r1_vin_absmax"}
   - {id: u5_r1_ven_roc, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "EN 전압이 권장 0~5.5V 안",
      ref: {mpn: TLV75533PDQNR, row: ven_roc},
-     observed_min: 3.0, observed_max: 4.59, observed_source: "u5_r1_ven_absmax와 같음"}
+     observed_min: 3.0, observed_max: 4.59, observed_unit: V, observed_source: "u5_r1_ven_absmax와 같음"}
   - {id: u5_r1_vout_absmax, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "OUT ≤ VIN + 0.3V (정상 동작)",
      ref: {mpn: TLV75533PDQNR, row: vout_absmax},
@@ -79,11 +81,10 @@ checks:
      at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
      observed: "OUT = VDD_ESP32 (캐패시터 4개, 부하는 시트 밖)", observed_source: "넷리스트",
      note: "개정 전 pass. 연결은 전형과 같다. 조정 구간은 u5_r4_iout·u5_r4_rail_min_reg·u5_r4_rail_max(통과)가 다루나, VIN 3.0~3.54V(전형 4.3V 밖) 드롭아웃 구간은 u5_r4_rail_dropout이 위반이고 TA 미정은 u5_r1_tj 근거 없음 — 받침이 모자라 근거 없음"}
-  - {id: u5_r2_gnd, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: true,
+  - {id: u5_r2_gnd, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
      what: "GND는 접지", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: GND},
-     at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
      observed: "U5.2 = GND", observed_source: "넷리스트",
-     note: "개정 전 pass. 연결은 전형과 같고 조건과 무관해 보이나, 전형 조건 밖에서 GND 핀을 다루는 R3·R4 항목이 없다 — 형식대로 근거 없음"}
+     note: "연결은 전형과 같다. ref.yaml에서 GND 핀은 conditions_apply: false(접지 연결은 VIN·IOUT·TA와 무관)라 at을 적지 않는다(2026-12-16, 잠시 no_basis로 내렸던 것을 개정 전 pass로 되돌림)"}
   - {id: u5_r2_pad, part: U5, mpn: TLV75533PDQNR, class: power, basis: R2, verdict: no_basis, same: true,
      what: "열 패드는 GND", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: PAD},
      at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
@@ -347,14 +348,13 @@ checks:
     mpn: TLV75533PDQNR
     class: budget
     basis: R4
-    what: "대기 전류 예산(runtime.md)에 넣은 IGND ≥ 최악 IQ. 최악은 온도 칸(표 최대 40µA)과 입력 전압(드롭아웃에서 IQ 상승, 그림 5-19) 중 큰 쪽"
+    what: "대기 전류 예산(runtime.md)에 넣은 IGND ≥ 최악 IQ. 최악은 온도 칸(표 최대 40µA, extract ignd_125 max)과 입력 전압(드롭아웃에서 IQ 상승, 그림 5-19) 중 큰 쪽 — 드롭아웃 쪽(285µA)이 커서 그것을 한계로 쓴다(2026-12-16: 결과에 영향이 없는 이름 IGND_MAX를 식에서 뺌, 값·판정은 같음)"
     names:
       IGND_BUDGET: {value: 25, kind: typ, source: "projects/interview-test/02-PCB/05-Datasheet/_listing_pthaus_261211/runtime.md 대기 전류 표 'TLV75533 IGND 25 µA typ'"}
-      IGND_MAX: {mpn: TLV75533PDQNR, row: ignd_125, col: max}
       IQ_DROPOUT: {value: 285, kind: curve, source: "ds p10 Figure 5-19 IQ vs VIN (VOUT=3.3V, IOUT=0, 전형 곡선) 125°C 곡선 최고점 약 285µA(VIN 약 3.2V) — 그림을 눈으로 읽은 근사(눈금 50µA, ±10µA). 같은 그림 VIN 3.0V에서 약 170(−40°C)·215(25°C)·275µA(125°C). 표에는 드롭아웃 IQ 값이 없다"}
     expr: "IGND_BUDGET"
     compare: ge
-    limit: "max(IGND_MAX, IQ_DROPOUT)"
+    limit: "IQ_DROPOUT"
     value: 25
     limit_value: 285
     verdict: violation
@@ -362,10 +362,10 @@ checks:
   # ================= U8 (VDD_AUDIO) =================
   - {id: u8_r1_vin_absmax, part: U8, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압 ≤ 절대 최대 6.0V", ref: {mpn: TLV75533PDQNR, row: vin_absmax},
-     observed_min: 3.0, observed_max: 4.59, observed_source: "VDD_SYS(비드 B2 뒤); 값과 한계는 u5_r1_vin_absmax와 같음"}
+     observed_min: 3.0, observed_max: 4.59, observed_unit: V, observed_source: "VDD_SYS(비드 B2 뒤); 값과 한계는 u5_r1_vin_absmax와 같음"}
   - {id: u8_r1_vin_roc, part: U8, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압 1.45~5.5V", ref: {mpn: TLV75533PDQNR, row: vin_roc},
-     observed_min: 3.0, observed_max: 4.59, observed_source: "u5_r1_vin_absmax와 같음"}
+     observed_min: 3.0, observed_max: 4.59, observed_unit: V, observed_source: "u5_r1_vin_absmax와 같음"}
   - {id: u8_r1_ven, part: U8, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: no_basis,
      what: "EN 전압 ≤ 6.0V(절대 최대)·5.5V(권장)", ref: {mpn: TLV75533PDQNR, row: ven_roc},
      note: "EN은 계층 라벨 PWR_CTRL_AUDIO로 시트 밖에서 구동되는데 루트 시트에 다른 시트가 없어 구동원이 없다. 구동원의 전압 근거 없음 (R2 100K 풀다운만 있음)"}
@@ -405,11 +405,10 @@ checks:
      at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
      observed: "OUT = VDD_AUDIO", observed_source: "넷리스트",
      note: "개정 전 pass. 연결은 전형과 같다. 부하가 미정이라 부하 전류·레일 범위를 다루는 u8_r1_iout·u8_r3_dropout_bat가 근거 없음 — 받침 없음"}
-  - {id: u8_r2_gnd, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: true,
+  - {id: u8_r2_gnd, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
      what: "GND", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: GND},
-     at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
      observed: "U8.2 = GND", observed_source: "넷리스트",
-     note: "개정 전 pass. u5_r2_gnd와 같은 이유 — 전형 조건 밖에서 GND 핀을 다루는 R3·R4 항목이 없음"}
+     note: "u5_r2_gnd와 같음 — 조건과 무관한 핀이라 at 없이 개정 전 pass로 되돌림(2026-12-16)"}
   - {id: u8_r2_pad, part: U8, mpn: TLV75533PDQNR, class: power, basis: R2, verdict: no_basis, same: true,
      what: "열 패드는 GND", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: PAD},
      at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},

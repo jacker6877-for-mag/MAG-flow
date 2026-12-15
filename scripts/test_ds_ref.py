@@ -23,7 +23,10 @@ def ext():
         return d
     return {"mpn": MPN, "datasheet": {"doc": "D", "rev": "C", "file": "d.pdf"},
             "rows": [r("vdo", max=238.0, unit="mV"), r("vout_nom", typ=3.3),
-                     r("vin_absmax", table="abs_max", min=-0.3, max=6.0)]}
+                     r("vin_absmax", table="abs_max", min=-0.3, max=6.0),
+                     r("tj_roc", table="recommended", min=-40, max=125, unit="°C"),
+                     r("cin_roc", table="recommended", min=1, unit="µF"),
+                     r("fen_roc", table="recommended", max=10, unit="kHz")]}
 
 
 def ref(sha="0" * 64):
@@ -33,6 +36,7 @@ def ref(sha="0" * 64):
                        "url": "http://x", "retrieved": "2026-12-15"}],
         "searched": "응용 노트 없음",
         "typical": [{"id": "fig", "doc": "ds", "figure": "Figure 1", "page": 1, "conditions_note": "c",
+                     "conditions_none": "시험용 — 조건 없음",
                      "parts": [{"name": "CIN", "role": "입력", "value": 1, "unit": "uF", "required": True,
                                 "quote": "input capacitor of 1"}],
                      "pins": [{"pin": "EN", "connect": "VIN", "quote": "EN to VIN", "page": 1}]}],
@@ -195,6 +199,20 @@ class LintTest(Base):
         self.assertEqual(sq("2.5 - 5.5 V"), "2.5 - 5.5 v")
         self.assertEqual(sq("VOUT -  5"), "vout - 5")
 
+    def test_lint_typical_conditions_required(self):  # A7
+        self.has(self.lint_ref(lambda r: r["typical"][0].pop("conditions_none")), "conditions_none")
+        self.has(self.lint_ref(lambda r: (r["typical"][0].pop("conditions_none"),
+                                          r["typical"][0].update(conditions={}))), "conditions_none")
+        self.assertEqual(self.lint_ref(lambda r: (r["typical"][0].pop("conditions_none"), r["typical"][0].update(
+            conditions={"vin": {"max": 5, "unit": "V"}}))), [])
+
+    def test_lint_mpn_matches_folder(self):  # A9
+        self.has(self.lint_ref(lambda r: r.update(mpn="Y1")), "ref: mpn 'Y1'이 폴더 이름 'X1'과 다름")
+        e = ext()
+        e["mpn"] = "Y1"
+        write(self.d, "extract.yaml", e)
+        self.has(ds_ref.lint(self.d), "extract: mpn 'Y1'이 폴더 이름 'X1'과 다름")
+
     def test_lint_strict(self):
         self.has(ds_ref.lint(self.d, strict=True), "미확인 quote")
         run = lambda *a: subprocess.run([sys.executable, str(SCRIPT), "lint", str(self.d), *a],
@@ -280,13 +298,13 @@ class CalcTest(Base):
         self.has(self.one(r4({"G": {**g, "guideline": "zz"}}, "G", 0.47))[0]["problems"], "지침 'zz'이 없음")
         circ = {"value": 0.047, "source": "x", "kind": "circuit"}
         r, i = self.one(r4({"A": VDO, "C": circ}, "C", 0.047, compare="ge", limit="0", limit_value=0))
-        self.has(r["problems"], "이름 A: expr·limit에 쓰지 않은 이름")
+        self.has(r["problems"], "이름 A: 식의 결과에 영향이 없음")
         self.assertIsNone(i["verdict"])
 
     def test_r1_numeric(self):
         def r1(**kw):
             return chk("R1", **{"class": "rating", "ref": {"mpn": MPN, "row": "vin_absmax"},
-                                "observed_source": "s", **kw})
+                                "observed_source": "s", "observed_unit": "V", **kw})
         r, i = self.one(r1(observed_max=4.59, observed_min=3.0))
         self.assertEqual(r["problems"], [])
         self.assertAlmostEqual(i["margin"], 1.41)
@@ -336,6 +354,9 @@ class CalcTest(Base):
         self.has(res["problems"], "backed_by 'r4_bad': " + not_backing)
         self.assertIsNone(res["items"][0]["verdict"])
         self.has(run(r2(at=wide, backed_by=["r2"]))["problems"], "자기 자신을 가리킴")
+        typ_backer = r4({"V": VOUT_TYP}, "V", 3.3, limit="10", limit_value=10, id="r4_typ")  # A6
+        res = run(r2(at=wide, backed_by=["r4_ok", "r4_typ"]), r4_ok, typ_backer)
+        self.assertEqual((res["problems"], res["items"][0]["flags"]), ([], ["typ"]))
         self.has(self.lint_ref(lambda r: r["typical"][0].update(conditions="Vin 4.3 V")), "fig.conditions가 매핑")
         for conds in ("Vin 4.3 V", {"vin": {"min": "4.3", "unit": "V"}}):  # 묶음 문제는 쓰는 항목을 실패로
             r = ref()
@@ -344,6 +365,21 @@ class CalcTest(Base):
             res = run(r2())
             self.has(res["problems"], f"calc r2: 묶음 {MPN}에 문제가 있음")
             self.assertEqual((res["items"][0]["verdict"], res["summary"]["error"]), (None, 1))
+
+    def test_r2_pin_without_conditions(self):  # A8
+        r = ref()
+        r["typical"][0]["conditions"] = {"vin": {"min": 4.3, "max": 4.3, "unit": "V"}}
+        r["typical"][0]["pins"].append({"pin": "GND", "connect": "접지", "quote": "EN to VIN", "page": 1,
+                                        "conditions_apply": False})
+        write(self.d, "ref.yaml", r)
+        gnd = chk("R2", ref={"mpn": MPN, "typical": "fig", "pin": "GND"}, same=True, observed="o", observed_source="s")
+        res = self.calc({"checks": [gnd]})
+        self.assertEqual(res["problems"], [])
+        self.assertNotIn("outside", res["items"][0])
+        en = {**gnd, "ref": {"mpn": MPN, "typical": "fig", "pin": "EN"}}
+        self.has(self.calc({"checks": [en]})["problems"], "at.vin")
+        self.has(self.lint_ref(lambda r: r["typical"][0]["pins"][0].update(conditions_apply="no")),
+                 "conditions_apply가 bool이 아님")
 
     def test_info_and_error_summary(self):
         info = chk("R3", ref={"mpn": MPN, "guideline": "g1"}, verdict="info", note="사실")
@@ -358,17 +394,74 @@ class CalcTest(Base):
 
     def test_summary_weak(self):
         doc = {"checks": [r4({"A": VDO}, "A", 0.238, id="a"),
-                          r4({"V": VOUT_TYP}, "V", 3.3, limit="5", limit_value=5, id="b"),
+                          r4({"V": VOUT_TYP}, "V", 3.3, limit="10", limit_value=10, id="b"),
                           chk("R1", id="c", ref={"mpn": MPN, "row": "vin_absmax"}, observed="o", observed_source="s")]}
         s = self.calc(doc)["summary"]
-        self.assertEqual((s["pass"], s["pass_weak"], s["typ"], s["unchecked"]), (3, 2, 1, 1))
+        self.assertEqual((s["pass"], s["pass_tool"], s["pass_weak"], s["typ"], s["unchecked"]), (3, 2, 2, 1, 1))
         p = self.tmp / "calc.yaml"
         r = subprocess.run([sys.executable, str(SCRIPT), "calc", str(p), "--ds", str(self.root)],
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.stdout.strip().splitlines()[-1],
-                         "통과 3 (약한 근거 2: 전형·곡선 1, 대조 안 됨 1), 위반 0, 근거 없음 0, 사실 기록 0, 검사 실패 0")
+                         "통과 3 (도구 재판정 2, 약한 근거 2: 전형·곡선 1, 대조 안 됨 1), 위반 0, 근거 없음 0, 사실 기록 0, 검사 실패 0")
         self.assertIn("b R4 rail pass", r.stdout)
         self.assertIn("[typ]", r.stdout)
+
+    def test_r4_hand_constants(self):  # A1
+        vmax = {"mpn": MPN, "row": "vin_absmax", "col": "max"}
+        both = {"VMAX": vmax, "VDO": VDO}
+        for names, expr, value, lim, lv in (({"VMAX": vmax}, "4.59", 4.59, "VMAX", 6),
+                                            ({"VDO": VDO}, "VDO + 0.1", 0.338, "1.2", 1.2),
+                                            (both, "-0.5 + VDO", -0.262, "VMAX", 6),
+                                            (both, "VDO**2", 0.238 ** 2, "VMAX", 6)):
+            r, i = self.one(r4(names, expr, value, limit=lim, limit_value=lv))
+            self.assertEqual((r["problems"], i["flags"]), ([], ["unchecked"]), expr)
+        for expr, value in (("VDO*1000 + 0", 238), ("VDO/0.01", 23.8), ("VDO*1e-3", 0.000238)):
+            r, i = self.one(r4({"VDO": VDO}, expr, value, limit="1000", limit_value=1000))
+            self.assertEqual((r["problems"], i["flags"]), ([], []), expr)
+
+    def test_r4_name_without_effect(self):  # A2
+        vmax = {"mpn": MPN, "row": "vin_absmax", "col": "max"}
+        r, i = self.one(r4({"VMAX": vmax}, "VMAX*0 + 4.59", 4.59, limit="6", limit_value=6))
+        self.has(r["problems"], "이름 VMAX: 식의 결과에 영향이 없음")
+        self.assertIsNone(i["verdict"])
+        self.has(self.one(r4({"A": VDO}, "A - A", 0))[0]["problems"], "이름 A: 식의 결과에 영향이 없음")
+        zero = {"value": 0, "source": "x", "kind": "circuit"}  # 0이면 +1로 흔든다
+        self.assertEqual(self.one(r4({"Z": zero, "A": VDO}, "Z + A", 0.238))[0]["problems"], [])
+        self.assertEqual(self.one(r4({"A": VDO, "B": VDO}, "A", 0.238, limit="B*10", limit_value=2.38))[0]["problems"], [])
+
+    def test_r4_scale_pow10(self):  # A3
+        for sc, ok in ((2, False), (0.002, False), (1e-9, True), (1000, True), (1, True)):
+            d = {"S": {**VDO, "scale": sc}}
+            r, _ = self.one(r4(d, "S", 238 * sc, limit="1000", limit_value=1000))
+            self.assertEqual(not any("scale이 10의 거듭제곱이 아님" in x for x in r["problems"]), ok, (sc, r["problems"]))
+
+    def r1(self, **kw):
+        return chk("R1", **{"class": "rating", "ref": {"mpn": MPN, "row": "vin_absmax"},
+                            "observed_source": "s", "observed_unit": "V", **kw})
+
+    def test_r1_table_and_unit(self):  # A4
+        r, _ = self.one(self.r1(ref={"mpn": MPN, "row": "vdo"}, observed_max=100, observed_unit="mV"))
+        self.has(r["problems"], "줄 vdo의 표가 정격·권장(abs_max|recommended)이 아님")
+        self.has(self.one(self.r1(ref={"mpn": MPN, "row": "vdo"}, observed="100 mV"))[0]["problems"],
+                 "줄 vdo의 표가 정격·권장")
+        r, _ = self.one(self.r1(ref={"mpn": MPN, "row": "tj_roc"}, observed_min=3.0, observed_max=6.5))
+        self.has(r["problems"], "observed_unit 'V'이 줄 tj_roc의 단위 '°C'와 다름")
+        r, _ = self.one(self.r1(observed_min=0.003, observed_max=0.0046, observed_unit="kV"))
+        self.has(r["problems"], "단위")
+        c = self.r1(observed_min=3.0, observed_max=4.59)
+        c.pop("observed_unit")
+        self.has(self.one(c)[0]["problems"], "observed_unit이 비었음")
+        r, i = self.one(self.r1(observed_min=3.0, observed_max=4.59, observed_unit=" V "))
+        self.assertEqual((r["problems"], i["flags"]), ([], []))
+        r, _ = self.one(self.r1(ref={"mpn": MPN, "row": "cin_roc"}, observed_min=1, observed_unit="μF"))
+        self.assertEqual(r["problems"], [])
+        self.has(self.one(self.r1(observed_max=4.59, observed_min=3.0, observed_unit="v"))[0]["problems"], "단위")
+
+    def test_r1_one_sided(self):  # A4
+        r, i = self.one(self.r1(observed_max=4.59))
+        self.assertEqual((r["problems"], i["flags"], i["verdict"]), ([], ["unchecked"], "pass"))
+        r, i = self.one(self.r1(ref={"mpn": MPN, "row": "fen_roc"}, observed_max=1, observed_unit="kHz"))
+        self.assertEqual((r["problems"], i["flags"]), ([], []))
 
     def test_calc_runs_lint(self):
         r = ref()
@@ -394,7 +487,7 @@ class CliTest(Base):
         p.write_text(yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
         r = self.run_cli("calc", p, "--ds", self.root)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("통과 0 (약한 근거 0: 전형·곡선 0, 대조 안 됨 0), 위반 1, 근거 없음 1, 사실 기록 0, 검사 실패 0", r.stdout)
+        self.assertIn("통과 0 (도구 재판정 0, 약한 근거 0: 전형·곡선 0, 대조 안 됨 0), 위반 1, 근거 없음 1, 사실 기록 0, 검사 실패 0", r.stdout)
         d["checks"][0]["value"] = 9.0
         p.write_text(yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
         self.assertEqual(self.run_cli("calc", p, "--ds", self.root).returncode, 1)

@@ -1,7 +1,7 @@
 """데이터시트로 만든 SPICE 모델(shared/spice/<mpn>/ds/) 도구.
 사용: python scripts/spice_model.py lint <ds 폴더>
       python scripts/spice_model.py check <ds 폴더> --work <폴더>
-      python scripts/spice_model.py status <ds 폴더> [--class rail,threshold]
+      python scripts/spice_model.py status <ds 폴더> [--class rail,threshold] [--accept-limits id1,id2]
       python scripts/spice_model.py crosscheck <ds 폴더> --work <폴더>
 lint: 모델의 모든 값이 쪽 번호 있는 추출 줄에서 왔는지 기계로 확인한다.
 check: checks.yaml의 데이터시트 시험 조건을 ngspice로 돌려 표 값과 대조하고 분류별로 model.yaml에 기록한다.
@@ -97,6 +97,8 @@ def _extract_problems(ex):
             out.append(f"extract: {tag}.page가 1 이상의 정수가 아님: {r.get('page')!r}")
         if _blank(r.get("unit")):
             out.append(f"extract: {tag}.unit이 비었음 (단위 없는 값은 \"-\")")
+        if "undefined" in r and _blank(r["undefined"]):
+            out.append(f"extract: {tag}.undefined는 비어 있지 않은 사유 문자열이어야 함: {r['undefined']!r}")
         vals = [r.get(k) for k in VALS]
         if all(v is None for v in vals):
             out.append(f"extract: {tag}의 min·typ·max가 모두 null")
@@ -279,6 +281,8 @@ def _formula(expr, names):
         tree = ast.parse(expr, mode="eval")
     except SyntaxError as e:
         raise ValueError(f"식 문법 오류: {e.msg}") from None
+    except (RecursionError, MemoryError):
+        raise ValueError("식이 너무 깊거나 큼") from None
 
     def ev(n):
         if isinstance(n, ast.Constant) and _num(n.value):
@@ -288,7 +292,10 @@ def _formula(expr, names):
                 raise ValueError(f"이름 {n.id}이 rows·consts에 없음")
             return float(names[n.id])
         if isinstance(n, ast.BinOp) and type(n.op) in BINOPS:
-            return BINOPS[type(n.op)](ev(n.left), ev(n.right))
+            v = BINOPS[type(n.op)](ev(n.left), ev(n.right))
+            if isinstance(v, complex):  # 음수의 분수 거듭제곱 — abs()로 실수가 되어도 거부
+                raise ValueError(f"식 중간값이 복소수: {ast.unparse(n)}")
+            return v
         if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
             return -ev(n.operand)
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FUNCS and n.args and not n.keywords:
@@ -298,9 +305,33 @@ def _formula(expr, names):
         v = ev(tree.body)
     except (ArithmeticError, TypeError) as e:
         raise ValueError(f"식 계산 실패: {e}") from None
-    if not _num(v):  # 음수의 분수 거듭제곱은 복소수
+    except (RecursionError, MemoryError):
+        raise ValueError("식이 너무 깊거나 큼") from None
+    if not _num(v):
         raise ValueError(f"식 값이 유한한 실수가 아님: {v!r}")
     return v
+
+
+def _curve_at(curves, src):
+    """src = {curve, x} → 그 x에서의 y, {curve, y} → 곡선이 그 y가 되는 x. points 사이 직선 보간, 범위 밖·여러 해는 ValueError."""
+    keys = [k for k in ("x", "y") if k in src]
+    if not _in(src.get("curve"), curves) or len(keys) != 1 or not _num(src[keys[0]]):
+        raise ValueError(f"curve가 extract 곡선 id가 아니거나 x·y 중 숫자 하나가 아님: {src!r}")
+    at, pts = src[keys[0]], sorted(curves[src["curve"]]["points"])
+    if keys[0] == "x":
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            if x0 <= at <= x1:
+                return y0 if x1 == x0 else y0 + (y1 - y0) * (at - x0) / (x1 - x0)
+        raise ValueError(f"x={at}이 곡선 {src['curve']}의 points 범위 밖 (외삽 안 함)")
+    xs = set()
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if y0 == y1 == at:
+            raise ValueError(f"곡선 {src['curve']}이 y={at}에서 평평함 (x가 하나로 정해지지 않음)")
+        if min(y0, y1) <= at <= max(y0, y1):  # 꼭짓점은 정확히 그 x로 (이웃 두 구간이 같은 해를 내게)
+            xs.add(x0 if at == y0 else x1 if at == y1 else x0 + (x1 - x0) * (at - y0) / (y1 - y0))
+    if len(xs) != 1:
+        raise ValueError(f"곡선 {src['curve']}이 y={at}을 {'지나지 않음' if not xs else '여러 번 지남'}")
+    return xs.pop()
 
 
 def _in(x, d):
@@ -321,12 +352,12 @@ def _expected(ex, model, rows, curves):
         raise ValueError("매핑이 아님")
     if set(ex) == {"row", "col"}:
         return _cell(rows, ex["row"], ex["col"])
-    if set(ex) == {"curve", "value"}:
-        if not _in(ex["curve"], curves) or not _num(ex["value"]):
-            raise ValueError(f"curve가 extract 곡선 id가 아니거나 value가 숫자가 아님: {ex!r}")
-        return ex["value"]
+    if "value" in ex:
+        raise ValueError("value는 x 또는 y로 바꿀 것 (곡선 값은 도구가 points에서 읽음)")
+    if set(ex) in ({"curve", "x"}, {"curve", "y"}):
+        return _curve_at(curves, ex)
     if "formula" not in ex or not set(ex) <= {"formula", "rows", "consts"}:
-        raise ValueError(f"formula | {{row, col}} | {{curve, value}} 중 하나가 아님 (graph·value 형식은 없앰): {ex!r}")
+        raise ValueError(f"formula | {{row, col}} | {{curve, x|y}} 중 하나가 아님: {ex!r}")
     rs, cs = ex.get("rows", {}), ex.get("consts", {})
     if not isinstance(rs, dict) or not isinstance(cs, dict):
         raise ValueError("rows·consts가 매핑이 아님")
@@ -398,24 +429,36 @@ def _om_problems(tag, om, ex, model, rows, curves):
     if om["kind"] == "known_limit":
         ids = [lm["id"] for lm in model["limits"]]
         return [] if _in(om.get("limit"), ids) else [f"{tag}: on_mismatch.limit이 model.yaml limits의 id가 아님: {om.get('limit')!r}"]
-    out = [] if _in(om.get("row"), rows) else [f"{tag}: on_mismatch.row가 extract 표 줄이 아님: {om.get('row')!r}"]
+    row_ex = isinstance(ex, dict) and set(ex) == {"row", "col"}
+    curve_ex = isinstance(ex, dict) and set(ex) in ({"curve", "x"}, {"curve", "y"})
     if om["kind"] == "undefined_spec":
-        return out + ([f"{tag}: on_mismatch.note가 비었음"] if _blank(om.get("note")) else [])
-    if not _in(om.get("curve"), curves):
-        out.append(f"{tag}: on_mismatch.curve가 extract 곡선 id가 아님: {om.get('curve')!r}")
-    if not _num(om.get("curve_value")):
-        out.append(f"{tag}: on_mismatch.curve_value가 숫자가 아님: {om.get('curve_value')!r}")
-    if not out:
-        try:
-            _cell(rows, om["row"], _om_col(ex, om))
-        except ValueError as e:
-            out.append(f"{tag}: on_mismatch: {e} (expect가 표 줄이 아니면 on_mismatch.col이 필요)")
+        # 정의 없음은 추출 줄에 적힌 사실이어야 한다 (note는 보지 않음)
+        if not row_ex or om.get("row") != ex["row"]:
+            return [f"{tag}: on_mismatch: undefined_spec은 expect가 {{row, col}}이고 on_mismatch.row가 그 줄일 때만"]
+        if _in(ex["row"], rows) and _blank(rows[ex["row"]].get("undefined")):
+            return [f"{tag}: on_mismatch: 정의 없는 규격은 extract.yaml의 그 줄에 undefined 사유가 있어야 함"]
+        return []
+    out = [f"{tag}: on_mismatch.curve_value는 없앰 (곡선 값은 도구가 curve의 x|y로 points에서 읽음)"] if "curve_value" in om else []
+    try:
+        if row_ex:
+            if om.get("row") != ex["row"] or om.get("col", ex["col"]) != ex["col"]:
+                out.append(f"{tag}: on_mismatch.row·col이 expect의 줄·칸과 다름")
+            _curve_at(curves, om)
+        elif curve_ex:
+            if om.get("curve") != ex["curve"] or any(k in om and om[k] != ex.get(k) for k in ("x", "y")):
+                out.append(f"{tag}: on_mismatch.curve·x·y가 expect의 곡선과 다름")
+            _cell(rows, om.get("row"), om.get("col"))
+        else:
+            out.append(f"{tag}: on_mismatch: ds_conflict는 expect가 {{row, col}} 또는 {{curve, x|y}}일 때만 (식은 안 됨)")
+    except ValueError as e:
+        out.append(f"{tag}: on_mismatch: {e}")
     return out
 
 
-def _om_col(ex, om):
-    """ds_conflict가 비교할 표 칸: expect가 {row, col}이면 그 col, 아니면 on_mismatch.col."""
-    return ex["col"] if isinstance(ex, dict) and set(ex) == {"row", "col"} else om.get("col")
+def _other(c, rows, curves):
+    """ds_conflict의 다른 출처 값(scale 전): expect가 표 칸이면 곡선, 곡선이면 표 칸."""
+    ex, om = c["expect"], c["on_mismatch"]
+    return _curve_at(curves, om) if set(ex) == {"row", "col"} else _cell(rows, om["row"], om["col"])
 
 
 def _item_problems(n, c, ds_dir, model, rows, curves, seen):
@@ -442,16 +485,12 @@ def _item_problems(n, c, ds_dir, model, rows, curves, seen):
         out.append(f"{tag}: measure가 이름이 아님: {c.get('measure')!r}")
     if c.get("compare") not in ("eq", "le", "ge"):
         out.append(f"{tag}: compare가 eq|le|ge가 아님: {c.get('compare')!r}")
-    elif c["compare"] == "eq":
-        if not (_num(c.get("tol_pct")) and c["tol_pct"] >= 0):
-            out.append(f"{tag}: tol_pct가 0 이상의 숫자가 아님: {c.get('tol_pct')!r}")
-        if "band_pct" in c:
-            out.append(f"{tag}: band_pct는 le|ge에만 (eq는 tol_pct)")
     else:
-        if "tol_pct" in c:
-            out.append(f"{tag}: tol_pct는 eq에만 (le|ge는 band_pct)")
-        if not (_num(c.get("band_pct")) and c["band_pct"] > 0):
-            out.append(f"{tag}: band_pct가 0보다 큰 숫자가 아님 (le|ge에 필수): {c.get('band_pct')!r}")
+        key, other = ("tol_pct", "band_pct") if c["compare"] == "eq" else ("band_pct", "tol_pct")
+        if other in c:
+            out.append(f"{tag}: {other}는 {'le|ge' if other == 'band_pct' else 'eq'}에만 ({c['compare']}는 {key})")
+        if not (_num(c.get(key)) and 0 < c[key] <= 100):
+            out.append(f"{tag}: {key}가 0보다 크고 100 이하인 숫자가 아님 (필수): {c.get(key)!r}")
     if not (_num(c.get("scale", 1)) and c.get("scale", 1) > 0):  # 음수면 le/ge가 뒤집힌다
         out.append(f"{tag}: scale이 0보다 큰 유한한 숫자가 아님: {c.get('scale')!r}")
     vs = c.get("vars", {})
@@ -471,6 +510,11 @@ def _item_problems(n, c, ds_dir, model, rows, curves, seen):
     ex = c.get("expect")
     try:
         _expected(ex, model, rows, curves)
+        if c.get("kind") == "behavior" and "formula" in ex:
+            # 이름 하나뿐인 식은 입력을 되돌려 보는 것이라 동작 증명이 아니다
+            used = {n.id for n in ast.walk(ast.parse(ex["formula"], mode="eval")) if isinstance(n, ast.Name)}
+            if len(used & set(ex.get("rows") or {})) < 2:
+                out.append(f"{tag}: expect: behavior 식은 추출 줄·파라미터를 둘 이상 써야 함")
     except ValueError as e:
         out.append(f"{tag}: expect: {e}")
     if isinstance(ex, dict) and isinstance(ex.get("consts"), dict) and isinstance(vs, dict):
@@ -570,7 +614,7 @@ def _pct(c):
     return c["tol_pct"] if c["compare"] == "eq" else c["band_pct"]
 
 
-def _item_status(c, v, e, rows):
+def _item_status(c, v, e, rows, curves):
     """match | mismatch | ds_conflict | undefined_spec | known_limit | error. 선언은 어긋났을 때만 쓰인다."""
     if v is None:
         return "error"
@@ -582,10 +626,9 @@ def _item_status(c, v, e, rows):
         return "mismatch"
     if om["kind"] != "ds_conflict":
         return om["kind"]
-    # 표와 곡선이 실제로 서로 다르고, 측정값이 둘 중 하나와 맞을 때만 데이터시트 불일치로 인정
-    s = c.get("scale", 1)
-    rv, cv = rows[om["row"]][_om_col(c["expect"], om)] * s, om["curve_value"] * s
-    real = not _matches(cv, rv, "eq", pct) and (_matches(v, rv, "eq", pct) or _matches(v, cv, "eq", pct))
+    # 두 출처(표 칸·곡선)가 실제로 서로 다르고, 측정값이 다른 출처와 맞을 때만 데이터시트 불일치로 인정
+    other = _other(c, rows, curves) * c.get("scale", 1)
+    real = not _matches(other, e, "eq", pct) and _matches(v, other, "eq", pct)
     return "ds_conflict" if real else "mismatch"
 
 
@@ -637,19 +680,21 @@ def check(ds_dir, work, run=spice_run.run, write=True):
         params = _params_text(corner(model, c.get("corner", "typ")))
         v, detail, rd = _run_one(run, work, c["id"], ds_dir / c["deck"], ds_dir / "model.lib", params,
                                  c.get("vars"), model.get("spiceinit"), c["measure"])
-        st = _item_status(c, v, expected, rows)
+        st = _item_status(c, v, expected, rows, curves)
         r = {"id": c["id"], "class": c["class"], "kind": c["kind"], "status": st, "measured": v,
              "expected": expected, "compare": c["compare"], "pct": _pct(c), "dir": str(rd)}
         if detail:
             r["detail"] = detail
         results.append(r)
         k = classes.setdefault(c["class"], {"status": None, "behavior": {"total": 0, "match": 0}, "input": {"total": 0, "match": 0},
-                                            **{s: 0 for s in KINDS + ("mismatch", "error")}})
+                                            **{s: 0 for s in KINDS + ("mismatch", "error")}, "limits": []})
         k[c["kind"]]["total"] += 1
         if st == "match":
             k[c["kind"]]["match"] += 1
         else:
             k[st] += 1
+        if st == "known_limit":
+            k["limits"] = sorted(set(k["limits"]) | {c["on_mismatch"]["limit"]})
     for k in classes.values():
         k["status"] = _class_status(k)
     result = "fail" if any(k["status"] == "fail" for k in classes.values()) else "pass"
@@ -662,12 +707,13 @@ def check(ds_dir, work, run=spice_run.run, write=True):
     return {"ok": ok, "result": result, "results": results, "classes": classes, "excluded": excluded, "problems": []}
 
 
-def status(ds_dir, classes=None):
-    """{"status": none|stale|pass|fail, "classes": {분류: 상태}}.
+def status(ds_dir, classes=None, accept_limits=()):
+    """{"status": none|stale|pass|fail, "classes": {분류: 기록된 상태}, "limits": {분류: [한계 id]}}.
     none = 기록 없음, stale = 기록 뒤 파일이 바뀜 또는 기록을 일관되게 읽을 수 없음.
+    limited 분류는 그 limits가 모두 accept_limits 안에 있을 때만 pass로 센다.
     classes를 주면 그 분류가 모두 pass일 때만 pass(기록에 없는 분류는 none), 안 주면 fail 분류 없이 pass 분류가 1개 이상일 때 pass."""
-    def out(s, per=None):
-        return {"status": s, "classes": per or {}}
+    def out(s, per=None, lim=None):
+        return {"status": s, "classes": per or {}, "limits": lim or {}}
     p = Path(ds_dir) / "model.yaml"
     if not p.is_file():
         return out("none")
@@ -680,15 +726,18 @@ def status(ds_dir, classes=None):
             return out("stale")
         # 기록 안의 분류 상태·판정이 개수와 맞아야 한다
         per = {n: k["status"] for n, k in rec["classes"].items()}
-        if any(_class_status(k) != k["status"] for k in rec["classes"].values()) or \
-                rec["result"] != ("fail" if "fail" in per.values() else "pass"):
+        lim = {n: list(k["limits"]) for n, k in rec["classes"].items()}
+        if any(_class_status(k) != k["status"] or not isinstance(k["limits"], list) or bool(k["limits"]) != bool(k["known_limit"])
+               for k in rec["classes"].values()) or rec["result"] != ("fail" if "fail" in per.values() else "pass"):
             return out("stale")
     except (OSError, UnicodeDecodeError, yaml.YAMLError, AttributeError, KeyError, TypeError):
         return out("stale")
     if classes:
-        per = {n: per.get(n, "none") for n in classes}
-        return out("pass" if all(s == "pass" for s in per.values()) else "fail", per)
-    return out("pass" if "fail" not in per.values() and "pass" in per.values() else "fail", per)
+        per, lim = {n: per.get(n, "none") for n in classes}, {n: lim.get(n, []) for n in classes}
+    # 받아들인 한계만 걸린 limited 분류는 통과로 센다 (기록된 상태는 그대로 보여 준다)
+    eff = ["pass" if s == "limited" and set(lim[n]) <= set(accept_limits) else s for n, s in per.items()]
+    ok = all(s == "pass" for s in eff) if classes else "fail" not in eff and "pass" in eff
+    return out("pass" if ok else "fail", per, lim)
 
 
 def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
@@ -718,7 +767,10 @@ def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
                                   params, c.get("vars"), model.get("spiceinit"), c["measure"])
         r["official"], e2, _ = _run_one(run, work, f"{c['id']}_official", ds_dir / c["official_deck"], off["path"],
                                         "", c.get("vars"), off.get("spiceinit"), c["measure"])
-        if r["official"] is not None:
+        pick = c.get("corner", "typ")
+        if pick != "typ" and not (isinstance(pick, dict) and all(v == "typ" for v in pick.values())):
+            r["official_status"] = "n/a"  # 두 모델 모두 typ로 도므로 코너 한계 기대와의 비교는 뜻이 없음
+        elif r["official"] is not None:
             e = _expected(c["expect"], model, rows, curves) * c.get("scale", 1)
             r["official_status"] = "match" if _matches(r["official"], e, c["compare"], _pct(c)) else "mismatch"
         if e1 or e2:
@@ -734,6 +786,7 @@ def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
 
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")  # argparse 사용법 오류(한국어)도 utf-8로
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("lint", help="모델 값이 추출 줄에서 왔는지 검사")
@@ -745,15 +798,28 @@ def main(argv=None):
     s = sub.add_parser("status", help="검수 기록 상태 (분류별)")
     s.add_argument("ds_dir", type=Path)
     s.add_argument("--class", dest="classes", help="이 분류들이 모두 pass일 때만 pass (쉼표로 구분)")
+    s.add_argument("--accept-limits", default="", help="받아들이는 한계 id (쉼표로 구분). 그 한계만 걸린 limited 분류는 pass로 셈")
     args = ap.parse_args(argv)
     if not args.ds_dir.is_dir():
         print(f"ds 폴더가 아님: {args.ds_dir}")
         return 1 if args.cmd == "status" else 2
     if args.cmd == "status":
-        st = status(args.ds_dir, [c.strip() for c in args.classes.split(",") if c.strip()] if args.classes else None)
+        want = None if args.classes is None else [c.strip() for c in args.classes.split(",") if c.strip()]
+        if want == []:
+            ap.error("--class에 분류 이름이 없음")  # 종료 코드 2
+        accept = [x.strip() for x in args.accept_limits.split(",") if x.strip()]
+        try:
+            m = yaml.safe_load((args.ds_dir / "model.yaml").read_text(encoding="utf-8"))
+            known = {lm["id"] for lm in m["limits"]}
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, TypeError, KeyError):
+            known = set()
+        bad = [x for x in accept if x not in known]
+        if bad:
+            ap.error(f"--accept-limits에 model.yaml limits에 없는 id: {', '.join(bad)}")  # 오타를 잡는다
+        st = status(args.ds_dir, want, accept)
         print(st["status"])
         for n, s in st["classes"].items():
-            print(f"{n}: {s}")
+            print(f"{n}: {s}" + (f" ({', '.join(st['limits'][n])})" if st["limits"].get(n) else ""))
         return 0 if st["status"] == "pass" else 1
     try:
         load(args.ds_dir)

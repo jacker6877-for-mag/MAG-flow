@@ -250,8 +250,8 @@ def fake_run(values, calls=None):
 OK_VALUES = {"vdo": 0.21, "vout": 3.3}
 
 
-def st(d, classes=None):
-    return sm.status(d, classes)["status"]
+def st(d, classes=None, accept=()):
+    return sm.status(d, classes, accept)["status"]
 
 
 class CheckTest(unittest.TestCase):
@@ -289,7 +289,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(rec["excluded"], 2)
         self.assertEqual(rec["classes"], {"rail": {
             "status": "pass", "behavior": {"total": 1, "match": 1}, "input": {"total": 1, "match": 1},
-            "ds_conflict": 0, "undefined_spec": 0, "known_limit": 0, "mismatch": 0, "error": 0}})
+            "ds_conflict": 0, "undefined_spec": 0, "known_limit": 0, "mismatch": 0, "error": 0, "limits": []}})
         self.assertEqual(res["classes"], rec["classes"])
 
     # 나머지 시험은 VOUT_ACC에 typ를 넣어 "typ" 코너가 되게 한다
@@ -402,18 +402,39 @@ class CheckTest(unittest.TestCase):
 
     def test_le_ge_two_sided(self):
         def to(how):
-            return lambda c: c["checks"][0].update(expect={"curve": "vdo_vs_iout", "value": 100}, scale=1, compare=how)
-        for how, cases in (("le", ((99, "match"), (100.05, "match"), (100.2, "mismatch"), (94, "mismatch"), (2, "mismatch"))),
-                           ("ge", ((101, "match"), (99.95, "match"), (99.8, "mismatch"), (106, "mismatch"), (200, "mismatch")))):
+            # 곡선 vdo_vs_iout은 x=500에서 y=215
+            return lambda c: c["checks"][0].update(expect={"curve": "vdo_vs_iout", "x": 500}, scale=1, compare=how)
+        for how, cases in (("le", ((214, "match"), (215.1, "match"), (215.5, "mismatch"), (204, "mismatch"), (4, "mismatch"))),
+                           ("ge", ((216, "match"), (214.9, "match"), (214.5, "mismatch"), (226, "mismatch"), (430, "mismatch")))):
             for v, want in cases:
                 with self.subTest(how=how, v=v):
                     _, res, _ = self.check({"vdo": v, "vout": 3.3}, checks=to(how), **self.ok_kw())
                     self.assertEqual(self.result(res, "dropout")["status"], want)
-                    self.assertEqual(self.result(res, "dropout")["expected"], 100)
+                    self.assertEqual(self.result(res, "dropout")["expected"], 215)
         self.blocked("tol_pct", checks=lambda c: c["checks"][0].update(tol_pct=1))
         self.blocked("band_pct", checks=lambda c: c["checks"][0].pop("band_pct"))
         self.blocked("band_pct", checks=lambda c: c["checks"][0].update(band_pct=0))
         self.blocked("band_pct", checks=lambda c: c["checks"][1].update(band_pct=1))
+
+    def test_pct_at_most_100(self):
+        self.blocked("band_pct가 0보다 크고 100 이하", checks=lambda c: c["checks"][0].update(band_pct=1e9))
+        self.blocked("tol_pct가 0보다 크고 100 이하", checks=lambda c: c["checks"][1].update(tol_pct=101))
+        self.blocked("tol_pct가 0보다 크고 100 이하", checks=lambda c: c["checks"][1].update(tol_pct=0))
+        _, res, _ = self.check(checks=lambda c: c["checks"][0].update(band_pct=100), **self.ok_kw())
+        self.assertEqual(res["problems"], [])
+
+    def test_curve_interp(self):
+        curves = {"c": {"points": [[100, 37.6], [10, 24.1], [50, 31.4]]}, "hump": {"points": [[0, 0], [1, 10], [2, 0]]}}
+        self.assertAlmostEqual(sm._curve_at(curves, {"curve": "c", "x": 75}), 34.5)
+        self.assertEqual(sm._curve_at(curves, {"curve": "c", "y": 31.4}), 50)
+        self.assertAlmostEqual(sm._curve_at(curves, {"curve": "c", "y": 34.5}), 75)
+        for src in ({"curve": "c", "x": 5}, {"curve": "c", "x": 101}, {"curve": "c", "y": 40}, {"curve": "hump", "y": 5},
+                    {"curve": "c", "x": 1, "y": 30}, {"curve": "nope", "x": 50}):
+            with self.subTest(src=src), self.assertRaises(ValueError):
+                sm._curve_at(curves, src)
+        self.blocked("범위 밖", checks=lambda c: c["checks"][0].update(expect={"curve": "vdo_vs_iout", "x": 5}))
+        self.blocked("여러 번", checks=lambda c: c["checks"][0].update(expect={"curve": "hump", "y": 5}),
+                     extract=lambda e: (e["rows"][1].update(typ=0), e["curves"].append(dict(e["curves"][0], id="hump", points=[[0, 0], [1, 10], [2, 0]]))))
 
     def test_scale_applied(self):
         def eq(c):
@@ -425,7 +446,7 @@ class CheckTest(unittest.TestCase):
 
     def test_old_value_expect_rejected(self):
         self.blocked("expect", checks=lambda c: c["checks"][0].update(expect={"value": 0.215}))
-        self.blocked("expect", checks=lambda c: c["checks"][0].update(expect={"curve": "nope", "value": 0.215}))
+        self.blocked("value는 x 또는 y로 바꿀 것", checks=lambda c: c["checks"][0].update(expect={"curve": "vdo_vs_iout", "value": 0.215}))
 
     def test_class_required_and_valid(self):
         self.blocked("class", checks=lambda c: c["checks"][0].pop("class"))
@@ -453,12 +474,21 @@ class CheckTest(unittest.TestCase):
 
     def test_formula_rejects_unsafe(self):
         for f in ("__import__('os').system('x')", "VNOM.real", "VNOM[0]", "f(1)", "NOPE + 1", "VNOM < 1", "'a'", "min()",
-                  "(lambda: 1)()", "10 ** 10 ** 10"):
-            with self.subTest(f=f):
+                  "(lambda: 1)()", "10 ** 10 ** 10", "1" + "+1" * 3000, "-" * 5000 + "1", "abs((-1)**0.5)*ACC*LR"):
+            with self.subTest(f=f[:30]):
                 self.blocked("expect", **self.formula_kw(formula=f))
-        for f in ("a.b", "a[0]", "f(1)", "x + 1", "__import__('os')"):
-            with self.subTest(f=f), self.assertRaises(ValueError):
+        for f in ("a.b", "a[0]", "f(1)", "x + 1", "__import__('os')", "1" + "+1" * 3000, "(" * 300 + "1" + ")" * 300, "abs((-1)**0.5)"):
+            with self.subTest(f=f[:30]), self.assertRaises(ValueError):
                 sm._formula(f, {"a": 1})
+
+    def test_behavior_formula_needs_two_names(self):
+        self.blocked("behavior 식은 추출 줄·파라미터를 둘 이상", **self.formula_kw(formula="VIN - RDO*IOUT"))
+        self.blocked("behavior 식은", **self.formula_kw(formula="RDO + RDO", rows={"RDO": {"param": "RDO", "corner": "max"}}))
+        kw = self.formula_kw(formula="VIN - RDO*IOUT")
+        fix = kw["checks"]
+        kw["checks"] = lambda c: (fix(c), c["checks"][0].update(kind="input"))
+        _, res, _ = self.check({"vdo": 3.538 - 0.65 * 0.5, "vout": 3.3}, **self.ok_kw(**kw))
+        self.assertEqual(res["problems"], [])
 
     def test_formula_const_must_match_vars(self):
         kw = self.formula_kw(consts={"VNOM": 3.3, "VIN": 3.5, "IOUT": 0.5})
@@ -470,37 +500,88 @@ class CheckTest(unittest.TestCase):
         def om(**o):
             return lambda c: c["checks"][0].update(on_mismatch=o)
         bad = {"vdo": 0.3, "vout": 3.3}
+        marked = {"extract": lambda e: (e["rows"][1].update(typ=0), e["rows"][2].update(undefined="측정 조건이 표에 없음"))}
         for o, values, want in (({"kind": "known_limit", "limit": "loop"}, bad, "known_limit"),
-                                ({"kind": "undefined_spec", "row": "vdo_500", "note": "조건 없음"}, bad, "undefined_spec"),
+                                ({"kind": "undefined_spec", "row": "vdo_500"}, bad, "undefined_spec"),
                                 ({"kind": "known_limit", "limit": "loop"}, OK_VALUES, "match"),
-                                ({"kind": "undefined_spec", "row": "vdo_500", "note": "n"}, OK_VALUES, "match")):
+                                ({"kind": "undefined_spec", "row": "vdo_500"}, OK_VALUES, "match")):
             with self.subTest(o=o, values=values):
-                _, res, _ = self.check(values, checks=om(**o), **self.ok_kw())
+                _, res, _ = self.check(values, checks=om(**o), **self.ok_kw(**marked))
                 self.assertEqual(self.result(res, "dropout")["status"], want)
-        for o in ({"kind": "known_limit", "limit": "nope"}, {"kind": "undefined_spec", "row": "vdo_500"},
-                  {"kind": "undefined_spec", "row": "nope", "note": "n"}, {"kind": "bogus"},
-                  {"kind": "ds_conflict", "row": "vdo_500", "curve": "nope", "curve_value": 1}):
+        for o in ({"kind": "known_limit", "limit": "nope"}, {"kind": "bogus"},
+                  {"kind": "ds_conflict", "row": "vdo_500", "curve": "nope", "x": 100}):
             with self.subTest(o=o):
                 self.blocked("on_mismatch", checks=om(**o))
+        # 표시 없는 줄, 다른 줄, 표 줄이 아닌 expect는 정의 없는 규격으로 둘 수 없음
+        self.blocked("undefined 사유가 있어야 함", checks=om(kind="undefined_spec", row="vdo_500", note="n"))
+        self.blocked("on_mismatch", checks=om(kind="undefined_spec", row="vout_nom"), **marked)
+        self.blocked("on_mismatch", checks=lambda c: (om(kind="undefined_spec", row="vdo_500")(c),
+                                                      c["checks"][0].update(expect={"curve": "vdo_vs_iout", "x": 500})), **marked)
+
+    def test_undefined_lint(self):
+        self.assertEqual(sm.lint(make(self.ds, extract=lambda e: e["rows"][0].update(undefined="정의 없음"))), [])
+        for bad in ("", " ", 5, None):
+            with self.subTest(bad=bad):
+                p = sm.lint(make(self.ds, extract=lambda e: e["rows"][0].update(undefined=bad)))
+                self.assertTrue(any("undefined" in x for x in p), p)
+
+    # 곡선 fig: x=75 → 34.5. 표 줄 isc typ 40 (곡선과 2% 넘게 다름), isc_close typ 34.6 (곡선과 2% 안)
+    FIG_EXT = {"extract": lambda e: (e["rows"][1].update(typ=0), e["rows"].append(row("isc", typ=40, unit="mA")),
+                                     e["rows"].append(row("isc_close", typ=34.6, unit="mA")),
+                                     e["curves"].append(dict(e["curves"][0], id="fig", points=[[10, 24.1], [50, 31.4], [100, 37.6]])))}
+
+    def conflict(self, expect, **o):
+        def fix(c):
+            c["checks"][0].pop("band_pct")
+            c["checks"][0].update(expect=expect, scale=1, compare="eq", tol_pct=2, on_mismatch=dict({"kind": "ds_conflict"}, **o))
+        return fix
 
     def test_ds_conflict_needs_real_conflict(self):
-        ext = {"extract": lambda e: (e["rows"][1].update(typ=0), e["rows"].append(row("isc_typ", typ=0.355, unit="A")))}
-        om = {"kind": "ds_conflict", "row": "isc_typ", "curve": "vdo_vs_iout", "curve_value": 0.303}
-
-        def item_(expect, **o):
-            def fix(c):
-                c["checks"][0].pop("band_pct")
-                c["checks"][0].update(expect=expect, scale=1, compare="eq", tol_pct=2, on_mismatch=dict(om, **o))
-            return fix
-        on_row = item_({"row": "isc_typ", "col": "typ"})
-        on_curve = item_({"curve": "vdo_vs_iout", "value": 0.303}, col="typ")
-        close = item_({"curve": "vdo_vs_iout", "value": 0.303}, col="typ", curve_value=0.354)
-        for fix, v, want in ((on_row, 0.355, "match"), (on_curve, 0.355, "ds_conflict"), (on_curve, 0.5, "mismatch"),
-                             (on_curve, 0.303, "match"), (close, 0.355, "mismatch")):
-            with self.subTest(v=v, want=want):
-                _, res, _ = self.check({"vdo": v, "vout": 3.3}, checks=fix, **self.ok_kw(**ext))
+        on_row = self.conflict({"row": "isc", "col": "typ"}, row="isc", curve="fig", x=75)
+        on_curve = self.conflict({"curve": "fig", "x": 75}, row="isc", col="typ", curve="fig")
+        close = self.conflict({"row": "isc_close", "col": "typ"}, row="isc_close", curve="fig", x=75)
+        for name, fix, v, want in (("표 기대, 표와 맞음", on_row, 40, "match"), ("표 기대, 곡선과 맞음", on_row, 34.5, "ds_conflict"),
+                                   ("표 기대, 둘 다 아님", on_row, 50, "mismatch"), ("곡선 기대, 표와 맞음", on_curve, 40, "ds_conflict"),
+                                   ("곡선 기대, 곡선과 맞음", on_curve, 34.5, "match"), ("곡선 기대, 둘 다 아님", on_curve, 50, "mismatch"),
+                                   ("두 출처가 허용 폭 안", close, 33.85, "mismatch")):
+            with self.subTest(name):
+                _, res, _ = self.check({"vdo": v, "vout": 3.3}, checks=fix, **self.ok_kw(**self.FIG_EXT))
+                self.assertEqual(res["problems"], [])
                 self.assertEqual(self.result(res, "dropout")["status"], want)
-        self.blocked("on_mismatch", checks=item_({"curve": "vdo_vs_iout", "value": 0.303}), **ext)
+        for name, fix, text in (
+                ("다른 줄", self.conflict({"row": "isc", "col": "typ"}, row="isc_close", curve="fig", x=75), "row·col이 expect"),
+                ("다른 칸", self.conflict({"row": "isc", "col": "typ"}, row="isc", col="max", curve="fig", x=75), "row·col이 expect"),
+                ("다른 곡선", self.conflict({"curve": "fig", "x": 75}, row="isc", col="typ", curve="vdo_vs_iout"), "곡선과 다름"),
+                ("다른 x", self.conflict({"curve": "fig", "x": 75}, row="isc", col="typ", curve="fig", x=50), "곡선과 다름"),
+                ("곡선 기대에 col 없음", self.conflict({"curve": "fig", "x": 75}, row="isc", curve="fig"), "on_mismatch"),
+                ("표 기대에 x·y 없음", self.conflict({"row": "isc", "col": "typ"}, row="isc", curve="fig"), "on_mismatch"),
+                ("곡선 범위 밖", self.conflict({"row": "isc", "col": "typ"}, row="isc", curve="fig", x=5), "범위 밖"),
+                ("curve_value", self.conflict({"row": "isc", "col": "typ"}, row="isc", curve="fig", x=75, curve_value=34.5), "curve_value는 없앰"),
+                ("식", self.conflict({"formula": "A*B", "rows": {"A": {"row": "isc", "col": "typ"}, "B": {"row": "vout_nom", "col": "typ"}}},
+                                    row="isc", col="typ", curve="fig", x=75), "식은 안 됨")):
+            with self.subTest(name):
+                self.blocked(text, checks=fix, **self.FIG_EXT)
+
+    def test_reviewer_probes(self):
+        """검토에서 찾은, 틀린 모델의 불일치를 다른 성격으로 바꿔 분류를 pass로 만드는 네 경로."""
+        def om(**o):
+            return lambda c: (c["checks"][0].update(on_mismatch=o), c["checks"][1].update(kind="behavior"))
+        # P1·P3: 사람이 적은 곡선 값으로 le 위반을 ds_conflict로 — 이제 곡선 값은 points에서 (x=100 → 45mV)
+        for v in (0.30, 0.2215):
+            with self.subTest(v=v):
+                _, res, _ = self.check({"vdo": v, "vout": 3.3}, checks=om(kind="ds_conflict", row="vdo_500", curve="vdo_vs_iout", x=100),
+                                       **self.ok_kw())
+                self.assertEqual(self.result(res, "dropout")["status"], "mismatch")
+                self.assertEqual(res["classes"]["rail"]["status"], "fail")
+        self.blocked("curve_value는 없앰", checks=om(kind="ds_conflict", row="vdo_500", curve="vdo_vs_iout", curve_value=300))
+        # P2: expect와 상관없는 줄을 근거로
+        self.blocked("row·col이 expect", checks=om(kind="ds_conflict", row="vout_nom", curve="vdo_vs_iout", x=100))
+        # P4: 표시 없는 줄을 정의 없는 규격으로
+        self.blocked("undefined 사유가 있어야 함", checks=om(kind="undefined_spec", row="vdo_500", note="x"))
+        self.blocked("on_mismatch", checks=om(kind="undefined_spec", row="vout_nom", note="x"))
+        # P5: 이름 하나인 behavior 식
+        self.blocked("behavior 식은", checks=lambda c: c["checks"][1].update(
+            kind="behavior", expect={"formula": "X", "rows": {"X": {"param": "VOUT_NOM", "corner": "typ"}}}))
 
     def test_required_items(self):
         d = self.blocked("필수 항목 없음: RDO max", checks=lambda c: c["checks"][0].update(corner="typ"))
@@ -522,8 +603,8 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(res["problems"], [])
 
         def curve_item(c):
-            c["checks"].append(item("fig", "rail", "behavior", "vfig", expect={"curve": "vdo_vs_iout", "value": 3.3}))
-        _, res, _ = self.check({"vdo": 0.21, "vout": 3.3, "vfig": 3.3}, checks=curve_item, **self.ok_kw(**curve))
+            c["checks"].append(item("fig", "rail", "behavior", "vfig", expect={"curve": "vdo_vs_iout", "x": 100}))
+        _, res, _ = self.check({"vdo": 0.21, "vout": 3.3, "vfig": 45}, checks=curve_item, **self.ok_kw(**curve))
         self.assertEqual(res["problems"], [])
 
     CLASS_CHECKS = {"excluded": good_checks()["excluded"], "checks": [
@@ -532,14 +613,17 @@ class CheckTest(unittest.TestCase):
         item("b2", "startup", "behavior", "mb2", on_mismatch={"kind": "known_limit", "limit": "loop"}),
         item("c1", "threshold", "input", "mc1"),
         item("d1", "protection", "behavior", "md1"),
-        item("d2", "protection", "behavior", "md2", expect={"curve": "vdo_vs_iout", "value": 1.0},
-             on_mismatch={"kind": "ds_conflict", "row": "vout_nom", "col": "typ", "curve": "vdo_vs_iout", "curve_value": 1.0}),
-        item("d3", "protection", "behavior", "md3", on_mismatch={"kind": "undefined_spec", "row": "vout_nom", "note": "n"}),
+        item("d2", "protection", "behavior", "md2", expect={"curve": "vdo_vs_iout", "x": 100},   # 곡선 45, 표 3.3
+             on_mismatch={"kind": "ds_conflict", "row": "vout_nom", "col": "typ", "curve": "vdo_vs_iout"}),
+        item("d3", "protection", "behavior", "md3", on_mismatch={"kind": "undefined_spec", "row": "vout_nom"}),
     ]}
     CLASS_VALUES = {"ma1": 9, "mb1": 3.3, "mb2": 9, "mc1": 3.3, "md1": 3.3, "md2": 3.3, "md3": 9}
 
+    def class_kw(self, **kw):
+        return self.ok_kw(extract=lambda e: (e["rows"][1].update(typ=0), e["rows"][0].update(undefined="조건 없음")), **kw)
+
     def test_class_status_order(self):
-        d, res, _ = self.check(self.CLASS_VALUES, checks=self.CLASS_CHECKS, **self.ok_kw())
+        d, res, _ = self.check(self.CLASS_VALUES, checks=self.CLASS_CHECKS, **self.class_kw())
         self.assertEqual(res["problems"], [])
         self.assertEqual({k: v["status"] for k, v in res["classes"].items()},
                          {"rail": "fail", "startup": "limited", "threshold": "input_only", "protection": "pass"})
@@ -547,23 +631,28 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((p["ds_conflict"], p["undefined_spec"], p["behavior"]), (1, 1, {"total": 3, "match": 1}))
         self.assertEqual(res["result"], "fail")
         self.assertFalse(res["ok"])
-        d, res, _ = self.check(dict(self.CLASS_VALUES, ma1=3.3), checks=self.CLASS_CHECKS, **self.ok_kw())
+        d, res, _ = self.check(dict(self.CLASS_VALUES, ma1=3.3), checks=self.CLASS_CHECKS, **self.class_kw())
         self.assertEqual((res["result"], res["ok"]), ("pass", True))
         self.assertEqual(st(d), "pass")
 
     def test_status_by_class(self):
-        d, res, _ = self.check(self.CLASS_VALUES, checks=self.CLASS_CHECKS, **self.ok_kw())
+        d, res, _ = self.check(self.CLASS_VALUES, checks=self.CLASS_CHECKS, **self.class_kw())
         self.assertEqual(sm.status(d), {"status": "fail", "classes": {
-            "rail": "fail", "startup": "limited", "threshold": "input_only", "protection": "pass"}})
+            "rail": "fail", "startup": "limited", "threshold": "input_only", "protection": "pass"},
+            "limits": {"rail": [], "startup": ["loop"], "threshold": [], "protection": []}})
         self.assertEqual(st(d, ["protection"]), "pass")
         self.assertEqual(st(d, ["protection", "threshold"]), "fail")
-        self.assertEqual(sm.status(d, ["zz"]), {"status": "fail", "classes": {"zz": "none"}})
+        self.assertEqual(sm.status(d, ["zz"]), {"status": "fail", "classes": {"zz": "none"}, "limits": {"zz": []}})
         r = subprocess.run([sys.executable, str(SCRIPT), "status", str(d), "--class", "protection"],
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((r.returncode, r.stdout.split()), (0, ["pass", "protection:", "pass"]))
         r = subprocess.run([sys.executable, str(SCRIPT), "status", str(d)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 1)
         self.assertIn("startup: limited", r.stdout)
+        for empty in ("", ",", " , "):
+            r = subprocess.run([sys.executable, str(SCRIPT), "status", str(d), "--class", empty],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 2, empty)
         (d / "checks" / "vnom.cir").write_text(VNOM_DECK + "*", encoding="utf-8")
         self.assertEqual(st(d, ["protection"]), "stale")
 
@@ -573,6 +662,29 @@ class CheckTest(unittest.TestCase):
         self.edit_record(d, lambda r: r["classes"]["rail"].update(status="pass"))
         self.assertEqual(st(d), "stale")
         self.assertEqual(st(d, ["rail"]), "stale")
+
+    def test_accept_limits(self):
+        checks = {"excluded": self.CLASS_CHECKS["excluded"], "checks": self.CLASS_CHECKS["checks"] + [
+            item("b3", "startup", "behavior", "mb3", on_mismatch={"kind": "known_limit", "limit": "loop2"})]}
+        kw = self.class_kw(model=lambda m: (m["params"]["VOUT_ACC"].update(typ=0), m["limits"].append({"id": "loop2", "text": "t"})))
+        d, res, _ = self.check(dict(self.CLASS_VALUES, ma1=3.3, mb3=9), checks=checks, **kw)
+        self.assertEqual((res["result"], res["classes"]["startup"]["status"], res["classes"]["startup"]["limits"]),
+                         ("pass", "limited", ["loop", "loop2"]))
+        self.assertEqual(st(d, ["startup"]), "fail")
+        self.assertEqual(st(d, ["startup"], ["loop"]), "fail")  # 두 한계 중 하나만 받아들임
+        self.assertEqual(st(d, ["startup"], ["loop", "loop2"]), "pass")
+        self.assertEqual(st(d, ["startup", "threshold"], ["loop", "loop2"]), "fail")
+        self.assertEqual(sm.status(d, ["startup"], ["loop", "loop2"])["classes"], {"startup": "limited"})
+
+        def cli(*a):
+            return subprocess.run([sys.executable, str(SCRIPT), "status", str(d), *a], capture_output=True, text=True, encoding="utf-8")
+        r = cli("--class", "startup", "--accept-limits", "loop,loop2")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("startup: limited (loop, loop2)", r.stdout)
+        self.assertEqual(cli("--class", "startup", "--accept-limits", "loop").returncode, 1)
+        self.assertEqual(cli("--class", "startup", "--accept-limits", "loop,lop2").returncode, 2)
+        self.edit_record(d, lambda r: r["classes"]["startup"].update(limits=["loop"]))
+        self.assertEqual(st(d, ["startup"], ["loop"]), "stale")
 
     def test_params_and_vars_substituted(self):
         _, res, run = self.check(**self.ok_kw())
@@ -741,10 +853,15 @@ class CheckTest(unittest.TestCase):
         lib = self.tmp / "x_official.lib"
         lib.write_text("* official\n", encoding="utf-8")
         sr.register_model("X", lib, "https://example.com", True, root=self.tmp / "root")
-        run = fake_run(lambda t: {"vdo": 0.25, "vout": 3.3} if "x_official.lib" in t else OK_VALUES)
-        res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=run)
-        self.assertEqual({r["id"]: r["official_status"] for r in res["results"]}, {"dropout": "mismatch", "vnom": "match"})
-        self.assertEqual(res["official_mismatch"], ["dropout"])
+        # dropout은 RDO max 코너 항목이라 공식 모델(typ)과의 비교는 n/a, vnom(typ)은 비교함
+        for off, want, mism in (({"vdo": 0.25, "vout": 3.3}, {"dropout": "n/a", "vnom": "match"}, []),
+                                ({"vdo": 0.21, "vout": 3.0}, {"dropout": "n/a", "vnom": "mismatch"}, ["vnom"])):
+            with self.subTest(off=off):
+                run = fake_run(lambda t: off if "x_official.lib" in t else OK_VALUES)
+                res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=run)
+                self.assertEqual({r["id"]: r["official_status"] for r in res["results"]}, want)
+                self.assertEqual(res["official_mismatch"], mism)
+                self.assertIsNotNone(next(r for r in res["results"] if r["id"] == "dropout")["diff_pct"])
         r = subprocess.run([sys.executable, str(SCRIPT), "crosscheck", str(d), "--work", str(self.work)],
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0)

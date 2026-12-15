@@ -42,6 +42,7 @@ rows:
     max: 1.5
     unit: "%"
     page: 6                 # PDF 쪽 번호(1부터)
+    # undefined: "측정 조건이 표에 없음"   # 선택. 이 규격의 정의가 없을 때의 사유 (비어 있지 않은 문자열)
 curves:
   - id: vdo_vs_iout
     figure: "Figure 6-10"
@@ -97,16 +98,17 @@ checks:
       rows: {ACC: {row: vout_acc_1v, col: min}, LR: {row: loadreg_dqn, col: typ}, RDO: {param: RDO, corner: max}}
       consts: {VNOM: 3.3, VIN: 3.538, IOUT: 0.5}
     #  {row: <표 줄 id>, col: min|typ|max}
-    #  {curve: <곡선 id>, value: <그 곡선 points에서 읽은 값>}
+    #  {curve: <곡선 id>, x: <숫자>}   그 x에서 곡선의 y (points 사이 직선 보간)
+    #  {curve: <곡선 id>, y: <숫자>}   곡선이 그 y가 되는 x
     scale: 1                # 기대값에 곱한다 (표 mV → 측정 V면 0.001). 없으면 1
     compare: le             # eq | le | ge
-    band_pct: 5             # le·ge에만, 필수, > 0. eq는 tol_pct
+    band_pct: 5             # le·ge에만, 필수, 0 < band_pct ≤ 100. eq는 tol_pct (같은 범위)
     on_mismatch:            # 없어도 됨. 어긋날 것을 실행 전에 아는 경우의 성격
       kind: ds_conflict     # ds_conflict | undefined_spec | known_limit
       row: isc_typ
-      col: typ              # expect가 {row, col}이 아닐 때 ds_conflict에 필수 (비교할 표 칸)
+      col: typ              # expect가 곡선이면 필수. expect가 {row, col}이면 생략하거나 같은 값
       curve: fig_5_26
-      curve_value: 0.303
+      x: 1.0                # expect가 {row, col}일 때 곡선 쪽 값을 읽을 자리 (x 또는 y). 곡선 값은 사람이 적지 않는다
     official_deck: checks/vout_official.cir   # 선택. 공식 모델로 같은 측정
 ```
 - `class`: 무엇을 증명하는 항목인지. 결과는 분류별로 모으고, 분류 하나의 실패가 다른 분류의 통과를 막지 않는다.
@@ -115,13 +117,17 @@ checks:
 - `corner`: 고른 칸이 `null`인 파라미터는 `typ`를 쓴다. `typ`도 없으면 문제로 보고하고 실행하지 않는다. dict에 없는 파라미터는 `typ`.
 - `expect`:
   - `{row, col}`: `extract.yaml`의 표 줄 id와 `min|typ|max` 중 값이 있는 칸.
-  - `{curve, value}`: 그래프에서 읽은 값. `curve`는 `extract.yaml`의 곡선 id. (옛 `graph` 키는 없앴다 — 있으면 "graph는 expect.curve로 바꿀 것".)
-  - `{formula, rows, consts}`: 여러 표 값으로 계산한 기대값. 식의 이름은 `rows`·`consts`에서만(대소문자 구분). `rows`의 값은 `{row, col}`(표 칸) 또는 `{param, corner}`(그 코너에서의 파라미터 값, 빈 칸이면 `typ`). 허용 문법은 숫자, 이름, `+ - * / **`, 단항 `-`, 괄호, 함수 `min max abs`뿐이고 그 밖(속성, 첨자, 다른 호출, 문자열, 비교 등)은 형식 문제다. `consts`의 이름이 `vars`에도 있으면 같은 숫자여야 한다(식과 회로가 다른 조건을 쓰는 것을 막는다).
+  - `{curve, x}` / `{curve, y}`: 그래프 값. 도구가 `extract.yaml`의 그 곡선 `points`(x로 정렬)에서 읽는다. `x`면 그 x에서의 y를 이웃 두 점 사이 직선 보간으로, `y`면 곡선이 그 y가 되는 x를 같은 방법으로. 주어진 x(또는 y)가 points 범위 밖이면(외삽 안 함), `y`가 곡선과 만나지 않거나 두 번 이상 만나면(평평한 구간 포함) 형식 문제. `scale`은 보간한 값에 곱한다. 옛 `{curve, value}`는 형식 문제 "value는 x 또는 y로 바꿀 것", 옛 `graph` 키도 형식 문제 "graph는 expect.curve로 바꿀 것".
+  - `{formula, rows, consts}`: 여러 표 값으로 계산한 기대값. 식의 이름은 `rows`·`consts`에서만(대소문자 구분). `rows`의 값은 `{row, col}`(표 칸) 또는 `{param, corner}`(그 코너에서의 파라미터 값, 빈 칸이면 `typ`). 허용 문법은 숫자, 이름, `+ - * / **`, 단항 `-`, 괄호, 함수 `min max abs`뿐이고 그 밖(속성, 첨자, 다른 호출, 문자열, 비교 등)은 형식 문제다. `consts`의 이름이 `vars`에도 있으면 같은 숫자여야 한다(식과 회로가 다른 조건을 쓰는 것을 막는다). 식은 너무 깊어도(재귀·메모리 한도), 중간값이 복소수여도 형식 문제. `kind: behavior`인 식은 `rows`의 이름을 **둘 이상** 써야 한다("behavior 식은 추출 줄·파라미터를 둘 이상 써야 함") — 이름 하나인 식은 넣은 값을 되읽는 것이라 동작 증명이 아니다. `{row, col}` 기대의 behavior 항목은 지금처럼 허용.
 - 비교 (`e` = 기대값 × `scale`, `m` = 측정값):
   - `eq`: `|m - e| ≤ |e| × tol_pct/100`.
   - `le`: `e - |e|×band_pct/100 ≤ m ≤ e + |e|×0.1/100`. `ge`: `e - |e|×0.1/100 ≤ m ≤ e + |e|×band_pct/100`. 한계 쪽 고정 폭 0.1%는 `LIMIT_TOL_PCT`. 반대쪽도 막으므로 기대의 2%처럼 엉뚱한 값은 한계 안이어도 불일치다.
-  - `tol_pct`는 `eq`에만, `band_pct`는 `le`·`ge`에만 쓴다(반대로 쓰면 형식 문제).
-- `on_mismatch` 근거: `ds_conflict`는 `row`(표 줄 id)·`curve`(곡선 id)·`curve_value`(숫자), `undefined_spec`은 `row`·`note`, `known_limit`은 `limit`(`model.yaml` `limits`의 id). 근거가 없으면 형식 문제.
+  - `tol_pct`는 `eq`에만, `band_pct`는 `le`·`ge`에만 쓴다(반대로 쓰면 형식 문제). 둘 다 0보다 크고 100 이하.
+  - 기대값이 0이면 폭이 0이라 맞추기 어렵다 — 그런 항목은 scale이나 식으로 0이 아닌 양을 비교할 것.
+- `on_mismatch` 근거 (도구가 확인한다. 틀리면 형식 문제):
+  - `ds_conflict` — 같은 규격의 두 출처(표 칸과 곡선)가 서로 다를 때. expect가 `{row, col}`이면 `on_mismatch.row`는 expect의 줄과 같고(`col`은 생략하거나 같게), `curve`와 `x`|`y`로 곡선 쪽 값을 정한다. expect가 `{curve, x|y}`이면 `on_mismatch.curve`는 그 곡선(`x`·`y`를 적으면 expect와 같게)이고 `row`·`col`로 표 쪽 칸을 정한다. 식 expect는 ds_conflict를 선언할 수 없다. `curve_value`는 없앴다(적으면 형식 문제). 두 출처는 `scale`을 곱한 측정 단위로 비교하므로, 표 칸과 곡선이 `scale` 뒤 같은 단위가 아니면 그 항목은 ds_conflict를 선언할 수 없다.
+  - `undefined_spec` — expect가 `{row, col}`이고 `on_mismatch.row`가 그 줄이며, `extract.yaml`의 그 줄에 `undefined: "<사유>"`가 있을 때만. 없으면 "정의 없는 규격은 extract.yaml의 그 줄에 undefined 사유가 있어야 함". `note`는 보지 않는다(적어도 무시).
+  - `known_limit` — `limit`이 `model.yaml` `limits`의 id.
 - `scale`은 0보다 큰 유한한 숫자(음수면 le/ge가 뒤집힌다). `vars`는 `이름: 숫자 또는 문자열` 매핑(목록·dict·bool 불가).
 - `deck`·`official_deck`은 `checks/` 아래 상대 경로만(절대 경로, `..`, 다른 폴더 불가). `checks/` 밖의 틀은 해시에 들지 않아 검수 뒤에 고쳐도 알 수 없기 때문이다.
 - 항목 하나라도 형식이 틀리면(위 규칙, 틀 규칙, `deck` 파일 없음 등) 아무것도 실행하지 않는다.
@@ -131,6 +137,8 @@ checks:
 - 파라미터의 `rows`가 가리키는 곡선 id마다 `expect.curve`가 그 id인 항목이 1개 이상. 없으면 `excluded`에 `{curve, reason}`.
 - `excluded`의 `reason`은 비어 있지 않은 문자열, 대상은 위 필수 대상이어야 하고, 이미 항목이 있는 대상을 제외로 적으면 문제다. 문제 문구: `필수 항목 없음: RDO max`, `필수 항목 없음: 곡선 fig_5_26`.
 - 한계: 항목을 `excluded`로 옮기면 실행은 되지만 사유와 개수가 기록에 남는다. 사유의 옳고 그름은 사람이 본다.
+- 한계: 필수 항목이 아닌 항목을 지우면 기록에 흔적이 남지 않는다.
+- 한계: 허용 폭(tol_pct, band_pct)은 사람이 실행 전에 정한다. 도구는 100% 이하인지만 본다.
 
 #### 회로 틀 (`checks/*.cir`)
 일반 ngspice 파일에 자리표시 세 가지를 쓴다. `{MODEL}`과 `{PARAMS}`는 **반드시** 있어야 하고(`official_deck`도 같음), `.include`·`.inc`·`.lib` 줄(대소문자 무시)은 `{MODEL}`만 가리켜야 한다 — 없으면 ngspice가 서브서킷 기본값(typ)으로 조용히 돌아 최악 코너 항목이 typ로 통과하거나 다른 모델을 읽기 때문이다. 이 셋 말고 다른 중괄호(`{R1*2}` 같은 ngspice 식)는 건드리지 않는다.
@@ -163,8 +171,8 @@ wrdata out.txt v(out) ; 산출물 파일
    |---|---|
    | `match` | 비교 기준 안 (`on_mismatch` 선언이 있어도 맞으면 `match`) |
    | `mismatch` | 모델 오류. 어긋났고 선언이 없거나, `ds_conflict` 조건이 안 됨 |
-   | `ds_conflict` | 데이터시트끼리 불일치. 선언했고, `row`의 칸(expect가 `{row, col}`이면 그 `col`, 아니면 `on_mismatch.col`)과 `curve_value`가 서로 `tol_pct`(없으면 `band_pct`) 밖으로 다르고, 측정값이 둘 중 하나와 `eq` 기준으로 맞을 때만. 둘 다 `scale`을 곱해 비교한다 |
-   | `undefined_spec` | 선언했고 어긋남. 표 값의 조건이 정의되지 않음(`note`) |
+   | `ds_conflict` | 데이터시트끼리 불일치. 선언했고, 측정값이 항목 자신의 기대와 어긋나며, 다른 출처(expect가 표 칸이면 곡선 값, 곡선이면 표 칸 — 둘 다 `scale` 뒤)가 기대와 그 항목의 폭(`tol_pct` 또는 `band_pct`) 밖으로 다르고, 측정값이 다른 출처와 같은 폭의 `eq`로 맞을 때만. 그 밖은 `mismatch` |
+   | `undefined_spec` | 선언했고 어긋남. 그 표 줄에 `undefined` 사유가 적혀 있음 |
    | `known_limit` | 선언했고 어긋남. 모델이 담지 못하는 것(`limits`의 id) |
    | `error` | ngspice 실패·수렴 실패·측정값 없음 (`detail`에 이유) |
 
@@ -185,25 +193,28 @@ wrdata out.txt v(out) ; 산출물 파일
      date: 'YYYY-MM-DD'
      result: pass
      classes:
-       rail: {status: pass, behavior: {total: 2, match: 2}, input: {total: 6, match: 6}, ds_conflict: 0, undefined_spec: 0, known_limit: 0, mismatch: 0, error: 0}
+       rail: {status: pass, behavior: {total: 2, match: 2}, input: {total: 6, match: 6}, ds_conflict: 0, undefined_spec: 0, known_limit: 0, mismatch: 0, error: 0, limits: []}
      excluded: 2              # checks.yaml excluded 개수
      sha256: {...}
    ```
-   해시 대상은 `extract.yaml`, `model.lib`, `checks.yaml`, `checks/` 아래 모든 파일(줄 끝은 `\n`으로 맞춰 계산), `model.yaml`에서 `check`를 뺀 내용(`model.yaml#body`), 그리고 기록의 `result`·`classes`·`excluded`(`check#summary`). `model.yaml`은 PyYAML로 다시 쓰므로 **주석은 사라진다**(값과 키 순서는 유지).
+   해시 대상은 `extract.yaml`, `model.lib`, `checks.yaml`, `checks/` 아래 모든 파일(줄 끝은 `\n`으로 맞춰 계산), `model.yaml`에서 `check`를 뺀 내용(`model.yaml#body`), 그리고 기록의 `result`·`classes`(분류마다 걸린 한계 id 목록 `limits` 포함 — 정렬·중복 없음)·`excluded`(`check#summary`). `model.yaml`은 PyYAML로 다시 쓰므로 **주석은 사라진다**(값과 키 순서는 유지).
 6. 출력: 항목마다 `id class kind status measured expected detail`, 이어서 분류별 한 줄(`rail: pass (behavior 2/2, input 6/6, ds_conflict 0 …)`), 끝에 `결과: …, 제외 N개`. 형식 문제는 `문제: …`. 종료 코드 0은 `result: pass`이고 `pass` 분류가 1개 이상일 때, 1은 그 밖, 2는 폴더·파일을 못 읽음.
 
 **`check` 기록은 도구만 쓴다. 손으로 고치지 않는다. `status`가 `pass`가 아닌 모델은 회로 증명에 쓰지 않는다.**
 
-#### `status` — `python scripts/spice_model.py status <ds 폴더> [--class rail,threshold]`
+#### `status` — `python scripts/spice_model.py status <ds 폴더> [--class rail,threshold] [--accept-limits id1,id2]`
 첫 줄에 전체 상태, 이어서 분류마다 `분류: 상태` 한 줄. 함수는 `status(ds_dir, classes=None) -> {"status": …, "classes": {분류: 상태}}`.
 - 전체 상태: `none`(model.yaml을 읽을 수 있고 검수 기록 없음) | `pass` | `fail` | `stale`(기록 뒤에 위 해시 대상 중 하나라도 바뀜 — `model.lib` 한 글자, 회로 틀 추가·삭제·수정, `tol_pct`·`band_pct`, `limits`, 기록의 판정·분류·개수 수정 등 — 또는 model.yaml·기록을 읽을 수 없거나 기록의 분류 상태가 개수와 맞지 않음).
 - `--class`를 주면 그 분류가 **모두 `pass`**일 때만 전체 `pass`다. 기록에 없는 분류는 `none`으로 보고 미통과. 예: 과도 분류가 `limited`여도 `--class rail`은 레일 분류만 보고 `pass`일 수 있다.
 - `--class`가 없으면 `fail` 분류가 없고 `pass` 분류가 1개 이상일 때 `pass`.
+- `--class`에 이름이 하나도 없으면(`""`, `","`) 사용법 오류, 종료 코드 2.
+- `--accept-limits`(함수 인자 `accept_limits`): `limited` 분류는 그 분류의 `limits`가 **모두** 받아들인 id 안에 있을 때만 통과로 센다(`--class`가 있든 없든). 기록된 분류 상태는 그대로 `limited`로 보이고, 줄은 `rail: limited (dropout_single_r)`처럼 한계 id를 붙인다. 반환값에 `"limits": {분류: [id]}`가 더해진다. `model.yaml` `limits`에 없는 id를 주면 사용법 오류, 종료 코드 2(오타를 잡는다). `check`의 `result`·종료 코드는 바뀌지 않는다.
+  한계를 받아들인다는 것은 쓰는 쪽이 그 한계가 자기 회로에 해당하지 않음을 보이거나 대체 근거를 댄다는 뜻이다. 도구는 어떤 한계를 받아들였는지만 기록하게 한다.
 - 해시를 다시 계산해 기록 전체를 위조하는 것은 비밀 키 없이는 막을 수 없다(이 장치는 실수·부분 수정을 잡는다). `check.date`만 바꾸거나 줄 끝만 바뀐 것은 `stale`이 아니다. 종료 코드 전체 `pass`면 0, 아니면 1.
 
 #### `crosscheck` — `python scripts/spice_model.py crosscheck <ds 폴더> --work <폴더>`
 `official_deck`이 있는 항목만, 데이터시트 모델(모든 파라미터 `typ`)과 공식 모델(`spice_run.py register`로 등록한 `source.yaml`)로 각각 돌려 `diff_pct = (ds-official)/official*100`을 표로 출력한다.
-- 항목마다 `official_status`: 공식 모델 측정값을 그 항목의 `expect`·`compare`(`on_mismatch`는 보지 않음)와 비교한 `match` | `mismatch` | `error`. `mismatch`인 항목 id는 반환값 `official_mismatch`와 출력 끝 줄 `공식 모델 쪽 불일치: …`에 모인다 — 공식 모델도 데이터시트와 어긋난다는 뜻이라, 데이터시트 모델의 같은 불일치를 판단할 때 참고한다.
+- 항목마다 `official_status`: 공식 모델 측정값을 그 항목의 `expect`·`compare`(`on_mismatch`는 보지 않음)와 비교한 `match` | `mismatch` | `error` | `n/a`. 두 모델 모두 `typ`로 돌므로 `corner`가 `typ`가 아닌 항목(코너 한계 기대)은 `n/a`이고 `official_mismatch`에 넣지 않는다(`diff_pct`는 그대로). `mismatch`인 항목 id는 반환값 `official_mismatch`와 출력 끝 줄 `공식 모델 쪽 불일치: …`에 모인다 — 공식 모델도 데이터시트와 어긋난다는 뜻이라, 데이터시트 모델의 같은 불일치를 판단할 때 참고한다.
 - `official_deck`에서 `{MODEL}`은 `../<공식 모델 파일 이름>`(그 파일을 실행 폴더에 복사), `{PARAMS}`는 빈 글자, `vars`는 같게 들어간다. 공식 모델의 `spiceinit`은 `out/.spiceinit`에 쓴다. 실행 폴더는 `work/<id>_ds/`, `work/<id>_official/`.
 - 항목 형식은 `check`와 같은 규칙으로 검사하고, 문제가 있으면 실행하지 않고 `problems`(출력 `문제: …`)로 낸다.
 - 공식 모델이 없거나 파일이 없으면 `건너뜀: 공식 모델 없음`. 한쪽이 실패하면 그 항목 `diff_pct`는 비고 `detail`에 이유.

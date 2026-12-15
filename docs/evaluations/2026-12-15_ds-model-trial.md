@@ -37,9 +37,14 @@
   - 그림 5-26: 폴드백.
 - **그래프 읽는 방법**:
   - 첫 판은 그림을 렌더링해 눈으로 읽었다. 검토에서 그림 5-26의 점 일부가 25°C가 아닌 다른 온도 곡선에 붙었다는 지적을 받았다.
-  - 다시 읽을 때는 PDF 안의 벡터 경로를 PyMuPDF `get_drawings()`로 색별로 꺼냈다. 축은 눈금 글자 위치를 격자선에 붙여 선형으로 맞췄다. 맞춤 잔차는 그림 5-26 기준 가로 0.06mA, 세로 0.0005V였다(실행해 확인). 읽기 스크립트는 작업 폴더 밖 임시 파일이다.
-  - 남은 불확실도는 선 굵기(약 0.9pt)에 해당하는 값이다(드롭아웃 ±2mV, 폴드백 ±2mA, EN ±3mV, 켜짐 시각 ±3~6µs).
-- 걸린 시간은 정확히 재지 않았다. 추출·모델·검수 회로·디버깅·검토 반영을 합쳐 한 세션(수 시간)이 들었다. 마지막 `lint → check → crosscheck → status` 실행은 약 10초였다(실행해 확인).
+  - 다시 읽을 때는 PDF 안의 벡터 경로를 PyMuPDF `get_drawings()`로 색별로 꺼냈다. 축은 눈금 글자 위치를 격자선에 붙여 선형으로 맞췄다. 맞춤 잔차는 그림 5-26 기준 가로 0.06mA, 세로 0.0005V였다(실행해 확인). 읽기 도구는 `scripts/ds_curve.py`다(시험 `scripts/test_ds_curve.py`). `extract.yaml`의 각 곡선 `read:`에 축 상자, 선 색, 눈금 글자 → 격자선 위치를 적어 같은 점을 다시 낼 수 있다(검토 뒤 이 도구로 7개 곡선을 다시 돌려 같은 값이 나옴을 확인).
+  - 남은 불확실도는 선 굵기 반(약 0.45pt)을 축 배율로 나눈 값이다(드롭아웃 ±0.75mV, 폴드백 ±2.1mA, EN ±1.1mV, 방전 ±2.3mV, 켜짐 시각 그림 5-11 ±5µs·그림 5-9 ±13µs).
+- 걸린 시간(제어 세션 기록 기준): 첫 판(추출~커밋, 중간 중단 포함) 약 55분, 검토 반영 약 12분, 독립 PDF 대조 검토 약 12분, 최종 검토는 별도. 마지막 `lint → check → crosscheck → status` 실행은 약 10초였다(실행해 확인).
+- 토큰·금액은 재지 않았다. 다음 시험에서는 게시판 실행으로 돌리면 `events.jsonl`의 `cost_usd`로 잴 수 있다.
+- 설계 4.1의 Codex 독립 추출 대조는 이번 시험에서 하지 않았다(계획상 2번 단계). 대신 독립 검토자가 표 전체와 그래프를 PDF와 대조했고, 최종 검토자가 그림 5-9·5-11, TDLY·TRAMP, 새 검수 항목을 PDF 벡터로 다시 읽어 맞다고 확인했다.
+- 쓴 비율(직접 셈):
+  - 표 123줄 중 모델 파라미터가 참조한 줄은 15줄(12%)이다. 검수 기대값이 참조한 줄까지 합치면 16줄(13%)이다.
+  - 데이터시트 그림은 캡션 `Figure N-M.` 기준 39개(핀 4개, 특성 그래프 5-1~5-26 26개, 응용 9개)다. 그중 6개(5-9, 5-11, 5-13, 5-22, 5-25, 5-26)에서 곡선 7개를 추출했다. 특성 그래프 기준으로는 26개 중 6개(23%)다. 모델 파라미터가 참조한 곡선은 4개(EN 문턱 2, 켜짐 2)이고, 나머지 3개는 검수 기대값에만 쓴다.
 
 ### 그래프 점: 내 첫 읽기, 다시 읽은 값, 검토자 읽기
 
@@ -93,11 +98,13 @@
 - 그림 5-11(EN 켜기, VIN 5V, IOUT 100mA)과 그림 5-9(VIN=VEN 켜기)를 벡터로 읽었다(실행해 확인).
   - 지연: EN(또는 VIN) 2.5V에서 VOUT 0.1V까지 0.2185ms / 0.1939ms.
   - 상승: 10→90% 0.2507ms / 0.2505ms, 기울기 약 10.5V/ms.
+  - 시각 불확실도(선 굵기 0.91pt의 반 ÷ 축 배율): 그림 5-11 약 ±5µs(85.5pt/ms), 그림 5-9 약 ±13µs(34.3pt/ms).
+  - 지연은 VOUT 0.1V 도달 시각으로 쟀다. 모델은 TDLY에 0V에서 오르기 시작하므로 모델의 0.1V 도달은 0.1/3.3×TRAMP ≈ 9.5µs 늦다(limits에 적음).
 - 그래서 지연 0.206ms + 상승 0.313ms로 바꿨다. 두 값은 추출한 곡선 줄(`startup_en_25c`, `startup_vin_25c`)에서 derive로 온다.
 - 표 tSTR 550µs는 모델에 넣지 않고 검수 항목의 기대값으로만 쓴다.
 - 돌입 전류는 COUT×dV/dt = 1µF × 10.5V/ms = **약 10.5mA**(부하 전류 별도)가 된다. 첫 판의 6mA보다 크다. 이 값은 25°C 그림 두 개의 한 조건씩에서 나왔다.
 
-담지 못한 것 (`model.yaml`의 `limits` 12개):
+담지 못한 것 (`model.yaml`의 `limits` 13개):
 - 저전류 드롭아웃
 - 폴드백 곡선 모양
 - 열 차단·접합 온도
@@ -109,6 +116,7 @@
 - 낮은 VIN에서 방전 스위치
 - 켜짐 끝의 둥근 모양(그림은 90% 위에서 늦어져 3.25V까지 EN 뒤 약 0.59ms, 모델은 직선으로 0.52ms에 끝남)과 온도·VIN·COUT 의존
 - 보조값 누설 55nA
+- 켜짐 지연 측정 기준 차이(0.1V 도달, 약 9.5µs)
 - 정전류 부하 기동 실패(모델도 그렇게 동작함)
 
 ### 본문 숫자 목록 (lint가 보지 않는 곳)
@@ -139,14 +147,14 @@
 
 | 항목 | 종류 | 코너 | 기대 | 측정 | 차이 | 판정 |
 |---|---|---|---|---|---|---|
-| acc_min | input | VOUT_ACC min | ≥ −1.5% | −1.5014% | | match |
+| acc_min | input | VOUT_ACC min | ≥ −1.5% | −1.5014% | | match (허용 오차 안) |
 | acc_max | input | VOUT_ACC max | ≤ 1.5% | 1.4986% | | match |
 | vdo_500_typ | input | typ | 150mV | 150.0mV | 0% | match |
-| vdo_500_max | input | RDO max | ≤ 238mV | 238.0mV | | match |
+| vdo_500_max | input | RDO max | ≤ 238mV | 238.001mV | | match (허용 오차 안) |
 | vdo_200_graph | behavior·graph | typ | 60.6mV | 60.0mV | −1.0% | match |
 | vdo_100_graph | behavior·graph | typ | 37.6mV | 30.0mV | −20.2% | **mismatch** |
 | icl_typ | input | typ | 720mA | 720.0mA | 0% | match |
-| icl_min | input | ICL min | ≥ 560mA | 560.0mA | | match |
+| icl_min | input | ICL min | ≥ 560mA | 559.999mA | | match (허용 오차 안) |
 | icl_max_rdo_max | input | ICL max + RDO max | 865mA | 865.0mA | 0% | match |
 | icl_graph_3v0 | input·graph | typ | 667mA | 720.0mA | +7.9% | match |
 | isc_typ | input | typ | 355mA | 355.0mA | 0% | match |
@@ -156,12 +164,12 @@
 | iq_min | input | IQ min | ≥ 14µA | 14.06µA | | match |
 | iq_max | input | IQ max | ≤ 40µA | 40.06µA | | match (허용 오차 안) |
 | ishdn_typ | input | typ | 0.1µA | 0.1000µA | 0% | match |
-| ishdn_max | input | ISHDN max | ≤ 1µA | 1.0000µA | | match |
+| ishdn_max | input | ISHDN max | ≤ 1µA | 1.00002µA | | match (허용 오차 안) |
 | en_on_le_vhi | input | VEN_ON max | ≤ 1.0V | 0.99984V | | match |
 | en_on_graph | input·graph | typ | 0.7019V | 0.70184V | 0% | match |
 | en_off_ge_vlo | input | VEN_OFF min | ≥ 0.3V | 0.29995V | | match (허용 오차 안) |
 | en_off_graph | input·graph | typ | 0.6759V | 0.67595V | 0% | match |
-| uvlo_min | input | VUVLO min | ≥ 1.21V | 1.20984V | | match |
+| uvlo_min | input | VUVLO min | ≥ 1.21V | 1.20984V | | match (허용 오차 안) |
 | uvlo_max | input | VUVLO max | ≤ 1.44V | 1.43984V | | match |
 | uvlo_hyst_typ | input | typ | 40mV | 39.97mV | −0.1% | match |
 | uvlo_typ | input | typ | 1.3V | 1.29984V | 0% | match |
@@ -169,6 +177,8 @@
 | rpd_tau | input | typ | 120Ω | 119.96Ω | 0% | match |
 | rpd_graph_5mA | input·graph | typ | 496.8mV | 600.0mV | +20.8% | **mismatch** |
 | loadreg_typ | input | typ | 0.036V/A | 0.0360V/A | 0% | match |
+
+"허용 오차 안"은 한계를 아주 조금 넘었지만 le/ge 1% 허용으로 통과한 항목이다(7개: acc_min, vdo_500_max, icl_min, iq_max, ishdn_max, en_off_ge_vlo, uvlo_min). 코너 = 한계인 le/ge 항목은 측정이 한계 바로 위아래에 놓이므로, 수치 오차(측정 시간 간격, 보조값 누설)만으로 경계를 넘는다. iq_max만 누설 55nA로 0.06µA를 넘고, 나머지는 0.01% 아래다.
 
 개수: 30개 = behavior 4(그래프 3 + tstr 1) + input 26(그래프 5 포함). error 0.
 
@@ -191,7 +201,7 @@ python scripts/spice_model.py crosscheck shared/spice/TLV75533PDQNR/ds --work <s
 python scripts/spice_model.py status shared/spice/TLV75533PDQNR/ds      → fail (종료 1)
 ```
 
-## 4. 도구 결함과 형식의 빈칸 (`scripts/spice_model.py`는 고치지 않음)
+## 4. 도구 결함과 형식의 빈칸 ((a)는 `f9c5c94`에서 고쳐짐, 나머지는 고치지 않음)
 
 **(a) DC 수렴 실패 뒤의 값이 `error`가 아니라 `match`/`mismatch`로 판정되었다.**
 ngspice 47은 `op`가 수렴하지 못하면 "transient op"로 넘어가 값을 낸다. 그 값은 정상 상태가 아니다. 첫 시험의 `iq_typ` 로그(실행해 확인):
@@ -209,7 +219,7 @@ iq = 6.024785e-03
 ```
 - 당시 `spice_run.LOG_ERR`(`error|singular matrix|timestep too small|no such|unknown subckt`)가 이 로그를 잡지 않았다. 그래서 도구는 이것을 `mismatch`(측정 6.02mA, 기대 25µA)로 냈다.
 - 재현 방법: `model.lib`의 패스 소자를 `BPASS IN OUT I=V(enx,GND)*max(0,min(...))` 한 줄로 되돌리고, `RLEAK`·소프트 스타트 DC 경로를 빼면 같은 로그가 나온다.
-- 이 작업 중 다른 작업에서 `f9c5c94 spice_model check: DC 수렴 실패 뒤 값은 error`가 들어왔다. 최종 교차 확인에서는 공식 모델의 `isc_typ`가 "DC 수렴 실패(로그: Warning: Dynamic gmin stepping failed)"로 error가 되었다(실행해 확인).
+- 이 작업 중 다른 작업에서 `f9c5c94 spice_model check: DC 수렴 실패 뒤 값은 error`가 들어왔다. 최종 검토 뒤 판정 문구를 줄 머리의 `Warning: source stepping failed` / `Note: Transient op started`로 좁혔다. 전에는 제목 줄(`Circuit: * …`)에 "transient op"가 들어간 deck이나 동적 gmin만 실패하고 다음 단계가 성공한 실행도 error가 되었다(시험 추가, 실행해 확인). 최종 교차 확인에서는 공식 모델의 `isc_typ`가 "DC 수렴 실패(로그: Warning: source stepping failed)"로 error가 되었다(실행해 확인).
 - 첫 교차 확인에서는 같은 공식 모델 실행이 355mA로 받아들여졌다. 그 값은 수렴 실패 뒤의 값이었다.
 - 데이터시트 모델의 최종 검수에는 수렴 경고가 없다.
 
@@ -333,9 +343,11 @@ iq = 6.024785e-03
 6. **le/ge 항목을 양쪽으로 묶는다**: 4장 (b).
 7. **교차 확인 규칙을 다시 정한다**: 공식 모델이 데이터시트와 다를 때는 "판정이 갈림"이 아니라 공식 모델 쪽 불일치로 기록한다.
 8. **측정 회로가 모델 값에 기대지 않게 한다**: EN·UVLO는 IN 전류가 아니라 출력 전압으로 잰다.
-9. **그래프는 벡터 경로로 읽는다**: 눈으로 읽은 점은 다른 온도 곡선에 붙는 실수가 났다. 벡터가 없는 PDF는 색별 픽셀 읽기로 대신하고, 두 방법 모두 불확실도를 적는다.
+9. **필수 항목 규칙을 둔다**: 지금 도구에서는 `checks.yaml`에서 어긋난 항목을 지우기만 하면 흔적 없이 `pass`가 된다. 최종 검토자가 복사본에서 확인했다(어긋난 5개를 지우면 behavior 1/1로 pass). min/max가 있는 파라미터마다 코너 항목, 모델이나 검수가 쓴 곡선마다 점 항목을 필수로 하고, 제외는 사유와 함께 해시 대상에 기록해야 한다.
+10. **실패를 성격별로 나눈다**: 결과 종류를 `mismatch` 하나가 아니라 "데이터시트 내부 불일치"(isc_graph), "정의 없는 규격"(tstr_typ), "밝힌 한계"(vdo_100_graph, foldback_1v_graph — limits에 적은 동작), "조건 불명"(rpd_graph_5mA)으로 나눈다. status도 설계 5.2의 분류(정격, 레일, 전원 투입, 문턱, 보호, 전류 예산 …)별로 내어, 레일·문턱이 pass면 그 분류의 증명에는 쓸 수 있게 한다.
+11. **그래프는 벡터 경로로 읽는다**: 눈으로 읽은 점은 다른 온도 곡선에 붙는 실수가 났다. 벡터가 없는 PDF는 색별 픽셀 읽기로 대신하고, 두 방법 모두 불확실도를 적는다.
 
-결론: 표만으로 만든 모델은 정상 상태의 "레일·문턱·전류 예산" 판정에 쓸 만하다. 이번 검수에서 바로 쓸 수 있는 것은 그 범위다. 과도·열·보호 동작은 그래프나 대체 근거 없이는 증명하지 못한다. 검수 통과 표시까지 가려면 위 1~5의 형식·규칙 변경이 먼저 필요하다.
+결론: 표만으로 만든 모델은 정상 상태의 "레일·문턱·전류 예산" 판정에 쓸 만하다. 이번 검수에서 바로 쓸 수 있는 것은 그 범위다. 과도·열·보호 동작은 그래프나 대체 근거 없이는 증명하지 못한다. 검수 통과 표시까지 가려면 위 1~5, 9, 10의 형식·규칙 변경이 먼저 필요하다. 이 제안들은 적기만 했고 구현하지 않았다.
 
 ## 8. 첫 판 결과 (기록)
 - 첫 판 check: behavior 2/4, input 20/22, error 0, fail. 커밋 `c85ba9a`.

@@ -130,7 +130,7 @@ wrdata out.txt v(out) ; 산출물 파일
 1. `--work` 폴더가 ds 폴더 안이거나(해시 대상을 더럽힘, CLI 종료 코드 2), `lint` 문제가 있거나, `checks.yaml`이 없거나 비었거나, 형식 문제나 `behavior` 0개면 실행하지 않고 실패(`problems`에 이유).
 2. 항목마다 `work/<id>/`(있으면 `<id>_2`, `_3` …)에 `model.lib` 복사본과 자리표시를 바꾼 `deck.cir`를 쓰고 `work/<id>/out/`에서 실행한다. 모델의 `spiceinit`이 있으면 `out/.spiceinit`.
 3. 결과 `status`: `match` | `mismatch`(측정값이 표와 어긋남) | `error`(ngspice 실패·수렴 실패·측정값 없음 — `detail`에 이유). 어긋남과 실행 오류는 구분된다.
-   ngspice가 DC 동작점 수렴에 실패하면 `gmin/source stepping failed` 뒤 `Transient op`로 넘어가 틀린 값을 내고도 정상 종료하므로, 로그에 `stepping failed` 또는 `transient op`(대소문자 무시)가 있으면 측정값과 상관없이 `error`(`DC 수렴 실패(로그: …)`)다. `crosscheck`도 같다.
+   ngspice가 DC 동작점 수렴에 실패하면 `gmin/source stepping failed` 뒤 `Transient op`로 넘어가 틀린 값을 내고도 정상 종료하므로, 로그 줄 머리에 `Warning: source stepping failed` 또는 `Note: Transient op started`(대소문자 무시)가 있으면 측정값과 상관없이 `error`(`DC 수렴 실패(로그: …)`)다. `crosscheck`도 같다.
 4. 모든 항목이 `match`일 때만 통과다. `input` 항목의 `mismatch`·`error`도 실패다(값을 잘못 옮겼거나 핀이 틀렸다는 뜻).
 5. `model.yaml`의 `check`에 `{result: pass|fail, date, behavior: {total, match}, input: {total, match}, sha256: {...}}`를 쓴다. 해시 대상은 `extract.yaml`, `model.lib`, `checks.yaml`, `checks/` 아래 모든 파일(줄 끝은 `\n`으로 맞춰 계산), `model.yaml`에서 `check`를 뺀 내용(`model.yaml#body`), 그리고 기록의 `result`·`behavior`·`input`(`check#summary`). `model.yaml`은 PyYAML로 다시 쓰므로 **주석은 사라진다**(값과 키 순서는 유지).
 6. 결과는 JSON으로 출력. 종료 코드 0 통과, 1 실패, 2 폴더·파일을 못 읽음.

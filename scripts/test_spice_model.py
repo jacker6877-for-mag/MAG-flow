@@ -301,6 +301,15 @@ class CheckTest(unittest.TestCase):
         self.assertIn("DC 수렴 실패", r["detail"])
         self.assertIn("source stepping failed", r["detail"])
 
+    def test_dc_fail_pattern_needs_line_head(self):
+        logs = {"title": "Circuit: * transient op check\n vdo = 0.2\n",
+                "gmin_only": "Warning: Dynamic gmin stepping failed\nNote: Starting true gmin stepping\n vdo = 0.2\n"}
+        for name, log in logs.items():
+            with self.subTest(log=name):
+                res_ok = {"ok": True, "errors": [], "log": log, "outputs": []}
+                _, res, _ = self.check(lambda t: res_ok if "I1" in t else OK_VALUES, **self.ok_kw())
+                self.assertEqual(self.result(res, "dropout")["status"], "match")
+
     def test_crosscheck_dc_convergence_failure(self):
         import scripts.spice_run as sr
         d = make_checked(self.ds, checks=lambda c: c["checks"][0].update(official_deck="checks/dropout.cir"), **self.ok_kw())

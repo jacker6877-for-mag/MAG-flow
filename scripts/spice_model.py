@@ -254,7 +254,8 @@ def corner(model, pick):
     return out
 
 
-DC_FAIL = re.compile(r"(?i)stepping failed|transient op")
+# 줄 머리만 본다: 제목 줄(Circuit: * …)의 글자나, 동적 gmin만 실패하고 다음 단계가 성공한 경우는 걸리지 않게
+DC_FAIL = re.compile(r"(?im)^\s*(warning:\s*source stepping failed|note:\s*transient op started)")
 INCLUDE = re.compile(r"^\.(include|inc|lib)\b\s*(\S*)", re.I)
 
 

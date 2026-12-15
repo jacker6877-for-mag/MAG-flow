@@ -117,7 +117,9 @@ params:
     - startup_vin_25c
     derive: '켜짐 지연: 그림 5-11(8쪽) EN 2.5V 상승 0.7929ms → VOUT 0.1V 1.0114ms = 0.2185ms,
       그림 5-9(8쪽) VIN=VEN 2.5V 1.9997ms → VOUT 0.1V 2.1936ms = 0.1939ms, 평균 0.206ms.
-      벡터 경로에서 읽음. 표 tSTR 550µs는 정의(시작·끝)가 없어 모델 값으로 쓰지 않고 검수 tstr_typ의 기대값으로만 씀'
+      벡터 경로에서 읽음. 표 tSTR 550µs는 정의(시작·끝)가 없어 모델 값으로 쓰지 않고 검수 tstr_typ의 기대값으로만 씀. 측정은
+      VOUT 0.1V 도달 시각이고 모델은 TDLY에 0V에서 상승을 시작하므로, 모델의 0.1V 도달은 0.1/3.3×TRAMP ≈ 9.5µs
+      늦다'
     typ: 0.000206
     unit: s
   TRAMP:
@@ -152,6 +154,8 @@ limits:
   늦어지지만(3.25V까지 EN 뒤 약 0.59ms) 모델은 직선으로 끝남. 온도·VIN·COUT에 따른 변화는 데이터 없음. 표 tSTR 550µs는
   정의가 없어 모델에 넣지 않음
 - EN 켜짐 상태에서 수렴 보조값(RENX) 때문에 방전 경로로 약 55nA가 새어 IN 전류가 IQ보다 약 0.06µA 큼
+- 켜짐 지연 TDLY는 그림의 VOUT 0.1V 도달 시각으로 쟀으나 모델은 TDLY에서 0V부터 오르므로 0.1V 도달이 약 9.5µs(0.1/3.3×TRAMP)
+  늦음
 check:
   result: fail
   date: '2026-12-15'
@@ -162,7 +166,7 @@ check:
     total: 26
     match: 24
   sha256:
-    extract.yaml: b7bc88bd1a359bf1eac6ed5dc296c13654a13af83c904ee5b0661553ef3c1f73
+    extract.yaml: 39c9349d4544b9697ea540d1054585c571918247ff418183ab998ebe8f64c5e3
     model.lib: a16678d660e403d3920a7f3c6f3d3693540e2383b7ced374097a412a5c828511
     checks.yaml: 3e499cf8c76d022e7887393c8b70b87dd9f8b080af49deb6c4ddd8ed766296da
     checks/acc.cir: 9272d6cbac2dcc4472df6af2d1842c984abf902add02f9dea9e007be133d6606
@@ -188,5 +192,5 @@ check:
     checks/uvlo.cir: 2a738f510ec9a07715916ea6b8daa37da4e5df7408035c6d5ceaab917498a374
     checks/uvlo_hyst.cir: 839df912d0997937db8b14ead2a736b4c08fbac7bccd19fe8480c0d05f5c7b7b
     checks/uvlo_official.cir: 68f3314892562084a9f29c6de160b2d2c54fcdf36833ab969255b0c82239ed40
-    model.yaml#body: 8649a9cb1bcb127d5eeb235db878692b68d4138fd24980aeae170e80cb4ed985
+    model.yaml#body: 71146e5a8a72811b64a6784c64c987fd76dae677c347ff0272bf6c2924e30eff
     check#summary: 17aa130a5f02d1114852c476eb1ba8942c42110edf96c07c3201a7b5418326d0

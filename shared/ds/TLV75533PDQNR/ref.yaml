@@ -118,6 +118,10 @@ guidelines:
     class: rail
     text: "정상 조정에는 VIN > VOUT(NOM) + VDO 필요 (아니면 드롭아웃, 출력이 입력을 따라감)"
     source: {doc: ds, page: 14, quote: "greater than the nominal output voltage plus the dropout voltage"}
+  - id: dropout_mode
+    class: rail
+    text: "VIN < VOUT(NOM) + VDO이면 드롭아웃 모드(표 6-1의 동작 모드 — 손상·금지 조건 아님), 출력은 입력을 따라감"
+    source: {doc: ds, page: 14, quote: "In this mode, the output voltage tracks the input voltage."}
   - id: en_to_in
     class: setting
     text: "끔 기능이 필요 없으면 EN을 IN에 연결"
@@ -140,8 +144,28 @@ guidelines:
     source: {doc: ds, page: 18, quote: "If reverse current flow is expected in the application, use external protection"}
   - id: supply_direct
     class: rail
-    text: "저출력 임피던스 전원을 IN 핀에 직접 연결"
+    text: "저출력 임피던스 전원을 IN 핀에 직접 연결 (다음 문장은 cin_reactive_source)"
     source: {doc: ds, page: 20, quote: "Connect a low output impedance power supply directly to the IN pin"}
+  - id: cin_reactive_source
+    class: rail
+    text: "입력 전원이 반응성(인덕턴스 등)이면 1µF 입력 캐패시터와 병렬로 여러 입력 캐패시터를 더해 주파수 전체에서 입력 임피던스를 낮춤"
+    source: {doc: ds, page: 20, quote: "multiple input capacitors in parallel with the 1µF input capacitor"}
+  - id: cin_load_transient
+    class: rail
+    text: "크고 빠른 부하 과도가 예상되거나 전원에서 멀면 더 큰 입력 캐패시터"
+    source: {doc: ds, page: 15, quote: "higher-value capacitor if large, fast, rise-time load transients are expected"}
+  - id: current_limit_inductance
+    class: protection
+    text: "과한 인덕턴스는 전류 제한 동작을 발진시킨다 — 인덕턴스를 줄임"
+    source: {doc: ds, page: 13, quote: "Excess inductance causes the current limit to oscillate."}
+  - id: dropout_transient
+    class: rail
+    text: "드롭아웃 중 라인·부하 과도는 출력 편차가 크고, 드롭아웃에서 조정으로 돌아갈 때 출력이 VOUT(NOM)을 넘는다(오버슈트). 받아들일 수 없으면 입력 캐패시턴스를 늘려 과도를 느리게"
+    source: {doc: ds, page: 14, quote: "Line or load transients in dropout result in large output voltage deviations."}
+  - id: dropout_line_overshoot
+    class: rail
+    text: "드롭아웃 중 라인 과도는 루프가 응답할 때까지 출력 오버슈트를 만든다 (그림 7-2)"
+    source: {doc: ds, page: 16, quote: "causes the output to overshoot until the loop responds"}
   - id: layout_caps_close
     class: rail
     text: "입력·출력 캐패시터를 소자에 최대한 가깝게"

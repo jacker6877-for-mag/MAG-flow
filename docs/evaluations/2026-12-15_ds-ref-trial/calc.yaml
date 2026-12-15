@@ -56,10 +56,10 @@ checks:
      what: "IN은 저임피던스 전원에 직접", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: IN},
      observed: "VDD_SYS → B1 120R 비드(품번 없음) → IN", observed_source: "넷리스트 VDD_SYS, Net-(U5-IN)",
      note: "u5_r3_supply_direct와 같은 판정"}
-  - {id: u5_r2_en, part: U5, mpn: TLV75533PDQNR, class: setting, basis: R2, verdict: violation, same: false,
+  - {id: u5_r2_en, part: U5, mpn: TLV75533PDQNR, class: setting, basis: R2, verdict: pass, same: false,
      what: "EN은 ON/OFF 제어 (끔 기능이 없으면 IN에)", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: EN},
-     observed: "EN = VDD_SYS (비드 B1 앞). IN이 아님", observed_source: "넷리스트 VDD_SYS: U5.3(EN)",
-     note: "u5_r3_en_to_in과 같은 판정"}
+     observed: "EN = VDD_SYS (비드 B1 앞). 제어 신호도 IN도 아님", observed_source: "넷리스트 VDD_SYS: U5.3(EN)",
+     note: "전형 회로와 다름. 사유: 끔 기능이 필요 없어 공급에 묶음(blocks.yaml pwr_esp32 — PWR_CTRL_ESP32를 지우고 VDD_SYS). EN과 IN의 차이는 비드 강하뿐이고 그 결과는 u5_r3_en_to_in·u5_r3_en_above_vin에서 통과로 판정"}
   - {id: u5_r2_out, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
      what: "OUT은 부하와 COUT", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: OUT},
      observed: "OUT = VDD_ESP32 (캐패시터 4개, 부하는 시트 밖)", observed_source: "넷리스트"}
@@ -73,18 +73,39 @@ checks:
   # ---- R3 설계 지침
   - {id: u5_r3_supply_direct, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: violation,
      what: "저출력 임피던스 전원을 IN에 직접", ref: {mpn: TLV75533PDQNR, guideline: supply_direct},
-     observed: "VDD_SYS와 IN 사이에 120R 비드 B1 직렬, IN 쪽 캐패시터는 C1 1uF 하나", observed_source: "넷리스트",
-     note: "지침과 다름(L2 성격 — 사유 기록 필요). 영향(비드+1uF 공진, 부하 과도 때 IN 강하)은 비드 품번·임피던스 곡선이 없어 크기를 모름"}
+     observed: "VDD_SYS와 IN 사이에 120R 비드 B1 직렬, 비드 뒤 IN 쪽 캐패시터는 C1 1uF 하나", observed_source: "넷리스트",
+     note: "지침과 다름(L2 성격). 고칠 방향: 비드를 남기면 IN은 반응성 입력이 되므로 같은 절 다음 문장(cin_reactive_source)대로 비드 뒤 IN에 1µF와 병렬 캐패시터를 더하고, TX 버스트 때문에 더 큰 CIN(cin_load_transient). 아니면 비드를 뺀다. 영향 크기(비드+1µF 공진, IN 강하)는 비드 품번·임피던스 곡선이 없어 모름. u5_r3_cin_reactive·u5_r2_in과 같은 문제"}
+  - {id: u5_r3_cin_reactive, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: violation,
+     what: "반응성 입력이면 1µF와 병렬로 입력 캐패시터를 더함", ref: {mpn: TLV75533PDQNR, guideline: cin_reactive_source},
+     observed: "입력이 비드 B1을 거쳐 반응성인데 비드 뒤 캐패시터는 C1 1uF 하나(병렬 추가 없음). 비드 앞 VDD_SYS에는 C18 10uF·C19·C20이 있으나 비드 너머라 IN 쪽 임피던스를 낮추지 못함",
+     observed_source: "넷리스트 Net-(U5-IN), VDD_SYS",
+     note: "u5_r3_supply_direct와 같은 문제의 고칠 방향"}
+  - {id: u5_r3_cin_load_transient, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: violation,
+     what: "크고 빠른 부하 과도가 예상되면 더 큰 입력 캐패시터", ref: {mpn: TLV75533PDQNR, guideline: cin_load_transient},
+     observed: "부하 ESP32의 Wi-Fi TX 피크 355mA(버스트)인데 CIN은 최소값 1uF",
+     observed_source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p28 TX 피크; 넷리스트 C1",
+     note: "'더 큰'의 크기는 데이터시트에 없음 — 값은 측정·참고 설계로 정할 것. 같은 묶음(비드 뒤 CIN 1µF 하나)의 다른 근거"}
+  - {id: u5_r3_cl_inductance, part: U5, mpn: TLV75533PDQNR, class: protection, basis: R3, verdict: no_basis,
+     what: "과한 인덕턴스는 전류 제한을 발진시킴", ref: {mpn: TLV75533PDQNR, guideline: current_limit_inductance},
+     note: "입력 경로에 비드(인덕턴스 성분)가 있다. 품번·인덕턴스 값이 없고, 데이터시트에 허용 인덕턴스 수치가 없어 판정 못 함(고장·단락 때만 해당)"}
+  - {id: u5_r3_dropout_transient, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: no_basis,
+     what: "드롭아웃 중 라인 과도 → 출력 오버슈트 (VDD_ESP32 ≤ ESP32 절대 최대 3.6V)", ref: {mpn: TLV75533PDQNR, guideline: dropout_line_overshoot},
+     note: "배터리 3.0~3.54V에서 드롭아웃 중 USB를 꽂으면 VDD_SYS가 VBAT에서 4.5V(VSYS_REG)로 뛴다 — ds p14·p16(그림 7-2)이 말하는 상황. 오버슈트 크기는 데이터시트에 수치가 없고(그림 7-2는 개념도), VDD_SYS 상승 기울기(BQ25185 시작) 근거도 없어 3.6V(ESP32 p27 절대 최대)를 넘는지 판정 못 함. 대책 후보는 p16의 '입력 캐패시턴스를 늘려 과도를 느리게'. 측정 또는 보조 시뮬레이션 필요"}
+  - {id: u5_r3_dropout_deviation, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: no_basis,
+     what: "드롭아웃 중 라인·부하 과도는 출력 편차가 큼", ref: {mpn: TLV75533PDQNR, guideline: dropout_transient},
+     note: "드롭아웃 구간에서 TX 버스트(부하 과도)가 오면 편차가 크다는 문장만 있고 크기 수치가 없다. 정상 상태 강하는 u5_r4_rail_dropout(이미 위반)"}
   - {id: u5_r3_cap_dielectric, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: no_basis,
      what: "C1·C2~C5가 X5R·X7R", ref: {mpn: TLV75533PDQNR, guideline: cap_dielectric},
      note: "회로도에 캐패시터 품번·유전체·정격 전압이 없음 (값과 0603만)"}
-  - {id: u5_r3_en_to_in, part: U5, mpn: TLV75533PDQNR, class: setting, basis: R3, verdict: violation,
+  - {id: u5_r3_en_to_in, part: U5, mpn: TLV75533PDQNR, class: setting, basis: R3, verdict: pass,
      what: "끔 기능이 필요 없으면 EN을 IN에", ref: {mpn: TLV75533PDQNR, guideline: en_to_in},
      observed: "EN이 IN이 아니라 비드 앞 VDD_SYS에 연결 — 부하 전류 × 비드 DCR만큼 EN > VIN", observed_source: "넷리스트",
-     note: "지침과 다름. 결과(EN 전류 증가)의 크기는 u5_r3_en_above_vin에서 근거 없음"}
-  - {id: u5_r3_en_above_vin, part: U5, mpn: TLV75533PDQNR, class: startup, basis: R3, verdict: no_basis,
-     what: "EN > VIN이면 EN 전류 증가 — EN을 VIN에 묶거나 VIN 뒤에 올림", ref: {mpn: TLV75533PDQNR, guideline: en_above_vin_current},
-     note: "EN−VIN = 부하 전류 × 비드 DCR. 비드 품번이 없어 DCR을 모름, EN 전류 그림(Figure 5-23)은 추출하지 않았다"}
+     note: "지침 문장과 다르지만 통과(사유 기록): ds p13 'The EN pin is independent of the input pin (IN)' — EN > VIN의 결과는 EN 전류 증가뿐이고 그것도 '문제가 되면' 조건부(u5_r3_en_above_vin). 사실은 u5_r2_en과 같아 위반으로 따로 세지 않음"}
+  - {id: u5_r3_en_above_vin, part: U5, mpn: TLV75533PDQNR, class: startup, basis: R3, verdict: pass,
+     what: "EN > VIN이면 EN 전류 증가 — 문제가 되면 EN을 VIN에 묶거나 VIN 뒤에 올림", ref: {mpn: TLV75533PDQNR, guideline: en_above_vin_current},
+     observed: "EN−VIN = 부하 전류 × 비드 DCR(품번 없어 값 모름, 비드 강하라 수십~수백 mV 크기). EN 전류는 VDD_SYS에서 GND로 흐를 뿐 다른 회로에 영향 없음",
+     observed_source: "넷리스트; ds p10 그림 5-23(VEN=5.5V): VIN 5.0V(EN−VIN 0.5V)에서 IEN 약 1µA 이하, VIN 4.5V(1.0V)에서 약 10µA — 그림을 눈으로 읽은 근사, 전형",
+     note: "p13은 EN 전류 증가가 '문제를 일으키면' 대책을 쓰라고 한다. 수 µA 이하는 대기 예산에도 작다(대기 때 EN−VIN은 부하 전류가 작아 더 작음). 비드 DCR이 정해지면 다시 확인"}
   - {id: u5_r3_en_freq, part: U5, mpn: TLV75533PDQNR, class: startup, basis: R3, verdict: pass,
      what: "EN > VIN일 때 EN 주파수 < 10kHz", ref: {mpn: TLV75533PDQNR, guideline: en_above_vin_freq},
      observed: "EN은 VDD_SYS에 고정 — 토글 없음", observed_source: "넷리스트"}
@@ -116,23 +137,11 @@ checks:
      what: "열 패드를 넓은 GND 면에", ref: {mpn: TLV75533PDQNR, guideline: thermal_pad_gnd},
      note: "회로도는 PAD=GND로 맞음(u5_r2_pad). 면적은 PCB 배치 전이라 판정 못 함"}
   # ---- R4 계산
-  - id: u5_r4_dropout_bat
-    part: U5
-    mpn: TLV75533PDQNR
-    class: rail
-    basis: R4
-    what: "배터리만일 때 VIN 하한 − VOUT ≥ VDO 최대(500mA, −40~125°C). 지침 normal_vin_above_dropout"
-    names:
-      VIN_MIN: {value: 3.0, source: "spec.yaml power.input_range.min_V 3.0 (Li-ion 1셀 하한, 사용자). BQ25185 VBUVLO 3V typ(p7) — 배터리 모드 VSYS≈VBAT"}
-      VOUT_NOM: {value: 3.3, source: "품번 TLV75533 = 고정 3.3V (회로도 U5 Description 'fixed 3.3V', extract.yaml 머리 주석)"}
-      VDO: {mpn: TLV75533PDQNR, row: vdo_125_3v3, col: max, scale: 0.001}
-    expr: "VIN_MIN - VOUT_NOM"
-    compare: ge
-    limit: "VDO"
-    value: -0.3
-    limit_value: 0.238
-    verdict: violation
-    note: "VBAT < VOUT_NOM + VDO ≈ 3.54V에서 드롭아웃. 레일 영향은 u5_r4_rail_dropout"
+  - {id: u5_r3_dropout_bat, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: pass,
+     what: "배터리만일 때 드롭아웃 구간이 있음 (사실 기록 — 드롭아웃은 허용 동작 모드)", ref: {mpn: TLV75533PDQNR, guideline: dropout_mode},
+     observed: "VBAT 3.0V(하한) < VOUT_NOM 3.3V + VDO 최대 0.238V(vdo_125_3v3) = 3.538V → 배터리 3.0~3.54V 구간 드롭아웃, 출력이 입력을 따라감",
+     observed_source: "spec.yaml input_range 3.0V, 배터리 모드 VSYS≈VBAT(BQ25185 p7 RON_BAT), extract.yaml vdo_125_3v3",
+     note: "드롭아웃 자체는 ds p14 표 6-1의 동작 모드라 위반이 아니다(첫 판은 R4 위반으로 셌음 — 검토 반영으로 재분류). 실제 문제는 그때의 레일 값: u5_r4_rail_dropout(위반)과 드롭아웃 IQ 상승 u5_r4_ignd_budget"}
   - id: u5_r4_dropout_adapter
     part: U5
     mpn: TLV75533PDQNR
@@ -319,17 +328,18 @@ checks:
     mpn: TLV75533PDQNR
     class: budget
     basis: R4
-    what: "대기 전류 예산(runtime.md)에 넣은 IGND ≥ 최악 IGND(−40~125°C 최대 40µA)"
+    what: "대기 전류 예산(runtime.md)에 넣은 IGND ≥ 최악 IQ. 최악은 온도 칸(표 최대 40µA)과 입력 전압(드롭아웃에서 IQ 상승, 그림 5-19) 중 큰 쪽"
     names:
       IGND_BUDGET: {value: 25, source: "projects/interview-test/02-PCB/05-Datasheet/_listing_pthaus_261211/runtime.md 대기 전류 표 'TLV75533 IGND 25 µA typ'"}
       IGND_MAX: {mpn: TLV75533PDQNR, row: ignd_125, col: max}
+      IQ_DROPOUT: {value: 285, source: "ds p10 Figure 5-19 IQ vs VIN (VOUT=3.3V, IOUT=0, 전형 곡선) 125°C 곡선 최고점 약 285µA(VIN 약 3.2V) — 그림을 눈으로 읽은 근사(눈금 50µA, ±10µA). 같은 그림 VIN 3.0V에서 약 170(−40°C)·215(25°C)·275µA(125°C). 표에는 드롭아웃 IQ 값이 없다"}
     expr: "IGND_BUDGET"
     compare: ge
-    limit: "IGND_MAX"
+    limit: "max(IGND_MAX, IQ_DROPOUT)"
     value: 25
-    limit_value: 40
+    limit_value: 285
     verdict: violation
-    note: "예산이 전형값을 썼다. −40~85°C 최대는 33µA(ignd_85). U8의 끔 전류(ISHDN 최대 1µA) 또는 켜짐 IGND도 예산 표에 없다. S1 대기 48µA 기준으로 +15~16µA(약 30%)"
+    note: "예산이 전형값(25µA)을 썼다. 정상 조정에서도 최악 40µA(−40~85°C면 33µA). 더 큰 것은 드롭아웃: 배터리만이고 VBAT < 약 3.35V(그림 5-19의 IQ 급변 지점, 눈 근사)이면 U5 IQ가 150~285µA로 약 6~11배 — S1 대기 48µA 시나리오가 배터리 끝 구간에서는 성립하지 않는다. 그림 값은 전형 곡선이라 최대 보장값이 아님. U8은 대기 때 EN 낮음(끔)이면 ISHDN(표 최대 1µA, 그림 5-20 수백 nA 이하)만 흐르나 예산 표에 줄이 없다(켜 두면 U5와 같은 드롭아웃 IQ)"
   # ================= U8 (VDD_AUDIO) =================
   - {id: u8_r1_vin_absmax, part: U8, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압 ≤ 절대 최대 6.0V", ref: {mpn: TLV75533PDQNR, row: vin_absmax},
@@ -346,7 +356,7 @@ checks:
      note: "역전류는 u8_r3_reverse"}
   - {id: u8_r1_iout, part: U8, mpn: TLV75533PDQNR, class: budget, basis: R1, verdict: no_basis,
      what: "부하 전류 ≤ 500mA, 레일 범위가 부하 요구 안", ref: {mpn: TLV75533PDQNR, row: iout_roc},
-     note: "VDD_AUDIO 부하가 회로도에 없고 어떤 부품(코덱·앰프·마이크)이 붙는지 근거 없음. 레일 범위 계산(조정 중 3.236~3.352V)은 U5와 같으나 비교할 요구가 없다"}
+     note: "VDD_AUDIO 부하가 회로도에 없어 확정 부하가 아니다. 후보: 주 체크아웃 projects/interview-test/02-PCB/_temp/R-20261215-0003/blocks.yaml pwr_audio(106줄) '오디오(코덱·마이크)용 3.3V 레일' — 05-Datasheet에 코덱 ES8311(Other_EverestSemiconductor_ES8311_copy.pdf)과 마이크 IM73A135V01XTSA1 데이터시트가 있다. 앰프 MAX98357A가 이 레일인지는 근거 없음. 부하가 정해지면 그 데이터시트의 전원 범위·전류로 판정. 레일 범위 계산(조정 중 약 3.24~3.35V)은 U5와 같다"}
   - {id: u8_r1_tj, part: U8, mpn: TLV75533PDQNR, class: power, basis: R1, verdict: no_basis,
      what: "TJ ≤ 125°C", ref: {mpn: TLV75533PDQNR, row: tj_roc},
      note: "부하·주변 온도 미정"}
@@ -376,8 +386,21 @@ checks:
      observed: "U8.5(PAD) = GND", observed_source: "넷리스트"}
   - {id: u8_r3_supply_direct, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: violation,
      what: "저출력 임피던스 전원을 IN에 직접", ref: {mpn: TLV75533PDQNR, guideline: supply_direct},
-     observed: "VDD_SYS와 IN 사이 120R 비드 B2, IN 쪽 C6 1uF 하나", observed_source: "넷리스트",
-     note: "U5와 같음. 영향 크기는 비드 품번이 없어 모름"}
+     observed: "VDD_SYS와 IN 사이 120R 비드 B2, 비드 뒤 IN 쪽 C6 1uF 하나", observed_source: "넷리스트",
+     note: "U5와 같음. 고칠 방향: 비드 뒤 IN에 1µF와 병렬 캐패시터 추가(cin_reactive_source) 또는 비드 제거. 영향 크기는 비드 품번이 없어 모름. u8_r3_cin_reactive·u8_r2_in과 같은 문제"}
+  - {id: u8_r3_cin_reactive, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: violation,
+     what: "반응성 입력이면 1µF와 병렬로 입력 캐패시터를 더함", ref: {mpn: TLV75533PDQNR, guideline: cin_reactive_source},
+     observed: "입력이 비드 B2를 거쳐 반응성인데 비드 뒤 캐패시터는 C6 1uF 하나", observed_source: "넷리스트 Net-(U8-IN)",
+     note: "u8_r3_supply_direct와 같은 문제의 고칠 방향"}
+  - {id: u8_r3_cin_load_transient, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: no_basis,
+     what: "크고 빠른 부하 과도가 예상되면 더 큰 입력 캐패시터", ref: {mpn: TLV75533PDQNR, guideline: cin_load_transient},
+     note: "VDD_AUDIO 부하가 확정되지 않아 부하 과도를 모름(u8_r1_iout)"}
+  - {id: u8_r3_cl_inductance, part: U8, mpn: TLV75533PDQNR, class: protection, basis: R3, verdict: no_basis,
+     what: "과한 인덕턴스는 전류 제한을 발진시킴", ref: {mpn: TLV75533PDQNR, guideline: current_limit_inductance},
+     note: "u5_r3_cl_inductance와 같은 이유"}
+  - {id: u8_r3_dropout_transient, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: no_basis,
+     what: "드롭아웃 중 라인 과도 → 출력 오버슈트", ref: {mpn: TLV75533PDQNR, guideline: dropout_line_overshoot},
+     note: "U5와 같은 상황(드롭아웃 중 USB 연결로 VDD_SYS 상승). 오버슈트 크기 수치 없음, 부하의 최대 전압 요구도 부하 미확정이라 없음"}
   - {id: u8_r3_cap_dielectric, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: no_basis,
      what: "C6~C10이 X5R·X7R", ref: {mpn: TLV75533PDQNR, guideline: cap_dielectric},
      note: "캐패시터 품번·유전체 없음"}
@@ -393,23 +416,9 @@ checks:
   - {id: u8_r3_reverse, part: U8, mpn: TLV75533PDQNR, class: protection, basis: R3, verdict: no_basis,
      what: "역전류 보호", ref: {mpn: TLV75533PDQNR, guideline: reverse_current},
      note: "u5_r3_reverse와 같은 이유(BQ25185 SYS 20Ω 방전 대 VDD_AUDIO 10µF). 근거 없음"}
-  - id: u8_r4_dropout_bat
-    part: U8
-    mpn: TLV75533PDQNR
-    class: rail
-    basis: R4
-    what: "배터리만일 때 VIN 하한 − VOUT ≥ VDO 최대 (부하 미정이어도 VIN < VOUT_NOM이라 드롭아웃)"
-    names:
-      VIN_MIN: {value: 3.0, source: "spec.yaml power.input_range.min_V 3.0"}
-      VOUT_NOM: {value: 3.3, source: "품번 TLV75533 = 고정 3.3V (회로도 U8 Description)"}
-      VDO: {mpn: TLV75533PDQNR, row: vdo_125_3v3, col: max, scale: 0.001}
-    expr: "VIN_MIN - VOUT_NOM"
-    compare: ge
-    limit: "VDO"
-    value: -0.3
-    limit_value: 0.238
-    verdict: violation
-    note: "부하가 정해지지 않아 VDD_AUDIO가 부하 요구를 깨는지는 판정 못 함(u8_r1_iout)"
+  - {id: u8_r3_dropout_bat, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: no_basis,
+     what: "배터리 드롭아웃 구간(3.0~3.54V)에서 VDD_AUDIO가 부하의 최소 전압 요구를 지키는가", ref: {mpn: TLV75533PDQNR, guideline: dropout_mode},
+     note: "VIN 3.0V < VOUT_NOM + VDO라 드롭아웃 구간은 있다(허용 모드, ds p14). 부하가 확정되지 않아 최소 전압 요구가 없다(u8_r1_iout) — 첫 판의 R4 위반에서 재분류"}
   - id: u8_r4_en_low
     part: U8
     mpn: TLV75533PDQNR

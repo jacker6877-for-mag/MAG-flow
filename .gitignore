@@ -12,5 +12,7 @@ _archive/
 # 제조사 SPICE 모델: 출처는 source.yaml에 남기고 파일은 로컬에만
 shared/spice/*/*
 !shared/spice/*/source.yaml
+# 데이터시트로 직접 만든 모델은 추적한다
+!shared/spice/*/ds/
 # 심볼 비교 그림: 데이터시트 그림·표가 들어 있음
 shared/kicad/symbol_check/

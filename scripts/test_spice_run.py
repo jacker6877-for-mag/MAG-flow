@@ -77,6 +77,23 @@ class SpiceRun(unittest.TestCase):
         self.assertTrue((self.root / "TLV9042" / "m.lib").exists())
         self.assertIsNone(sr.find_model("NOPE", root=self.root))
 
+    def test_find_datasheet_kind(self):
+        ds = self.root / "X1" / "ds"
+        ds.mkdir(parents=True)
+        (ds / "model.yaml").write_text("mpn: X1\nsubckt: X1_DS\nfile: model.lib\n", encoding="utf-8")
+        (ds / "model.lib").write_text("* ds\n")
+        m = sr.find_model("X1", self.root, kind="datasheet")
+        self.assertEqual(m["subckt"], "X1_DS")
+        self.assertEqual(Path(m["path"]).name, "model.lib")
+        self.assertEqual(Path(m["dir"]).name, "ds")
+        self.assertIsNone(sr.find_model("X1", self.root))  # source.yaml 없음
+
+    def test_find_official_unchanged(self):
+        sr.register_model("TLV9042", self.lib_file, "https://www.ti.com/x", True, "", root=self.root)
+        a = sr.find_model("TLV9042", self.root)
+        self.assertEqual(a, sr.find_model("TLV9042", self.root, kind="official"))
+        self.assertIsNone(sr.find_model("TLV9042", self.root, kind="datasheet"))
+
     @unittest.skipUnless(Path(sr.NGSPICE).exists(), "ngspice 없음")
     def test_real_rc_divider(self):  # 10V, 10K/10K -> out 5V
         self.deck.write_text(

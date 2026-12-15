@@ -67,7 +67,15 @@ def register_model(mpn, model_file, url, official, spiceinit="", root=ROOT):
     return d
 
 
-def find_model(mpn, root=ROOT):
+def find_model(mpn, root=ROOT, kind="official"):
+    if kind == "datasheet":  # 데이터시트로 직접 만든 모델: <mpn>/ds/model.yaml
+        ds = Path(root) / mpn / "ds"
+        if not (ds / "model.yaml").exists():
+            return None
+        meta = yaml.safe_load((ds / "model.yaml").read_text(encoding="utf-8")) or {}
+        meta["path"] = str((ds / "model.lib").resolve())
+        meta["dir"] = str(ds.resolve())
+        return meta
     src = Path(root) / mpn / "source.yaml"
     if not src.exists():
         return None
@@ -93,6 +101,7 @@ def main(argv=None):
     g.add_argument("--spiceinit", default="")
     f = sub.add_parser("find")
     f.add_argument("mpn")
+    f.add_argument("--kind", choices=["official", "datasheet"], default="official")
     a = ap.parse_args(argv)
     if a.cmd == "run":
         out = Path(a.o)
@@ -105,7 +114,7 @@ def main(argv=None):
         res = {"path": str(register_model(a.mpn, a.file, a.url, a.official, a.spiceinit))}
         ok = True
     else:
-        res = find_model(a.mpn)
+        res = find_model(a.mpn, kind=a.kind)
         ok = res is not None
     print(json.dumps(res, ensure_ascii=False))
     return 0 if ok else 1

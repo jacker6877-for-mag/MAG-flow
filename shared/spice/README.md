@@ -14,9 +14,24 @@
   - `spiceinit`: 이 모델에 필요한 ngspice 초기 설정 한 줄 (없으면 빈 문자열)
   - `check`: 모델·출처를 어디까지 확인했는지 적는 자리 (확인 안 했으면 null)
 
+### 데이터시트로 직접 만든 모델 (`ds/`)
+직접 만든 모델은 `ds/`에만 둔다. 이 폴더는 git에 넣는다(데이터시트 PDF·그림은 넣지 않는다).
+```
+shared/spice/<mpn>/
+  source.yaml            제조사 모델의 출처 (없을 수 있음)
+  <제조사 모델 파일>      git 제외
+  ds/                    데이터시트로 직접 만든 모델 — git에 넣는다
+    extract.yaml         데이터시트 전기 표 추출 (값마다 쪽 번호)
+    model.lib            ngspice 서브서킷
+    model.yaml           핀·파라미터·한계·검수 결과
+    checks.yaml          검수 항목
+    checks/<id>.cir      검수 회로 틀
+```
+파일별 필드 설명은 이후 작업(Task 2·3)에서 채운다.
+
 ## 명령
 - 등록: `python scripts/spice_run.py register --mpn <mpn> --file <모델> --url <주소> [--official] [--spiceinit "<한 줄>"]`
-- 조회: `python scripts/spice_run.py find <mpn>` (없으면 종료 코드 1)
+- 조회: `python scripts/spice_run.py find <mpn> [--kind official|datasheet]` (기본 `official`, 없으면 종료 코드 1). `datasheet`는 `ds/model.yaml` 내용에 `path`(`ds/model.lib`)와 `dir`(`ds` 폴더)을 더해 돌려준다.
 
 ## 실행과 .spiceinit
 `python scripts/spice_run.py run <deck> -o <out_dir> [--spiceinit "<한 줄>"]`

@@ -31,6 +31,16 @@
 - 실패하면 원인과 해결 방법을 짧게 정리해 사용자에게 보고한다.
 - 사용자와의 대화와 문서는 한국어로 작성한다.
 
+## 데이터시트 읽기 (모든 에이전트)
+- 값은 PDF 쪽을 통째로 읽지 말고 스크립트가 뽑은 표로 읽는다. 시험 결과와 한계: `docs/evaluations/2026-12-15_ds-tables-trial.md`.
+- ① 부품 폴더에 `<P>/02-PCB/05-Datasheet/<부품 폴더>/<PDF 이름에서 .pdf를 뺀 것>.tables.yaml`이 있으면 그것을 읽는다. 파일에 PDF의 sha256이 있으니 PDF가 바뀌었으면 ②로 다시 만든다.
+- ② 없으면 `python scripts/ds_figure.py extract <pdf> <위 경로>`로 만들고 읽는다.
+- ③ 필요한 표가 없으면 `python scripts/ds_figure.py find <pdf> "<문구>"`로 쪽을 찾고 `python scripts/ds_figure.py tables <pdf> <쪽>`. "표 없음"이면 `python scripts/ds_figure.py text <pdf> <쪽>`.
+- ④ 그림(전형 회로·핀 배치·그래프)만 `page`/`crop`으로 그림을 만들어 Read. PDF를 Read(pages)로 읽는 것은 ①~③이 모두 안 될 때 마지막 수단.
+- 한계: 칸 글자를 그대로 옮기지만 열이 어긋나는 표가 있다. `merged` 표시가 붙은 표, 한 칸에 값이 둘 이상("2.5 5.5") 든 표(Maxim 데이터시트 전부), 칸이 깨진 줄은 그 쪽을 `page`·`crop` 그림으로 열을 확인한 뒤 쓴다. `text`는 열을 보여 주지 않는다.
+- 절 이름(`title`)은 쪽 단위 추정이라 같은 쪽 표가 모든 절 아래에 복사되고 이어지는 쪽에 다른 표가 섞이기도 한다. 값의 근거는 `page`와 표의 줄이다. 기호·조건 글자는 아래첨자 때문에 흐트러질 수 있다.
+- 표준 절 제목에 안 맞는 표(예: "ESD Ratings—JEDEC", "Pin Functions TPD4E05U06")는 `extract`가 놓치니 ③으로 읽는다.
+
 ## 출력 형식
 - 각 에이전트의 Task 결과는 `schemas/agent-result.schema.json` 형식의 JSON으로
   `projects/<프로젝트>/99-Agent/<task_id>.json`에 저장한다 (대시보드가 읽음).
@@ -86,5 +96,6 @@
 - `/mech-design-rules` — 기구 설계·검토 시 사용자 설계 원칙(MECH-S01~S42, 상세 `rules/mech-rules.md`) 적용. 사용자가 열어 둔 모델 검토는 `scripts/fusion/model_review.py`(읽기 전용).
 
 ## 도구 (로컬 PC)
+- `scripts/ds_figure.py` — 데이터시트 표·글자·그림 읽기(`extract`·`tables`·`text`·`find`·`page`·`crop`), 모든 에이전트 사용
 - KiCad 10.0 + MCP 서버 2개(`kicad`, `kicad-mcp-pro`) — 기능이 겹치므로 추후 에이전트별로 하나만 노출하도록 정리 예정
 - Fusion 360 (STEP만 출력, 요청 시에만 구속 없는 히스토리 모델), ESP-IDF, VS Code, Codex(교차 검증)

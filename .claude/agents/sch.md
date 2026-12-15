@@ -14,7 +14,7 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(승인 부품�
 1. 요청 파일 `<P>/98-Bus/02-Claimed/<req_id>.json` — `topic`, `goal`, `inputs`.
 2. 형식 계약 `shared/contracts/sch.md` (`blocks.yaml`, `passives.yaml`, `parts_needed.yaml`, `block.yaml`).
 3. 규칙 `rules/soft-rules.md`의 SCH·PCB 절 (SCH-S01~S16, PCB-S01~S10).
-4. 승인 부품 사양 요약 `<P>/02-PCB/05-Datasheet/specs/<mpn>.yaml` (Glob). 요약에 없는 값만 데이터시트 PDF의 그 쪽을 Read(pages)로 읽는다. 비교표·`parts_verified`는 읽지 않는다.
+4. 승인 부품 사양 요약 `<P>/02-PCB/05-Datasheet/specs/<mpn>.yaml` (Glob). 요약에 없는 값만 데이터시트에서 읽는다(CLAUDE.md "데이터시트 읽기" 순서: `<이름>.tables.yaml` → `tables`·`text`, PDF Read는 마지막). 비교표·`parts_verified`는 읽지 않는다.
 
 ## 원칙
 - KiCad 파일이 원본이다(D2). 사용자가 KiCad에서 고친 내용을 덮어쓰지 않는다. 다시 찍어 덮지 말고 현재 파일을 읽어 필요한 부분만 고친다.

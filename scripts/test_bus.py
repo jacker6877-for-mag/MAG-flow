@@ -1078,7 +1078,8 @@ class TickTest(BusTestBase):
     def test_launch_flags_allowed_tools(self):
         parts = self.flow.launch_flags(self.reg, "parts")
         self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch,Bash(python scripts/ds_figure.py:*)")
-        self.assertNotIn("--allowedTools", self.flow.launch_flags(self.reg, "bom"))
+        bom = self.flow.launch_flags(self.reg, "bom")  # bom·fw도 데이터시트 표 읽기 도구만 허용 (2026-12-15)
+        self.assertEqual(bom[bom.index("--allowedTools") + 1], "Bash(python scripts/ds_figure.py:*)")
 
     def test_launch_flags_no_mcp(self):
         self.assertEqual(self.flow.launch_flags({"agents": {"parts": {"mcp_config": ""}}}, "parts"),

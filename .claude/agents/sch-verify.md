@@ -26,12 +26,10 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 ## 믿지 않는 것
 - `sch`가 쓴 `blocks.yaml`의 `verify`·`basis`, 요청 goal에 적힌 주장(“검증됨”, 값, 쪽 번호 등). 회로도와 데이터시트만 보고 다시 판정한다.
 - `blocks.yaml`은 블록 경계(`refs`)와 용도(`purpose`)를 아는 데만 쓴다.
-- `specs/<mpn>.yaml`은 데이터시트의 어느 쪽을 볼지 찾는 데만 쓴다. 판정 값은 PDF의 그 쪽에서 읽는다.
+- `specs/<mpn>.yaml`은 데이터시트의 어느 쪽을 볼지 찾는 데만 쓴다. 판정 값은 `tables`·`text`가 낸 그 쪽의 글자에서 읽고 `basis.page`에 그 쪽을 적는다.
 
 ## 데이터시트 읽기
-- 데이터시트는 `<P>/02-PCB/05-Datasheet/<부품명>/`의 PDF(Glob).
-- 쪽 찾기: `python scripts/ds_figure.py find <pdf> "<문구>"` (예: "Typical Application", "Absolute Maximum").
-- 값 읽기: `python scripts/ds_figure.py text <pdf> <쪽>` 또는 Read(pages). 그림(전형 회로·핀 배치)은 `python scripts/ds_figure.py page <pdf> <쪽> <T>/ds/<부품명>_p<쪽>.png --dpi 100` → PNG를 Read.
+- 읽는 순서·명령·한계는 CLAUDE.md "데이터시트 읽기"를 따른다(`<이름>.tables.yaml` → `tables`·`text` → 그림만 `page`). 그림은 `<T>/ds/<부품명>_p<쪽>.png --dpi 100`으로 만들고, 최소·전형·최대 열이 의심되는 표(`merged`·한 칸에 값 둘 이상)는 그 쪽 그림으로 열을 확인한다.
 - `basis`의 `page`는 PDF 쪽 번호(위 명령에 준 번호, 1부터. 인쇄된 쪽 번호가 아님), `doc`은 데이터시트 문서 번호(예: `SLUSF65B`), `file`은 `02-PCB/05-Datasheet/` 아래 PDF의 `<P>` 기준 상대 경로.
 - 항목의 `block`은 `blocks.yaml`의 `id`다. `scope all`이면 블록마다 `typical`·`rating`·`calc` 항목이 하나 이상 있어야 하고, `verdict: pass`에는 그중 `pass` 항목이 하나 이상 있어야 한다. `spice` 항목도 기대값의 데이터시트 쪽을 `basis`에 적는다.
 - 데이터시트가 없는 부품의 항목은 `result: unknown`, `need: "<부품> 데이터시트"`. 추측으로 채우지 않는다.

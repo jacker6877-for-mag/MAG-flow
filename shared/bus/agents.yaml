@@ -11,7 +11,8 @@ agents:
     setting_sources: "project,local"
   bom:
     model: opus
-    tools: [Read, Write, Grep, Glob]
+    tools: [Read, Write, Grep, Glob, Bash]
+    allowed_tools: ["Bash(python scripts/ds_figure.py:*)"]  # Bash는 데이터시트 표 읽기 도구만 (CLAUDE.md 데이터시트 읽기)
     mcp_config: ""
     setting_sources: "project,local"
   sch:
@@ -35,5 +36,6 @@ agents:
   fw:
     model: opus
     tools: [Read, Write, Edit, Grep, Glob, Bash]
+    allowed_tools: ["Bash(python scripts/ds_figure.py:*)"]  # Bash는 데이터시트 표 읽기 도구만 (CLAUDE.md 데이터시트 읽기)
     mcp_config: ""
     setting_sources: "project,local"

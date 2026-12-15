@@ -32,7 +32,11 @@ typical:
     doc: ds
     figure: "Figure 7-4. TLV755P Typical Application"
     page: 19
-    conditions: "표 7-1 설계 조건: VIN 4.3V(DC/DC 출력), VOUT 3.3V, 부하 250mA DC, 최대 주변 온도 70°C"
+    conditions:
+      VIN: {min: 4.3, max: 4.3, unit: V}
+      IOUT: {max: 250, unit: mA}
+      TA: {max: 70, unit: "°C"}
+    conditions_note: "표 7-1(p19) 설계 조건: Input voltage 4.3V(그림은 DC/DC 출력), Output voltage 3.3V, Input current 500mA (maximum), Output load 250mA DC, Maximum ambient temperature 70°C. VOUT 3.3V는 품번 고정이라, 입력 전류 500mA 최대는 공급 쪽 요구라 conditions에 넣지 않음. 부하는 DC 250mA까지로 적음(하한 없음)"
     parts:
       - {name: CIN, role: "IN–GND 입력 캐패시터", value: 1, unit: uF, required: true, quote: "1 …F"}
       - {name: COUT, role: "OUT–GND 출력 캐패시터", value: 1, unit: uF, required: true, quote: "1 …F"}

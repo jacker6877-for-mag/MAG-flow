@@ -9,7 +9,7 @@
 `calc`는 위반 9개를 세지만, **실질적으로 다른 문제는 3개**다. 같은 사실을 R2(전형 회로와 다름)와 R3(지침 문장 여러 개)가 각각 세서 수가 늘었다.
 
 **위반**
-1. **배터리 낮을 때 VDD_ESP32가 ESP32 권장 범위 아래** (`u5_r4_rail_dropout`, 1개). 배터리만일 때 VDD_SYS ≈ VBAT, 하한 3.0V(spec.yaml). 3.3V LDO라 VBAT < 약 3.54V부터 드롭아웃이다 — 드롭아웃 자체는 데이터시트 표 6-1의 동작 모드라 위반이 아니다(`u5_r3_dropout_bat`, 사실 기록 통과). 문제는 그때의 레일 값: TX 피크 355mA에서 VDD_ESP32 ≈ 3.0 − 0.14×0.355 − 0.238×0.71 = **2.78V < 3.0V**(ESP32-S3-MINI-1U VDD33 최소). 3.0V를 지키는 배터리 하한은 약 3.22V. 비드 DCR과 다른 부하의 BATFET 강하를 넣으면 더 나빠진다. U8은 부하가 정해지지 않아 판정 못 함(`u8_r3_dropout_bat` 근거 없음).
+1. **배터리 낮을 때 VDD_ESP32가 ESP32 권장 범위 아래** (`u5_r4_rail_dropout`, 1개). 배터리만일 때 VDD_SYS ≈ VBAT, 하한 3.0V(spec.yaml). 3.3V LDO라 VBAT < 약 3.54V부터 드롭아웃이다 — 드롭아웃 자체는 데이터시트 표 6-1의 동작 모드라 위반이 아니다(`u5_r3_dropout_bat`, 사실 기록 통과 — 개정 뒤 `info`, 9장). 문제는 그때의 레일 값: TX 피크 355mA에서 VDD_ESP32 ≈ 3.0 − 0.14×0.355 − 0.238×0.71 = **2.78V < 3.0V**(ESP32-S3-MINI-1U VDD33 최소). 3.0V를 지키는 배터리 하한은 약 3.22V. 비드 DCR과 다른 부하의 BATFET 강하를 넣으면 더 나빠진다. U8은 부하가 정해지지 않아 판정 못 함(`u8_r3_dropout_bat` 근거 없음).
 2. **반응성 입력(비드)인데 비드 뒤 CIN이 1µF 하나** (7개: `u5/u8_r2_in`, `u5/u8_r3_supply_direct`, `u5/u8_r3_cin_reactive`, `u5_r3_cin_load_transient`). 회로는 VDD_SYS → 120R 비드(B1·B2, 품번 없음) → IN, 비드 뒤 캐패시터는 1µF 하나. 데이터시트 p20 7.3은 저임피던스 전원을 IN에 직접 연결하고, 입력이 반응성이면 1µF와 병렬로 입력 캐패시터를 더하라고 한다. p15는 크고 빠른 부하 과도(ESP32 TX 버스트)면 더 큰 입력 캐패시터를 쓰라고 한다. **고칠 방향: 비드 뒤 IN에 캐패시터 추가(또는 비드 제거).** L2 성격(사유 기록). 영향 크기는 비드 품번이 없어 모른다.
 3. **대기 전류 예산 문서가 최악을 반영하지 않음** (`u5_r4_ignd_budget`, 1개 — 회로가 아니라 `runtime.md` 문제). 예산은 IGND 전형 25µA. 정상 조정 최악은 40µA(표), 더 큰 것은 드롭아웃: 그림 5-19(p10, 전형 곡선, 눈 근사)에서 VIN이 약 3.3V 아래면 IQ가 150~285µA로 오른다 — 배터리만이고 VBAT < 약 3.35V이면 25µA의 약 6~11배. U8 줄도 예산 표에 없다.
 
@@ -33,7 +33,9 @@
 
 회로 읽기: 주 체크아웃 `projects/interview-test/02-PCB/_temp/R-20261215-0003/kicad/interview-test/`의 루트 회로도를 `kicad-cli sch export netlist`로 작업 공간에 내보내 읽었다(지시서의 `04-Project/`는 비어 있음). VDD_SYS 범위는 BQ25185 데이터시트(p7 VSYS_REG·ACC·VMINSYS·RON_BAT, p16 표 6-1 — 18kΩ → VBATREG 4.2V는 합친 칸이라 그림으로 확인), 부하는 ESP32-S3-MINI-1U 데이터시트(p27 권장 조건, p28 TX 피크)에서 가져왔다. 회로도에는 ESP32 모듈이 없다 — VDD_ESP32의 부하가 이 모듈이라는 것은 넷 이름과 `runtime.md`(같은 모듈로 예산을 냄)에 기댄 것이다.
 
-## 2. 명령과 결과 (실행해 확인)
+## 2. 명령과 결과 (실행해 확인) — 개정 전
+
+> 이 절의 숫자는 **형식 개정 전**(2026-12-15)이다. 개정 뒤 다시 낸 판정은 9장.
 
 ```
 python scripts/ds_ref.py lint shared/ds/TLV75533PDQNR --pdf ds=<데이터시트> --pdf evm=<작업 공간 sbvu083.pdf>
@@ -44,8 +46,10 @@ python scripts/ds_ref.py lint shared/ds/TLV75533PDQNR --pdf ds=<데이터시트>
 
 ```
 python scripts/ds_ref.py calc docs/evaluations/2026-12-15_ds-ref-trial/calc.yaml --ds shared/ds
-통과 41, 위반 9, 근거 없음 24, 전형값 사용 3      (종료 0, 수정 1차 뒤. 첫 판: 통과 37, 위반 10, 근거 없음 18)
+통과 41, 위반 9, 근거 없음 24, 전형값 사용 3      (개정 전. 종료 0, 수정 1차 뒤. 첫 판: 통과 37, 위반 10, 근거 없음 18)
 ```
+
+아래 두 표도 개정 전 숫자다.
 
 | 근거 | 통과 | 위반 | 근거 없음 |
 |---|---|---|---|
@@ -120,3 +124,74 @@ python scripts/ds_ref.py calc docs/evaluations/2026-12-15_ds-ref-trial/calc.yaml
 3. **분류 과대**: 드롭아웃(허용 동작 모드)을 위반으로, EN을 비드 앞에 묶은 것(데이터시트가 EN은 IN과 독립이라 함)을 위반으로 셌다. 같은 사실을 R2·R3에 이중으로 센 곳도 있었다. 도구는 판정의 뜻을 보지 않는다.
 
 교훈: 근거 묶음을 만드는 쪽은 절 전체를 문장 단위로 훑어 지침을 뽑고(첫 문장만 옮기지 않기), 그림 절(전형 특성)에서 표에 없는 최악 조건(드롭아웃·저전압 영역)을 따로 찾아야 한다. 판정 쪽은 "같은 사실 하나에 위반 하나"로 정리해 보고해야 한다. 이 셋은 독립 검토가 계속 필요한 곳이다.
+
+## 9. 형식 개정 뒤 다시 판정 (2026-12-16)
+
+`scripts/ds_ref.py` 형식 개정(설계 11.8, 기준 `shared/ds/README.md`)에 맞춰 `ref.yaml`과 `calc.yaml`을 옮기고 다시 돌렸다. 판정 내용은 그대로 두고 형식만 옮겼으며, 바뀐 판정은 아래 목록뿐이다.
+
+옮긴 것:
+- `ref.yaml` 전형 회로 `fig7_4`: `conditions`를 숫자 매핑 `VIN {min 4.3, max 4.3} V`, `IOUT {max 250} mA`, `TA {max 70} °C`로(p19 표 7-1을 `ds_figure.py tables … 19`로 다시 확인). 원문은 `conditions_note`. VOUT 3.3V(품번 고정)·입력 전류 500mA 최대(공급 쪽 요구)는 조건에 넣지 않았다.
+- R4 손 값에 `kind`: 회로도·spec 값 `circuit`(CIN, COUT, VIN_MIN, VEN_MIN, R2), 다른 부품 표 칸대로 ESP32 VDD33 MIN·IVDD MIN `min`, VDD33 MAX·BQ25185 RON_BAT MAX `max`, BQ25185 VMINSYS(TYP 칸만) `typ`. 애매해서 약한 쪽으로 고른 것: VOUT_NOM 3.3V(품번 규칙) `typ`, ESP32 TX 피크 355mA(p28 "Peak" 칸, MIN/MAX 칸이 아님) `typ`, VDO 시험 조건 IOUT 500mA `typ`, runtime.md 예산 25µA `typ`(문서가 typ으로 적음), 그림 5-19 IQ 285µA `curve`.
+- `ref.yaml` 지침 값(50% 감소, 0.47µF)은 `{mpn, guideline, field}`로 — 6장 3번이 풀림.
+- R1 숫자: IN·EN 6항목(U5 vin·ven의 absmax·roc, U8 vin의 absmax·roc)을 `observed_min 3.0`, `observed_max 4.59`로. IN 하한은 VDD_SYS 하한 그대로다(비드 강하는 DCR을 몰라 빼지 않음 — `observed_source`에 적음). `OUT ≤ VIN + 0.3V`(상대 한계) 2항목은 글로 둠.
+- R2마다 `at`(회로 범위, `calc.yaml` 머리 주석): VIN [3.0, 4.59] V, IOUT U5 [0, 355] mA·U8 [0, 500] mA(부하 미정이라 권장 최대까지), TA [−40, 125] °C(주변 온도 미정이라 TJ 권장 범위 전체). 좁혀 전형 조건 안에 넣지 않았으므로 R2 14항목 모두 세 조건이 전형 밖이다.
+- `u5_r3_dropout_bat` → `info`. `u8_r2_en` → `same: false`(R2 100kΩ 풀다운은 전형 회로에 없음).
+
+명령과 출력:
+```
+python scripts/ds_ref.py lint shared/ds/TLV75533PDQNR --pdf ds=<데이터시트> --pdf evm=<작업 공간 sbvu083.pdf> --strict
+문제 없음
+미확인 quote 0개                (종료 0)
+
+python scripts/ds_ref.py calc docs/evaluations/2026-12-15_ds-ref-trial/calc.yaml --ds shared/ds
+통과 29 (약한 근거 12: 전형·곡선 9, 대조 안 됨 7), 위반 9, 근거 없음 35, 사실 기록 1, 검사 실패 0      (종료 0)
+```
+EVM PDF는 지난 작업 공간에 남은 사본(sha256이 `ref.yaml`과 같음)을 썼다. 정규화 뒤에도 그림 7-4의 quote는 `1 …F` 그대로 둔다 — PDF 글자 층 자체가 U+2026이라(NFKC로 `...`) `1 µF`는 맞지 않는다.
+
+| 근거 | 통과 | 위반 | 근거 없음 | 사실 기록 |
+|---|---|---|---|---|
+| R1 정격 | 8 | 0 | 4 | 0 |
+| R2 전형 회로 | 1 | 2 | 11 | 0 |
+| R3 설계 지침 | 5 | 5 | 20 | 1 |
+| R4 계산 | 15 | 2 | 0 | 0 |
+| 합 | 29 | 9 | 35 | 1 |
+
+**판정이 바뀐 항목 (12개)**
+- `info`로(통과에서): `u5_r3_dropout_bat` — 사실 기록(지시대로).
+- `no_basis`로(통과에서), 전형 조건 밖인데 그 핀의 그 조건을 다루는 R3·R4 통과 항목이 없음:
+  - `u5_r2_cin` — 부하 조건은 `u5_r3_cin_load_transient` 위반, 온도는 `u5_r3_cap_dielectric` 근거 없음.
+  - `u5_r2_cout` — VIN·부하는 `u5_r4_cout_eff`·`u5_r4_cout_max`가 다루나 온도(유전체)는 근거 없음.
+  - `u5_r2_out` — 조정 구간은 R4 통과가 다루나 VIN 3.0~3.54V 드롭아웃은 `u5_r4_rail_dropout` 위반, TA는 근거 없음.
+  - `u5_r2_gnd`, `u8_r2_gnd` — GND 핀을 다루는 R3·R4 항목이 없음(연결 자체는 조건과 무관해 보이나 형식대로).
+  - `u5_r2_pad`, `u8_r2_pad` — 열 항목(`*_tj`, `u5_r3_thermal_pad`)이 모두 근거 없음.
+  - `u8_r2_cin`, `u8_r2_cout`, `u8_r2_out` — 부하 미정·유전체 미정.
+  - `u8_r2_en` — 구동원·켜짐 전압(`u8_r1_ven`)·EN>VIN(`u8_r3_en_above_vin`)이 근거 없음. `same`도 true → false.
+- 통과로 남은 R2는 `u5_r2_en` 하나다: `backed_by: [u5_r3_en_to_in, u5_r3_en_above_vin, u5_r3_en_range, u5_r4_en_high]`(VIN 하한 켜짐은 VHI 최소로 표 머리 TJ −40~125°C, 상한은 EN 범위, 부하에 따른 EN−VIN은 그림 근사).
+- 도구가 다시 낸 판정이 적힌 것과 다른 항목: 없음(R1 숫자 6항목, R4 17항목 모두 일치).
+
+받침 판단의 기준: 받침 항목이 VIN·IOUT·TA 세 조건 각각을 그 핀에 대해 다뤄야 한다고 보았다. TA는 주변 온도가 미정이라, 표 머리가 TJ −40~125°C인 한계(VHI, 정확도, VDO)를 쓴 항목만 온도를 다룬다고 쳤다(TJ ≤ 125°C 자체는 `*_tj` 근거 없음으로 따로 남음). 더 느슨하게(그 부품·핀의 R3·R4 통과면 받침) 보면 `u5_r2_cin`·`u5_r2_cout`·`u8_r2_cin`·`u8_r2_cout`·`u5_r2_out`은 통과로 남는다. 도구는 이 차이를 보지 못한다(README "확인하지 못하는 것").
+
+**통과 가운데 약한 근거 (12개)**
+
+| id | 표시 | 기댄 것 |
+|---|---|---|
+| `u5_r1_vout_absmax`, `u8_r1_vout_absmax` | unchecked | 글로 적은 관측(`OUT ≤ VIN + 0.3V`, 출력 레일에 다른 전원 없음) |
+| `u5_r4_dropout_adapter` | typ, unchecked | BQ25185 VMINSYS 3.8V(TYP 칸만), VOUT_NOM(품번 규칙) |
+| `u5_r4_rail_min_reg` | typ, unchecked | 부하·입력 변동 typ 칸, ESP32 TX 피크 355mA, VOUT_NOM, ESP32 VDD33 MIN 손 값 |
+| `u5_r4_rail_max` | typ, unchecked | 입력 변동 typ 칸, VOUT_NOM, ESP32 VDD33 MAX 손 값 |
+| `u5_r4_iout` | typ, unchecked | ESP32 TX 피크 355mA 손 값 |
+| `u5_r4_supply_capability` | unchecked | ESP32 IVDD MIN 0.5A 손 값(여유 0) |
+| `u5_r4_cin_eff`, `u8_r4_cin_eff` | typ | 지침 `cap_derate` 50%(typ) — 여유 0.03µF |
+| `u5_r4_cout_eff`, `u8_r4_cout_eff` | typ | 지침 `cap_derate` 50%(typ) |
+| `u8_r4_en_low` | typ | IEN 10nA(typ 칸, EN=5.5V 조건) |
+
+약한 근거가 아닌 통과 17개: R1 숫자 6(IN·EN 범위), R2 1(`u5_r2_en`, 받침 4개), R3 글 5(`u5_r3_en_*` 4, `u5_r3_vin_range`), R4 5(`u5_r4_en_high`, `u5/u8_r4_cin_nom`, `u5/u8_r4_cout_max`). 이 가운데 R2·R3 6개는 도구가 표시를 붙이지 않을 뿐 판정 자체는 대조되지 않는다(아래).
+
+**R1에서 도구가 다시 낸 여유 가운데 가장 작은 것**: 0.91V — `u5_r1_vin_roc`·`u5_r1_ven_roc`·`u8_r1_vin_roc`(권장 최대 5.5V − VDD_SYS 상한 4.59V). 절대 최대 쪽은 1.41V.
+
+**개정 뒤에도 도구가 못 보는 것**
+- R3 항목은 글로 적은 관측과 판정이라 표시가 붙지 않는다. `u5_r3_en_above_vin`은 그림 5-23을 눈으로 읽은 근사에 기대는데 통과 수에 약한 근거로 잡히지 않는다(README가 정한 동작 — R3 판정 자체는 대조 대상 아님).
+- `at`에 적은 범위가 회로와 맞는지, `backed_by` 항목이 그 조건을 실제로 다루는지. 위 받침 기준은 사람이 정한 것이다.
+- `kind`를 정직하게 골랐는지. `circuit`으로 적으면 표시가 사라지므로 `circuit`은 회로도·spec 값에만 썼다.
+- R1 숫자는 줄의 min·max와만 비교한다. IN 하한처럼 관측값이 근사(비드 강하 제외)인지는 `observed_source` 글로만 남는다.
+- 같은 사실의 이중 집계(예: 비드 문제가 R2 `*_in`·R3 `supply_direct`·`cin_reactive`에 각각 위반), 코너 선택, 지침 누락(8장).

@@ -13,6 +13,12 @@
 # 부하: U5 → ESP32-S3-MINI-1U(회로도 밖. 05-Datasheet/_listing_pthaus_261211/runtime.md가 이 모듈로 예산을 냈고, 데이터시트는
 #   05-Datasheet/ESP32-S3-MINI-1U-N4R2). U8 → 회로도에 부하 없음, 어떤 부품이 붙는지 근거 없음.
 # 주변 온도: spec.yaml mechanical.temp_range = "" (미정).
+# 형식 개정(2026-12-16): R2의 at은 전형 회로 fig7_4 conditions(VIN 4.3V, IOUT ≤ 250mA, TA ≤ 70°C)와 같은 이름·단위로 회로 범위를 적었다.
+#   VIN [3.0, 4.59] V — VDD_SYS 범위(IN은 비드 뒤라 하한이 비드 강하만큼 낮을 수 있으나 DCR을 몰라 VDD_SYS 값 그대로).
+#   IOUT U5 [0, 355] mA — ESP32 TX 피크까지. U8 [0, 500] mA — 부하 미정이라 권장 최대(iout_roc)까지로 적음(실제 범위 아님).
+#   TA [-40, 125] °C — 주변 온도 미정이라 부품 TJ 권장 범위(tj_roc) 전체로 적음. 좁혀 전형 조건 안에 넣지 않았다.
+#   그래서 모든 R2 항목이 세 조건 모두 전형 조건 밖이다. 통과로 두려면 그 핀의 그 조건을 다루는 R3·R4 통과 항목이 있어야 하고,
+#   없으면 no_basis로 내렸다(평가 문서 "형식 개정 뒤 다시 판정" 절의 목록).
 project: interview-test
 sheet: Power
 checks:
@@ -21,20 +27,20 @@ checks:
   - {id: u5_r1_vin_absmax, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압 ≤ 절대 최대 6.0V, ≥ -0.3V",
      ref: {mpn: TLV75533PDQNR, row: vin_absmax},
-     observed: "VDD_SYS 3.0~4.59V (비드 B1 뒤라 IN ≤ VDD_SYS)",
-     observed_source: "BQ25185 p7 VSYS_REG 4.5V typ, VSYS_REG_ACC +2% max → 4.59V; 배터리 모드 하한 spec.yaml input_range 3.0V"}
+     observed_min: 3.0, observed_max: 4.59,
+     observed_source: "VDD_SYS(비드 B1 뒤라 IN ≤ VDD_SYS). 상한 BQ25185 p7 VSYS_REG 4.5V typ, VSYS_REG_ACC +2% max → 4.59V; 하한 배터리 모드 spec.yaml input_range 3.0V(비드 강하는 DCR을 몰라 빼지 않음)"}
   - {id: u5_r1_vin_roc, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압이 권장 1.45~5.5V 안",
      ref: {mpn: TLV75533PDQNR, row: vin_roc},
-     observed: "3.0~4.59V", observed_source: "u5_r1_vin_absmax와 같음"}
+     observed_min: 3.0, observed_max: 4.59, observed_source: "u5_r1_vin_absmax와 같음"}
   - {id: u5_r1_ven_absmax, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "EN 전압 ≤ 절대 최대 6.0V",
      ref: {mpn: TLV75533PDQNR, row: ven_absmax},
-     observed: "EN = VDD_SYS 3.0~4.59V", observed_source: "넷리스트 VDD_SYS: U5.3(EN); 값은 u5_r1_vin_absmax"}
+     observed_min: 3.0, observed_max: 4.59, observed_source: "넷리스트 VDD_SYS: U5.3(EN), 비드 앞이라 EN = VDD_SYS; 값은 u5_r1_vin_absmax"}
   - {id: u5_r1_ven_roc, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "EN 전압이 권장 0~5.5V 안",
      ref: {mpn: TLV75533PDQNR, row: ven_roc},
-     observed: "3.0~4.59V", observed_source: "u5_r1_ven_absmax와 같음"}
+     observed_min: 3.0, observed_max: 4.59, observed_source: "u5_r1_ven_absmax와 같음"}
   - {id: u5_r1_vout_absmax, part: U5, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "OUT ≤ VIN + 0.3V (정상 동작)",
      ref: {mpn: TLV75533PDQNR, row: vout_absmax},
@@ -45,31 +51,44 @@ checks:
      what: "접합 온도 ≤ 125°C (권장)", ref: {mpn: TLV75533PDQNR, row: tj_roc},
      note: "주변 온도 미정(spec.yaml temp_range 빈 값), 평균 부하 전류 미정. 계산은 u5_r3_tj 참고"}
   # ---- R2 전형 회로 (Figure 7-4)
-  - {id: u5_r2_cin, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
+  # 판정 바뀜(2026-12-16): 아래 R2 가운데 u5_r2_en 말고는 pass → no_basis. 회로 조건(VIN·IOUT·TA)이 전형 조건 밖인데
+  # 그 핀의 그 조건을 다루는 R3·R4 통과 항목이 없다. 연결 형태(same)의 판단은 그대로다.
+  - {id: u5_r2_cin, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: true,
      what: "CIN 1µF (IN–GND)", ref: {mpn: TLV75533PDQNR, typical: fig7_4, part: CIN},
-     observed: "C1 1uF, Net-(U5-IN)–GND", observed_source: "넷리스트"}
-  - {id: u5_r2_cout, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: false,
+     at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
+     observed: "C1 1uF, Net-(U5-IN)–GND", observed_source: "넷리스트",
+     note: "개정 전 pass. 연결·값은 전형과 같으나 조건이 전형 밖: 부하(TX 피크 355mA 버스트 > 250mA DC)를 다루는 u5_r3_cin_load_transient가 위반, 온도(TA 미정 > 70°C)를 다룰 유전체 항목 u5_r3_cap_dielectric이 근거 없음. 공칭·실효 값만 u5_r4_cin_nom·u5_r4_cin_eff(통과)가 다룬다 — 받침이 모자라 근거 없음"}
+  - {id: u5_r2_cout, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: false,
      what: "COUT 1µF (OUT–GND)", ref: {mpn: TLV75533PDQNR, typical: fig7_4, part: COUT},
+     at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
      observed: "C2 10uF + C3 100nF + C4 10nF + C5 1nF = 10.111µF", observed_source: "넷리스트 VDD_ESP32",
-     note: "전형과 다름(값이 큼). 범위는 u5_r4_cout_eff·u5_r4_cout_max(R4)로 따로 판정해 통과"}
+     note: "개정 전 pass. 전형과 다름(값이 큼). VIN(DC 바이어스)·부하는 u5_r4_cout_eff·u5_r4_cout_max(통과)가 다루나, 온도(TA 미정 > 70°C)에서 실효 용량은 유전체에 달렸고 u5_r3_cap_dielectric이 근거 없음 — 받침이 모자라 근거 없음"}
   - {id: u5_r2_in, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: violation, same: false,
      what: "IN은 저임피던스 전원에 직접", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: IN},
+     at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
      observed: "VDD_SYS → B1 120R 비드(품번 없음) → IN", observed_source: "넷리스트 VDD_SYS, Net-(U5-IN)",
      note: "u5_r3_supply_direct와 같은 판정"}
   - {id: u5_r2_en, part: U5, mpn: TLV75533PDQNR, class: setting, basis: R2, verdict: pass, same: false,
      what: "EN은 ON/OFF 제어 (끔 기능이 없으면 IN에)", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: EN},
+     at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
+     backed_by: [u5_r3_en_to_in, u5_r3_en_above_vin, u5_r3_en_range, u5_r4_en_high],
      observed: "EN = VDD_SYS (비드 B1 앞). 제어 신호도 IN도 아님", observed_source: "넷리스트 VDD_SYS: U5.3(EN)",
-     note: "전형 회로와 다름. 사유: 끔 기능이 필요 없어 공급에 묶음(blocks.yaml pwr_esp32 — PWR_CTRL_ESP32를 지우고 VDD_SYS). EN과 IN의 차이는 비드 강하뿐이고 그 결과는 u5_r3_en_to_in·u5_r3_en_above_vin에서 통과로 판정"}
-  - {id: u5_r2_out, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
+     note: "전형 회로와 다름. 사유: 끔 기능이 필요 없어 공급에 묶음(blocks.yaml pwr_esp32 — PWR_CTRL_ESP32를 지우고 VDD_SYS). EN과 IN의 차이는 비드 강하뿐이고 그 결과는 u5_r3_en_to_in·u5_r3_en_above_vin에서 통과로 판정. 전형 조건 밖의 받침: VIN 하한 3.0V에서 켜짐은 u5_r4_en_high(VHI 최소, 표 머리 TJ −40~125°C), 상한은 u5_r3_en_range, 부하에 따른 EN−VIN은 u5_r3_en_above_vin(전형 곡선 근사)"}
+  - {id: u5_r2_out, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: true,
      what: "OUT은 부하와 COUT", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: OUT},
-     observed: "OUT = VDD_ESP32 (캐패시터 4개, 부하는 시트 밖)", observed_source: "넷리스트"}
-  - {id: u5_r2_gnd, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
+     at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
+     observed: "OUT = VDD_ESP32 (캐패시터 4개, 부하는 시트 밖)", observed_source: "넷리스트",
+     note: "개정 전 pass. 연결은 전형과 같다. 조정 구간은 u5_r4_iout·u5_r4_rail_min_reg·u5_r4_rail_max(통과)가 다루나, VIN 3.0~3.54V(전형 4.3V 밖) 드롭아웃 구간은 u5_r4_rail_dropout이 위반이고 TA 미정은 u5_r1_tj 근거 없음 — 받침이 모자라 근거 없음"}
+  - {id: u5_r2_gnd, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: true,
      what: "GND는 접지", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: GND},
-     observed: "U5.2 = GND", observed_source: "넷리스트"}
-  - {id: u5_r2_pad, part: U5, mpn: TLV75533PDQNR, class: power, basis: R2, verdict: pass, same: true,
+     at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
+     observed: "U5.2 = GND", observed_source: "넷리스트",
+     note: "개정 전 pass. 연결은 전형과 같고 조건과 무관해 보이나, 전형 조건 밖에서 GND 핀을 다루는 R3·R4 항목이 없다 — 형식대로 근거 없음"}
+  - {id: u5_r2_pad, part: U5, mpn: TLV75533PDQNR, class: power, basis: R2, verdict: no_basis, same: true,
      what: "열 패드는 GND", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: PAD},
+     at: {VIN: [3.0, 4.59], IOUT: [0, 355], TA: [-40, 125]},
      observed: "U5.5(PAD) = GND", observed_source: "넷리스트",
-     note: "면적(넓은 GND 면)은 배치 단계 — u5_r3_thermal_pad에서 근거 없음"}
+     note: "개정 전 pass. 연결은 전형과 같다. 열 조건(TA 미정, 부하 355mA)을 다루는 u5_r1_tj·u5_r3_tj·u5_r3_thermal_pad가 모두 근거 없음(면적은 배치 단계) — 받침 없음"}
   # ---- R3 설계 지침
   - {id: u5_r3_supply_direct, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: violation,
      what: "저출력 임피던스 전원을 IN에 직접", ref: {mpn: TLV75533PDQNR, guideline: supply_direct},
@@ -137,7 +156,7 @@ checks:
      what: "열 패드를 넓은 GND 면에", ref: {mpn: TLV75533PDQNR, guideline: thermal_pad_gnd},
      note: "회로도는 PAD=GND로 맞음(u5_r2_pad). 면적은 PCB 배치 전이라 판정 못 함"}
   # ---- R4 계산
-  - {id: u5_r3_dropout_bat, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: pass,
+  - {id: u5_r3_dropout_bat, part: U5, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: info,
      what: "배터리만일 때 드롭아웃 구간이 있음 (사실 기록 — 드롭아웃은 허용 동작 모드)", ref: {mpn: TLV75533PDQNR, guideline: dropout_mode},
      observed: "VBAT 3.0V(하한) < VOUT_NOM 3.3V + VDO 최대 0.238V(vdo_125_3v3) = 3.538V → 배터리 3.0~3.54V 구간 드롭아웃, 출력이 입력을 따라감",
      observed_source: "spec.yaml input_range 3.0V, 배터리 모드 VSYS≈VBAT(BQ25185 p7 RON_BAT), extract.yaml vdo_125_3v3",
@@ -149,8 +168,8 @@ checks:
     basis: R4
     what: "충전기 연결·배터리 낮음(VMINSYS)일 때 드롭아웃 여유. VMINSYS는 전형값(TYP 칸만) — 전형값 사용"
     names:
-      VSYS_MIN_ADP: {value: 3.8, source: "BQ25185 SLUSF65B p7 VMINSYS 3.8V (TYP 칸만, MIN 없음 — 전형값)"}
-      VOUT_NOM: {value: 3.3, source: "품번 TLV75533 = 고정 3.3V"}
+      VSYS_MIN_ADP: {value: 3.8, kind: typ, source: "BQ25185 SLUSF65B p7 VMINSYS 3.8V (TYP 칸만, MIN 없음 — 전형값)"}
+      VOUT_NOM: {value: 3.3, kind: typ, source: "품번 TLV75533 = 고정 3.3V"}
       VDO: {mpn: TLV75533PDQNR, row: vdo_125_3v3, col: max, scale: 0.001}
     expr: "VSYS_MIN_ADP - VOUT_NOM"
     compare: ge
@@ -165,12 +184,12 @@ checks:
     basis: R4
     what: "조정 중 VDD_ESP32 하한 ≥ ESP32 VDD33 최소 3.0V. 정확도 −1.5%(min 칸, DQN 줄 ±1.2%보다 넓은 쪽), 부하·입력 변동은 typ만 있음 — 전형값 사용. 정확도 칸이 부하·입력 변동을 이미 포함하는지 몰라 더했다(보수 쪽)"
     names:
-      VOUT_NOM: {value: 3.3, source: "품번 TLV75533 = 고정 3.3V"}
+      VOUT_NOM: {value: 3.3, kind: typ, source: "품번 TLV75533 = 고정 3.3V"}
       ACC: {mpn: TLV75533PDQNR, row: vout_acc_1v, col: min}
       LOADREG: {mpn: TLV75533PDQNR, row: loadreg_dqn, col: typ}
-      IOUT: {value: 0.355, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p28 표 Wi-Fi TX 802.11b 1Mbps @20.5dBm 피크 355mA (runtime.md도 같은 값)"}
+      IOUT: {value: 0.355, kind: typ, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p28 표 Wi-Fi TX 802.11b 1Mbps @20.5dBm 피크 355mA (runtime.md도 같은 값)"}
       LINEREG: {mpn: TLV75533PDQNR, row: line_reg, col: typ, scale: 0.001}
-      VDD_MIN: {value: 3.0, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p27 권장 동작 조건 VDD33 MIN 3.0V"}
+      VDD_MIN: {value: 3.0, kind: min, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p27 권장 동작 조건 VDD33 MIN 3.0V"}
     expr: "VOUT_NOM*(1+ACC/100) - LOADREG*IOUT - LINEREG"
     compare: ge
     limit: "VDD_MIN"
@@ -184,10 +203,10 @@ checks:
     basis: R4
     what: "VDD_ESP32 상한 ≤ ESP32 VDD33 최대 3.6V. 입력 변동은 typ — 전형값 사용. 시작 오버슈트는 넣지 않음(u5_r3_ramp 근거 없음)"
     names:
-      VOUT_NOM: {value: 3.3, source: "품번 TLV75533 = 고정 3.3V"}
+      VOUT_NOM: {value: 3.3, kind: typ, source: "품번 TLV75533 = 고정 3.3V"}
       ACCMAX: {mpn: TLV75533PDQNR, row: vout_acc_1v, col: max}
       LINEREG: {mpn: TLV75533PDQNR, row: line_reg, col: typ, scale: 0.001}
-      VDD_MAX: {value: 3.6, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p27 권장 동작 조건 VDD33 MAX 3.6V"}
+      VDD_MAX: {value: 3.6, kind: max, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p27 권장 동작 조건 VDD33 MAX 3.6V"}
     expr: "VOUT_NOM*(1+ACCMAX/100) + LINEREG"
     compare: le
     limit: "VDD_MAX"
@@ -201,12 +220,12 @@ checks:
     basis: R4
     what: "배터리 3.0V(드롭아웃)에서 VDD_ESP32 ≥ 3.0V. VOUT = VBAT − BATFET 강하 − VDO×(IOUT/0.5A) (VDO는 전류에 비례, ds p15). 비드 B1 DCR·다른 부하의 BATFET 전류는 몰라 뺐다(빼면 유리한 쪽 — 위반이 더 커질 뿐)"
     names:
-      VIN_MIN: {value: 3.0, source: "spec.yaml power.input_range.min_V 3.0"}
-      RON_BAT: {value: 0.14, source: "BQ25185 SLUSF65B p7 RON_BAT MAX 140mΩ (VBAT=4.5V, 400mA 조건)"}
-      IOUT: {value: 0.355, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p28 TX 피크 355mA"}
+      VIN_MIN: {value: 3.0, kind: circuit, source: "spec.yaml power.input_range.min_V 3.0"}
+      RON_BAT: {value: 0.14, kind: max, source: "BQ25185 SLUSF65B p7 RON_BAT MAX 140mΩ (VBAT=4.5V, 400mA 조건)"}
+      IOUT: {value: 0.355, kind: typ, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p28 TX 피크 355mA"}
       VDO: {mpn: TLV75533PDQNR, row: vdo_125_3v3, col: max, scale: 0.001}
-      IOUT_VDO: {value: 0.5, source: "extract.yaml vdo_125_3v3 조건 IOUT=500mA (ds p6)"}
-      VDD_MIN: {value: 3.0, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p27 VDD33 MIN 3.0V"}
+      IOUT_VDO: {value: 0.5, kind: typ, source: "extract.yaml vdo_125_3v3 조건 IOUT=500mA (ds p6)"}
+      VDD_MIN: {value: 3.0, kind: min, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p27 VDD33 MIN 3.0V"}
     expr: "VIN_MIN - RON_BAT*IOUT - VDO*IOUT/IOUT_VDO"
     compare: ge
     limit: "VDD_MIN"
@@ -221,7 +240,7 @@ checks:
     basis: R4
     what: "부하 피크 ≤ 권장 출력 전류 500mA"
     names:
-      IOUT: {value: 0.355, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p28 TX 피크 355mA"}
+      IOUT: {value: 0.355, kind: typ, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p28 TX 피크 355mA"}
       IMAX: {mpn: TLV75533PDQNR, row: iout_roc, col: max, scale: 0.001}
     expr: "IOUT"
     compare: le
@@ -237,7 +256,7 @@ checks:
     what: "LDO 권장 최대 출력 ≥ ESP32 모듈이 요구하는 외부 전원 공급 능력 0.5A (여유 0)"
     names:
       IMAX: {mpn: TLV75533PDQNR, row: iout_roc, col: max, scale: 0.001}
-      I_REQ: {value: 0.5, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p27 IVDD 'Current delivered by external power supply' MIN 0.5A"}
+      I_REQ: {value: 0.5, kind: min, source: "ESP32-S3-MINI-1U-N4R2 데이터시트 p27 IVDD 'Current delivered by external power supply' MIN 0.5A"}
     expr: "IMAX"
     compare: ge
     limit: "I_REQ"
@@ -252,7 +271,7 @@ checks:
     basis: R4
     what: "EN 최저 전압(VDD_SYS 하한) ≥ VHI 최소 1.0V"
     names:
-      VEN_MIN: {value: 3.0, source: "EN = VDD_SYS(넷리스트), 하한 spec.yaml input_range 3.0V"}
+      VEN_MIN: {value: 3.0, kind: circuit, source: "EN = VDD_SYS(넷리스트), 하한 spec.yaml input_range 3.0V"}
       VHI: {mpn: TLV75533PDQNR, row: vhi, col: min}
     expr: "VEN_MIN"
     compare: ge
@@ -267,7 +286,7 @@ checks:
     basis: R4
     what: "CIN 공칭 ≥ 권장 1µF (여유 0)"
     names:
-      CIN: {value: 1, source: "회로도 C1 1uF (Net-(U5-IN)–GND)"}
+      CIN: {value: 1, kind: circuit, source: "회로도 C1 1uF (Net-(U5-IN)–GND)"}
       CIN_MIN: {mpn: TLV75533PDQNR, row: cin_roc, col: min}
     expr: "CIN"
     compare: ge
@@ -282,9 +301,9 @@ checks:
     basis: R4
     what: "CIN 실효(데이터시트의 일반 50% 감소) > 0.47µF. 실제 DC 바이어스 감소는 품번이 없어 모름"
     names:
-      CIN: {value: 1, source: "회로도 C1 1uF"}
-      DERATE: {value: 50, source: "ref.yaml cap_derate (ds p15 'derate ceramic capacitors by 50%')"}
-      CEFF_MIN: {value: 0.47, source: "ref.yaml cap_effective_min (ds p3)"}
+      CIN: {value: 1, kind: circuit, source: "회로도 C1 1uF"}
+      DERATE: {mpn: TLV75533PDQNR, guideline: cap_derate, field: typ}
+      CEFF_MIN: {mpn: TLV75533PDQNR, guideline: cap_effective_min, field: min}
     expr: "CIN*(1-DERATE/100)"
     compare: ge
     limit: "CEFF_MIN"
@@ -299,9 +318,9 @@ checks:
     basis: R4
     what: "COUT 실효(50% 감소) ≥ 0.47µF (안정 조건 cout_min_stability, cap_effective_min)"
     names:
-      COUT: {value: 10.111, source: "회로도 C2 10uF + C3 100nF + C4 10nF + C5 1nF (VDD_ESP32)"}
-      DERATE: {value: 50, source: "ref.yaml cap_derate (ds p15)"}
-      CEFF_MIN: {value: 0.47, source: "ref.yaml cap_effective_min (ds p3)"}
+      COUT: {value: 10.111, kind: circuit, source: "회로도 C2 10uF + C3 100nF + C4 10nF + C5 1nF (VDD_ESP32)"}
+      DERATE: {mpn: TLV75533PDQNR, guideline: cap_derate, field: typ}
+      CEFF_MIN: {mpn: TLV75533PDQNR, guideline: cap_effective_min, field: min}
     expr: "COUT*(1-DERATE/100)"
     compare: ge
     limit: "CEFF_MIN"
@@ -315,7 +334,7 @@ checks:
     basis: R4
     what: "COUT ≤ 권장 최대 200µF (이 시트 안의 캐패시터만 — 모듈 안쪽·다른 시트 캐패시터는 모름)"
     names:
-      COUT: {value: 10.111, source: "회로도 C2~C5 합 (VDD_ESP32)"}
+      COUT: {value: 10.111, kind: circuit, source: "회로도 C2~C5 합 (VDD_ESP32)"}
       COUT_MAX: {mpn: TLV75533PDQNR, row: cout_roc, col: max}
     expr: "COUT"
     compare: le
@@ -330,9 +349,9 @@ checks:
     basis: R4
     what: "대기 전류 예산(runtime.md)에 넣은 IGND ≥ 최악 IQ. 최악은 온도 칸(표 최대 40µA)과 입력 전압(드롭아웃에서 IQ 상승, 그림 5-19) 중 큰 쪽"
     names:
-      IGND_BUDGET: {value: 25, source: "projects/interview-test/02-PCB/05-Datasheet/_listing_pthaus_261211/runtime.md 대기 전류 표 'TLV75533 IGND 25 µA typ'"}
+      IGND_BUDGET: {value: 25, kind: typ, source: "projects/interview-test/02-PCB/05-Datasheet/_listing_pthaus_261211/runtime.md 대기 전류 표 'TLV75533 IGND 25 µA typ'"}
       IGND_MAX: {mpn: TLV75533PDQNR, row: ignd_125, col: max}
-      IQ_DROPOUT: {value: 285, source: "ds p10 Figure 5-19 IQ vs VIN (VOUT=3.3V, IOUT=0, 전형 곡선) 125°C 곡선 최고점 약 285µA(VIN 약 3.2V) — 그림을 눈으로 읽은 근사(눈금 50µA, ±10µA). 같은 그림 VIN 3.0V에서 약 170(−40°C)·215(25°C)·275µA(125°C). 표에는 드롭아웃 IQ 값이 없다"}
+      IQ_DROPOUT: {value: 285, kind: curve, source: "ds p10 Figure 5-19 IQ vs VIN (VOUT=3.3V, IOUT=0, 전형 곡선) 125°C 곡선 최고점 약 285µA(VIN 약 3.2V) — 그림을 눈으로 읽은 근사(눈금 50µA, ±10µA). 같은 그림 VIN 3.0V에서 약 170(−40°C)·215(25°C)·275µA(125°C). 표에는 드롭아웃 IQ 값이 없다"}
     expr: "IGND_BUDGET"
     compare: ge
     limit: "max(IGND_MAX, IQ_DROPOUT)"
@@ -343,10 +362,10 @@ checks:
   # ================= U8 (VDD_AUDIO) =================
   - {id: u8_r1_vin_absmax, part: U8, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압 ≤ 절대 최대 6.0V", ref: {mpn: TLV75533PDQNR, row: vin_absmax},
-     observed: "VDD_SYS 3.0~4.59V (비드 B2 뒤)", observed_source: "u5_r1_vin_absmax와 같음"}
+     observed_min: 3.0, observed_max: 4.59, observed_source: "VDD_SYS(비드 B2 뒤); 값과 한계는 u5_r1_vin_absmax와 같음"}
   - {id: u8_r1_vin_roc, part: U8, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: pass,
      what: "IN 전압 1.45~5.5V", ref: {mpn: TLV75533PDQNR, row: vin_roc},
-     observed: "3.0~4.59V", observed_source: "u5_r1_vin_absmax와 같음"}
+     observed_min: 3.0, observed_max: 4.59, observed_source: "u5_r1_vin_absmax와 같음"}
   - {id: u8_r1_ven, part: U8, mpn: TLV75533PDQNR, class: rating, basis: R1, verdict: no_basis,
      what: "EN 전압 ≤ 6.0V(절대 최대)·5.5V(권장)", ref: {mpn: TLV75533PDQNR, row: ven_roc},
      note: "EN은 계층 라벨 PWR_CTRL_AUDIO로 시트 밖에서 구동되는데 루트 시트에 다른 시트가 없어 구동원이 없다. 구동원의 전압 근거 없음 (R2 100K 풀다운만 있음)"}
@@ -360,30 +379,42 @@ checks:
   - {id: u8_r1_tj, part: U8, mpn: TLV75533PDQNR, class: power, basis: R1, verdict: no_basis,
      what: "TJ ≤ 125°C", ref: {mpn: TLV75533PDQNR, row: tj_roc},
      note: "부하·주변 온도 미정"}
-  - {id: u8_r2_cin, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
+  # 판정 바뀜(2026-12-16): 아래 R2의 pass는 모두 no_basis. U8은 부하가 미정이라 IOUT·열 조건을 다루는 통과 항목이 없다.
+  - {id: u8_r2_cin, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: true,
      what: "CIN 1µF", ref: {mpn: TLV75533PDQNR, typical: fig7_4, part: CIN},
-     observed: "C6 1uF, Net-(U8-IN)–GND", observed_source: "넷리스트"}
-  - {id: u8_r2_cout, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: false,
+     at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
+     observed: "C6 1uF, Net-(U8-IN)–GND", observed_source: "넷리스트",
+     note: "개정 전 pass. 연결·값은 전형과 같으나 조건이 전형 밖: 부하 과도는 u8_r3_cin_load_transient가 근거 없음(부하 미정), 온도는 u8_r3_cap_dielectric 근거 없음. 공칭·실효 값만 u8_r4_cin_nom·u8_r4_cin_eff(통과) — 받침이 모자라 근거 없음"}
+  - {id: u8_r2_cout, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: false,
      what: "COUT 1µF", ref: {mpn: TLV75533PDQNR, typical: fig7_4, part: COUT},
+     at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
      observed: "C7 10uF + C8 100nF + C9 10nF + C10 1nF = 10.111µF", observed_source: "넷리스트 VDD_AUDIO",
-     note: "전형과 다름. u8_r4_cout_eff·u8_r4_cout_max로 판정해 통과"}
+     note: "개정 전 pass. 전형과 다름(값이 큼). VIN·부하는 u8_r4_cout_eff·u8_r4_cout_max(통과)가 다루나 온도는 u8_r3_cap_dielectric 근거 없음 — 받침이 모자라 근거 없음"}
   - {id: u8_r2_in, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: violation, same: false,
      what: "IN은 전원에 직접", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: IN},
+     at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
      observed: "VDD_SYS → B2 120R 비드 → IN", observed_source: "넷리스트",
      note: "u8_r3_supply_direct와 같은 판정"}
-  - {id: u8_r2_en, part: U8, mpn: TLV75533PDQNR, class: setting, basis: R2, verdict: pass, same: true,
+  - {id: u8_r2_en, part: U8, mpn: TLV75533PDQNR, class: setting, basis: R2, verdict: no_basis, same: false,
      what: "EN은 ON/OFF 제어", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: EN},
+     at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
      observed: "EN = PWR_CTRL_AUDIO 제어 신호 + R2 100K 풀다운(기본 꺼짐)", observed_source: "넷리스트",
-     note: "형태는 전형과 같다. 구동원·전압은 u8_r1_ven 근거 없음"}
-  - {id: u8_r2_out, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
+     note: "개정 전 pass, same: true. 제어 신호로 켜고 끄는 형태는 같으나 R2 100kΩ 풀다운이 전형 회로에 없어 same: false(꺼짐 쪽은 u8_r4_en_low 통과). 구동원·켜짐 전압은 u8_r1_ven 근거 없음, VIN 범위에서 EN > VIN 여부도 u8_r3_en_above_vin 근거 없음 — 받침이 모자라 근거 없음"}
+  - {id: u8_r2_out, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: true,
      what: "OUT은 부하와 COUT", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: OUT},
-     observed: "OUT = VDD_AUDIO", observed_source: "넷리스트"}
-  - {id: u8_r2_gnd, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: pass, same: true,
+     at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
+     observed: "OUT = VDD_AUDIO", observed_source: "넷리스트",
+     note: "개정 전 pass. 연결은 전형과 같다. 부하가 미정이라 부하 전류·레일 범위를 다루는 u8_r1_iout·u8_r3_dropout_bat가 근거 없음 — 받침 없음"}
+  - {id: u8_r2_gnd, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R2, verdict: no_basis, same: true,
      what: "GND", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: GND},
-     observed: "U8.2 = GND", observed_source: "넷리스트"}
-  - {id: u8_r2_pad, part: U8, mpn: TLV75533PDQNR, class: power, basis: R2, verdict: pass, same: true,
+     at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
+     observed: "U8.2 = GND", observed_source: "넷리스트",
+     note: "개정 전 pass. u5_r2_gnd와 같은 이유 — 전형 조건 밖에서 GND 핀을 다루는 R3·R4 항목이 없음"}
+  - {id: u8_r2_pad, part: U8, mpn: TLV75533PDQNR, class: power, basis: R2, verdict: no_basis, same: true,
      what: "열 패드는 GND", ref: {mpn: TLV75533PDQNR, typical: fig7_4, pin: PAD},
-     observed: "U8.5(PAD) = GND", observed_source: "넷리스트"}
+     at: {VIN: [3.0, 4.59], IOUT: [0, 500], TA: [-40, 125]},
+     observed: "U8.5(PAD) = GND", observed_source: "넷리스트",
+     note: "개정 전 pass. 열 조건은 u8_r1_tj·u5_r3_thermal_pad가 근거 없음 — 받침 없음"}
   - {id: u8_r3_supply_direct, part: U8, mpn: TLV75533PDQNR, class: rail, basis: R3, verdict: violation,
      what: "저출력 임피던스 전원을 IN에 직접", ref: {mpn: TLV75533PDQNR, guideline: supply_direct},
      observed: "VDD_SYS와 IN 사이 120R 비드 B2, 비드 뒤 IN 쪽 C6 1uF 하나", observed_source: "넷리스트",
@@ -427,7 +458,7 @@ checks:
     what: "구동원이 꺼졌을 때 R2 풀다운으로 EN ≤ VLO 최대 0.3V. IEN은 typ만(EN=5.5V 조건) — 전형값 사용"
     names:
       IEN: {mpn: TLV75533PDQNR, row: ien, col: typ, scale: 1.0e-9}
-      R2: {value: 100000, source: "회로도 R2 100K (PWR_CTRL_AUDIO–GND)"}
+      R2: {value: 100000, kind: circuit, source: "회로도 R2 100K (PWR_CTRL_AUDIO–GND)"}
       VLO: {mpn: TLV75533PDQNR, row: vlo, col: max}
     expr: "IEN*R2"
     compare: le
@@ -443,7 +474,7 @@ checks:
     basis: R4
     what: "CIN 공칭 ≥ 1µF (여유 0)"
     names:
-      CIN: {value: 1, source: "회로도 C6 1uF (Net-(U8-IN)–GND)"}
+      CIN: {value: 1, kind: circuit, source: "회로도 C6 1uF (Net-(U8-IN)–GND)"}
       CIN_MIN: {mpn: TLV75533PDQNR, row: cin_roc, col: min}
     expr: "CIN"
     compare: ge
@@ -458,9 +489,9 @@ checks:
     basis: R4
     what: "CIN 실효(50% 감소) > 0.47µF"
     names:
-      CIN: {value: 1, source: "회로도 C6 1uF"}
-      DERATE: {value: 50, source: "ref.yaml cap_derate (ds p15)"}
-      CEFF_MIN: {value: 0.47, source: "ref.yaml cap_effective_min (ds p3)"}
+      CIN: {value: 1, kind: circuit, source: "회로도 C6 1uF"}
+      DERATE: {mpn: TLV75533PDQNR, guideline: cap_derate, field: typ}
+      CEFF_MIN: {mpn: TLV75533PDQNR, guideline: cap_effective_min, field: min}
     expr: "CIN*(1-DERATE/100)"
     compare: ge
     limit: "CEFF_MIN"
@@ -475,9 +506,9 @@ checks:
     basis: R4
     what: "COUT 실효(50% 감소) ≥ 0.47µF"
     names:
-      COUT: {value: 10.111, source: "회로도 C7 10uF + C8 100nF + C9 10nF + C10 1nF (VDD_AUDIO)"}
-      DERATE: {value: 50, source: "ref.yaml cap_derate (ds p15)"}
-      CEFF_MIN: {value: 0.47, source: "ref.yaml cap_effective_min (ds p3)"}
+      COUT: {value: 10.111, kind: circuit, source: "회로도 C7 10uF + C8 100nF + C9 10nF + C10 1nF (VDD_AUDIO)"}
+      DERATE: {mpn: TLV75533PDQNR, guideline: cap_derate, field: typ}
+      CEFF_MIN: {mpn: TLV75533PDQNR, guideline: cap_effective_min, field: min}
     expr: "COUT*(1-DERATE/100)"
     compare: ge
     limit: "CEFF_MIN"
@@ -491,7 +522,7 @@ checks:
     basis: R4
     what: "COUT ≤ 200µF (이 시트 안의 캐패시터만)"
     names:
-      COUT: {value: 10.111, source: "회로도 C7~C10 합 (VDD_AUDIO)"}
+      COUT: {value: 10.111, kind: circuit, source: "회로도 C7~C10 합 (VDD_AUDIO)"}
       COUT_MAX: {mpn: TLV75533PDQNR, row: cout_roc, col: max}
     expr: "COUT"
     compare: le

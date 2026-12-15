@@ -92,3 +92,58 @@ blocks:
 | `refs` | 자리표시자를 쓴 부품 번호 |
 | `conditions` | 사용 조건 (예: `vin`, `iout`) |
 | `reason` | 이 부품이 필요한 이유 |
+
+## 5. `sch_verdict.yaml` — 회로 검증 판정 (`sch-verify`가 쓰고 `sch_verdict.py`가 검사)
+
+`sch-verify`는 KiCad 파일을 읽기만 하고 이 파일을 쓴다. 판정 값은 데이터시트 PDF의 그 쪽에서 직접 읽는다. `specs/<mpn>.yaml`은 데이터시트를 찾는 데만 쓰고 판정 근거로 쓰지 않는다. 데이터시트가 없으면 `pass`가 아니라 `unknown`이다.
+
+```yaml
+req_id: R-20261215-0009
+root: 02-PCB/04-Project/interview-test/interview-test.kicad_sch   # 프로젝트 폴더 기준
+scope: all            # all | nets (재검증). nets이면 아래 nets에 바뀐 넷 이름
+nets: []
+hashes:
+  before: {interview-test.kicad_sch: "<sha256>", Power.kicad_sch: "<sha256>"}
+  after:  {interview-test.kicad_sch: "<sha256>", Power.kicad_sch: "<sha256>"}
+items:
+  - id: V001
+    block: charger_bq25185
+    kind: calc          # typical | rating | calc | spice | pin | erc | rule
+    target: "R11 (ISET) 충전 전류"
+    expected: "ICHG = KISET/RISET, KISET 300 (285~315)"
+    actual: "910R → 330mA (313~346mA)"
+    result: pass        # pass | fail | unknown
+    basis:
+      - {doc: SLUSF65B, page: 12, file: 02-PCB/05-Datasheet/BQ25185DLHR/Charger_TexasInstruments_BQ25185DLHR.pdf}
+    files: []           # spice: deck·결과 파일, erc/rule: sch_check.json
+    note: ""
+    need: ""            # unknown일 때 필요한 자료
+summary: {pass: 1, fail: 0, unknown: 0}
+verdict: pass           # fail·unknown이 하나라도 있으면 fail
+notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 모델이 암호화되어 사용 불가, <주소>"). 검사하지 않음
+```
+
+| 키 | 설명 |
+|---|---|
+| `hashes.before/after` | 검증 전후 `*.kicad_sch`·`*.kicad_pcb`·`*.kicad_pro`·`sym-lib-table`의 `{프로젝트 폴더 기준 상대 경로: sha256}`. `python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더>`가 낸다 |
+| `items[].kind` | `typical` 전형 회로, `rating` 절대 최대 정격, `calc` 계산, `spice` 시뮬레이션, `pin` 핀 기능, `erc` ERC, `rule` 규칙 |
+| `items[].basis` | `doc` 문서 번호, `page` 쪽 번호(정수 또는 `"7, 12"`), `file` 데이터시트 PDF (`base` 기준 상대 경로) |
+| `items[].files` | `spice`: deck·결과 파일. `erc`·`rule`: `sch_check.json`. `base` 기준 상대 경로 |
+| `items[].need` | `result: unknown`일 때 필요한 자료 |
+| `notes` | 선택 항목. 판정에 영향 없는 메모 목록. 최상위·항목의 알 수 없는 추가 키는 모두 무시한다 |
+
+실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일을 못 읽거나 YAML 오류.
+
+`check`가 문제로 잡는 것 (9가지):
+
+1. 최상위 필수 키(`req_id, root, scope, hashes, items, summary, verdict`) 누락, `items`가 비었음.
+2. `result`·`kind`·`scope`·`verdict`가 위 값이 아님, `id` 중복.
+3. `kind`가 `typical|rating|calc|pin`이고 `result`가 `pass` 또는 `fail`인데 `basis`가 비었음, `doc`이 비었음, `page`가 없음(빈 문자열 불가), `file`이 `base` 아래에 없음.
+4. `kind: spice|erc|rule`인데 `files`가 비었거나 없는 파일.
+5. `result: unknown`인데 `need`가 비었음.
+6. `expected` 또는 `actual`이 비었음 (`unknown` 제외).
+7. `summary` 개수가 `items`와 다름. `verdict: pass`인데 `fail`·`unknown`이 있음. `fail`·`unknown`이 없는데 `verdict: fail`.
+8. `hashes.before`와 `hashes.after`가 다름("검증 중 파일이 바뀜"). `--project-dir`를 주면 지금 디스크의 해시와 `after`도 비교.
+9. `scope: nets`인데 `nets`가 비었음.
+
+형식이 어긋난 입력(`items`가 목록이 아님 등)은 예외 없이 문제 문장으로 보고한다.

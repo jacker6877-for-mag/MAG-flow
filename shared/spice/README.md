@@ -229,3 +229,13 @@ wrdata out.txt v(out) ; 산출물 파일
 - `out_dir`는 비어 있어야 한다(`.spiceinit`만 있는 것은 빈 것으로 본다). 예전 결과를 성공으로 오인하지 않기 위해서다.
 - ngspice는 작업 폴더의 `.spiceinit`을 읽는다. 작업 폴더가 `out_dir`이므로 모델의 `spiceinit`은 `out_dir/.spiceinit`에 써야 하고, `--spiceinit` 옵션이 실행 전에 대신 써 준다.
 - `ok: true`는 종료 코드 0, 로그에 오류 낱말 없음, 산출물 파일 있음을 모두 만족할 때만이다.
+
+## 쓰임과 알려진 결함 (2026-12-15)
+
+이 폴더의 데이터시트 모델과 `spice_model.py`의 status는 **회로 통과의 근거로 쓰지 않는다**(설계 `docs/superpowers/specs/2026-12-15-sch-verify-proof-design.md` 11장). 보조 시뮬레이션에 모델이 필요할 때만 쓴다. 검수 형식은 더 고치지 않는다. 최종 검토가 재현한 미수정 결함:
+
+1. `expect.curve`의 `x`·`y`가 회로 조건(`vars`)과 묶여 있지 않아, 다른 지점을 읽게 하면 틀린 측정이 일치로 나온다.
+2. `ds_conflict`의 상대 출처(줄·곡선 점)를 마음대로 고를 수 있다.
+3. `undefined` 표시를 정의가 분명한 줄에도 붙일 수 있고, 기록에는 개수만 남는다.
+4. `--class` 없는 `status`와 `check`의 종료 코드는 `limited`·`input_only` 분류가 있어도 pass(0)를 낸다.
+5. behavior 식의 "이름 둘 이상" 규칙은 형식만 본다(`A - A + B`도 통과). 넣은 값을 되읽는 항목이 동작 재현으로 셈될 수 있다.

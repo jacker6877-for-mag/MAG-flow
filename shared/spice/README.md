@@ -79,6 +79,70 @@ check: null               # spice_model.py check만 쓴다
 
 lint는 `model.lib` 본문에 직접 쓴 숫자를 검사하지 않는다. 모델 검수자는 본문을 읽고, 0·1이나 명시한 수렴 보조값이 아닌 모든 숫자가 선언된 파라미터를 통해서만 들어오는지 확인해야 한다.
 
+#### `checks.yaml` — 검수 항목
+```yaml
+checks:
+  - id: dropout_500mA
+    kind: behavior          # input | behavior
+    graph: false            # 그래프에서 옮긴 값이면 true
+    deck: checks/dropout.cir
+    corner: {RDO: max}      # 또는 "typ" | "min" | "max"
+    vars: {ILOAD: 0.5}      # 회로 틀의 {ILOAD} 자리에 들어간다
+    measure: vdo            # 로그의 "vdo = <숫자>" 줄
+    expect: {row: vdo_500, col: max}     # 또는 {value: 0.215} — value는 graph: true 일 때만
+    scale: 0.001            # 기대값에 곱한다 (표 mV → 측정 V). 없으면 1
+    compare: le             # eq | le | ge
+    tol_pct: 5              # eq: |측정-기대| ≤ 기대의 5%. le/ge: 그만큼 여유를 준다
+    official_deck: checks/dropout_official.cir   # 선택. 공식 모델로 같은 측정
+```
+- `kind`: `input`은 표의 숫자를 그대로 넣은 값이 맞게 들어갔는지(증명으로 세지 않음), `behavior`는 여러 값이 얽힌 동작(검수의 본체). `behavior`가 0개면 검수는 실패다.
+- `id`는 파일 안에서 유일하고 폴더 이름으로 쓸 수 있는 글자(`영숫자 _ . -`)만.
+- `corner`: 고른 칸이 `null`인 파라미터는 `typ`를 쓴다. `typ`도 없으면 문제로 보고하고 실행하지 않는다. dict에 없는 파라미터는 `typ`.
+- `expect`: `{row, col}`은 `extract.yaml`의 표 줄 id와 `min|typ|max` 중 값이 있는 칸. `{value}`는 `graph: true`일 때만(그래프에서 옮긴 값).
+- 허용 폭은 `|기대값| × tol_pct/100`. `eq`: `|측정-기대| ≤ 폭`, `le`: `측정 ≤ 기대+폭`, `ge`: `측정 ≥ 기대-폭`.
+- 항목 하나라도 형식이 틀리면(위 규칙, `deck` 파일 없음 등) 아무것도 실행하지 않는다.
+
+#### 회로 틀 (`checks/*.cir`)
+일반 ngspice 파일에 자리표시 세 가지를 쓴다. 이 셋 말고 다른 중괄호(`{R1*2}` 같은 ngspice 식)는 건드리지 않는다.
+- `{MODEL}` → `../model.lib`. 도구가 `work/<id>/`에 `model.lib`를 복사하고 `work/<id>/out/`에서 ngspice를 돌리므로 상대 경로다(저장소 경로의 공백 문제를 피한다. 절대 경로를 쓰지 않는다).
+- `{PARAMS}` → 고른 코너의 `이름=값 …` (예: `VOUT_NOM=3.3 VOUT_ACC=0 RDO=0.65`). X 줄 끝에 둔다. ngspice 47에서 `X1 … SUB R1=3000`과 `X1 … SUB params: R1=3000` 둘 다 동작함을 확인했다.
+- `{vars의 이름}` → 그 값. `vars`에 있는데 틀에 그 자리가 없으면 그 항목은 `error`. 반대로 틀에 자리가 있는데 `vars`에 없으면 ngspice가 정의 안 된 파라미터로 실패해 `error`가 된다.
+
+틀은 측정값을 로그에 `이름 = 값`으로 남기고, 파일도 하나 이상 써야 한다(`spice_run.run`은 산출물이 없으면 실패로 본다). 실제 ngspice 47로 확인한 형태:
+```
+* 분압 검수 (DC)
+.include {MODEL}
+V1 in 0 dc {VIN}
+X1 in 0 out DIV_DS {PARAMS}
+.control
+op
+let vout = v(out)
+print vout           ; 로그에 "vout = 1.650000e+00"
+wrdata out.txt v(out) ; 산출물 파일
+.endc
+.end
+```
+과도 해석은 `.control` 안에서 `tran 1u 20u` / `meas tran vfin find v(out) at=15u`(로그에 `vfin = 1.65000e+00`) / `write out.raw`. 측정 이름은 `checks.yaml`의 `measure`와 같게 쓴다. 도구는 로그에서 `^\s*<measure>\s*=\s*<숫자>`(대소문자 무시)의 마지막 것을 읽는다.
+
+#### `check` — `python scripts/spice_model.py check <ds 폴더> --work <폴더>`
+1. `lint` 문제가 있거나, `checks.yaml`이 없거나 비었거나, 형식 문제나 `behavior` 0개면 실행하지 않고 실패(`problems`에 이유).
+2. 항목마다 `work/<id>/`(있으면 `<id>_2`, `_3` …)에 `model.lib` 복사본과 자리표시를 바꾼 `deck.cir`를 쓰고 `work/<id>/out/`에서 실행한다. 모델의 `spiceinit`이 있으면 `out/.spiceinit`.
+3. 결과 `status`: `match` | `mismatch`(측정값이 표와 어긋남) | `error`(ngspice 실패·수렴 실패·측정값 없음 — `detail`에 이유). 어긋남과 실행 오류는 구분된다.
+4. 모든 항목이 `match`일 때만 통과다. `input` 항목의 `mismatch`·`error`도 실패다(값을 잘못 옮겼거나 핀이 틀렸다는 뜻).
+5. `model.yaml`의 `check`에 `{result: pass|fail, date, behavior: {total, match}, input: {total, match}, sha256: {...}}`를 쓴다. 해시 대상은 `extract.yaml`, `model.lib`, `checks.yaml`, `checks/` 아래 모든 파일(줄 끝은 `\n`으로 맞춰 계산), 그리고 `model.yaml`에서 `check`를 뺀 내용(`model.yaml#body`). `model.yaml`은 PyYAML로 다시 쓰므로 **주석은 사라진다**(값과 키 순서는 유지).
+6. 결과는 JSON으로 출력. 종료 코드 0 통과, 1 실패, 2 폴더·파일을 못 읽음.
+
+**`check` 기록은 도구만 쓴다. 손으로 고치지 않는다. `status`가 `pass`가 아닌 모델은 회로 증명에 쓰지 않는다.**
+
+#### `status` — `python scripts/spice_model.py status <ds 폴더>`
+한 낱말 출력: `none`(검수 기록 없음) | `pass` | `fail` | `stale`(기록 뒤에 위 해시 대상 중 하나라도 바뀜 — `model.lib` 한 글자, 회로 틀, `limits` 수정 등). `check.date`만 바꾸거나 줄 끝만 바뀐 것은 `stale`이 아니다. 종료 코드 `pass`면 0, 아니면 1.
+
+#### `crosscheck` — `python scripts/spice_model.py crosscheck <ds 폴더> --work <폴더>`
+`official_deck`이 있는 항목만, 데이터시트 모델(모든 파라미터 `typ`)과 공식 모델(`spice_run.py register`로 등록한 `source.yaml`)로 각각 돌려 `diff_pct = (ds-official)/official*100`을 표로 출력한다.
+- `official_deck`에서 `{MODEL}`은 `../<공식 모델 파일 이름>`(그 파일을 실행 폴더에 복사), `{PARAMS}`는 빈 글자, `vars`는 같게 들어간다. 공식 모델의 `spiceinit`은 `out/.spiceinit`에 쓴다. 실행 폴더는 `work/<id>_ds/`, `work/<id>_official/`.
+- 공식 모델이 없거나 파일이 없으면 `건너뜀: 공식 모델 없음`. 한쪽이 실패하면 그 항목 `diff_pct`는 비고 `detail`에 이유.
+- 참고용이다. 검수(`check`) 결과와 `status`에 영향을 주지 않고, 종료 코드는 항상 0(못 읽으면 2).
+
 ## 명령
 - 등록: `python scripts/spice_run.py register --mpn <mpn> --file <모델> --url <주소> [--official] [--spiceinit "<한 줄>"]`
 - 조회: `python scripts/spice_run.py find <mpn> [--kind official|datasheet]` (기본 `official`, 없으면 종료 코드 1). `datasheet`는 `ds/model.yaml` 내용에 `path`(`ds/model.lib`)와 `dir`(`ds` 폴더)을 더해 돌려준다.

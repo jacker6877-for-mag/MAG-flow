@@ -186,5 +186,262 @@ class LintTest(unittest.TestCase):
         self.assertEqual(run(Path(self.tmp) / "없음").returncode, 2)
 
 
+DECK = ".include {MODEL}\nV1 in 0 dc 5\nI1 out 0 dc {ILOAD}\nX1 in 0 in out X_DS {PARAMS}\n.control\nop\nprint vdo\n.endc\n.end\n"
+VNOM_DECK = ".include {MODEL}\nV1 in 0 dc 5\nX1 in 0 in out X_DS {PARAMS}\n.control\nop\nprint vout\n.endc\n.end\n"
+
+
+def good_checks():
+    return {"checks": [
+        {"id": "dropout", "kind": "behavior", "graph": False, "deck": "checks/dropout.cir", "corner": {"RDO": "max"},
+         "vars": {"ILOAD": 0.5}, "measure": "vdo", "expect": {"row": "vdo_500", "col": "typ"}, "scale": 0.001,
+         "compare": "le", "tol_pct": 5},
+        {"id": "vnom", "kind": "input", "graph": False, "deck": "checks/vnom.cir", "corner": "typ",
+         "measure": "vout", "expect": {"row": "vout_nom", "col": "typ"}, "compare": "eq", "tol_pct": 1},
+    ]}
+
+
+def make_checked(tmp, checks=None, **kw):
+    """make()에 checks.yaml과 회로 틀 두 개를 더한다. checks는 고칠 함수 또는 통째로 바꿀 값."""
+    d = make(tmp, **kw)
+    c = good_checks()
+    if callable(checks):
+        checks(c)
+    elif checks is not None:
+        c = checks
+    (d / "checks.yaml").write_text(yaml.safe_dump(c, allow_unicode=True), encoding="utf-8")
+    (d / "checks").mkdir(exist_ok=True)
+    (d / "checks" / "dropout.cir").write_text(DECK, encoding="utf-8")
+    (d / "checks" / "vnom.cir").write_text(VNOM_DECK, encoding="utf-8")
+    return d
+
+
+def fake_run(values, calls=None):
+    """가짜 spice_run.run. values는 {측정 이름: 값} 또는 deck 글을 받아 그것(또는 run 결과 dict)을 돌려주는 함수."""
+    calls = [] if calls is None else calls
+
+    def run(deck, out_dir, cmd=None, timeout=600):
+        text = Path(deck).read_text(encoding="utf-8")
+        calls.append(text)
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        v = values(text) if callable(values) else values
+        if "ok" in v:
+            return v
+        return {"ok": True, "errors": [], "log": "".join(f"{k} = {x}\n" for k, x in v.items()), "outputs": []}
+    run.calls = calls
+    return run
+
+
+OK_VALUES = {"vdo": 0.2, "vout": 3.3}
+
+
+class CheckTest(unittest.TestCase):
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._t.name)
+        self.addCleanup(self._t.cleanup)
+        (self.tmp / "ds").mkdir()
+        self.ds, self.work = self.tmp / "ds", self.tmp / "work"
+
+    def check(self, values=OK_VALUES, **kw):
+        d = make_checked(self.ds, **kw)
+        run = fake_run(values)
+        return d, sm.check(d, self.work, run=run), run
+
+    def result(self, res, cid):
+        return next(r for r in res["results"] if r["id"] == cid)
+
+    def test_corner_pick(self):
+        m = good_model()
+        self.assertEqual(sm.corner(m, "max"), {"VOUT_NOM": 3.3, "VOUT_ACC": 1.5, "RDO": 0.65})
+        self.assertEqual(sm.corner(m, {"RDO": "max", "VOUT_ACC": "min"}), {"VOUT_NOM": 3.3, "VOUT_ACC": -1.5, "RDO": 0.65})  # VOUT_NOM은 typ
+        self.assertEqual(sm.corner(m, {"RDO": "min", "VOUT_ACC": "max"})["RDO"], 0.43)  # min이 null이면 typ
+        for pick in ("typ", {"RDO": "max"}):  # VOUT_ACC는 typ가 없음
+            with self.subTest(pick=pick), self.assertRaises(ValueError) as e:
+                sm.corner(m, pick)
+            self.assertIn("VOUT_ACC", str(e.exception))
+
+    def test_check_pass_writes_record(self):
+        d, res, _ = self.check(**self.ok_kw())
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["behavior"], {"total": 1, "match": 1})
+        self.assertEqual(sm.status(d), "pass")
+        rec = yaml.safe_load((d / "model.yaml").read_text(encoding="utf-8"))["check"]
+        self.assertEqual(rec["result"], "pass")
+        self.assertEqual(rec["behavior"], {"total": 1, "match": 1})
+        self.assertEqual(rec["input"], {"total": 1, "match": 1})
+
+    # 나머지 시험은 VOUT_ACC에 typ를 넣어 "typ" 코너가 되게 한다
+    def ok_kw(self, **kw):
+        base = {"model": lambda m: m["params"]["VOUT_ACC"].update(typ=0), "lib": LIB.replace("VOUT_ACC=1.5", "VOUT_ACC=0"),
+                "extract": lambda e: e["rows"][1].update(typ=0)}
+        base.update(kw)
+        return base
+
+    def test_check_mismatch(self):
+        d, res, _ = self.check({"vdo": 0.3, "vout": 3.3}, **self.ok_kw())
+        self.assertFalse(res["ok"])
+        self.assertEqual(self.result(res, "dropout")["status"], "mismatch")
+        self.assertEqual(sm.status(d), "fail")
+
+    def test_run_error_is_not_mismatch(self):
+        err = {"ok": False, "errors": ["로그 오류: singular matrix"], "log": "vdo = 0.2\n", "outputs": []}
+        d, res, _ = self.check(lambda t: err if "ILOAD" in t or "I1" in t else OK_VALUES, **self.ok_kw())
+        r = self.result(res, "dropout")
+        self.assertEqual(r["status"], "error")
+        self.assertIn("singular matrix", str(r["detail"]))
+
+    def test_measure_missing_is_error(self):
+        d, res, _ = self.check({"vout": 3.3}, **self.ok_kw())
+        r = self.result(res, "dropout")
+        self.assertEqual(r["status"], "error")
+        self.assertIn("측정값 없음", r["detail"])
+
+    def test_no_behavior_checks_fails(self):
+        d, res, run = self.check(checks=lambda c: c["checks"].pop(0), **self.ok_kw())
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("behavior" in p for p in res["problems"]), res["problems"])
+
+    def test_lint_problem_blocks_check(self):
+        d, res, run = self.check(**self.ok_kw(lib=LIB.replace(" RDO=0.43", "")))
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["problems"])
+        self.assertEqual(len(run.calls), 0)
+
+    def test_stale_after_model_edit(self):
+        def edit_lib(d):
+            (d / "model.lib").write_text(LIB.replace("VOUT_ACC=1.5", "VOUT_ACC=0") + "*", encoding="utf-8")
+
+        def edit_cir(d):
+            (d / "checks" / "vnom.cir").write_text(VNOM_DECK + "*", encoding="utf-8")
+
+        def edit_extract(d):
+            p = d / "extract.yaml"
+            p.write_text(p.read_text(encoding="utf-8") + "# x\nextra: 1\n", encoding="utf-8")
+
+        def edit_limits(d):
+            m = yaml.safe_load((d / "model.yaml").read_text(encoding="utf-8"))
+            m["limits"].append("y")
+            (d / "model.yaml").write_text(yaml.safe_dump(m, allow_unicode=True), encoding="utf-8")
+        for edit in (edit_lib, edit_cir, edit_extract, edit_limits):
+            with self.subTest(edit=edit.__name__):
+                d, res, _ = self.check(**self.ok_kw())
+                self.assertEqual(sm.status(d), "pass")
+                edit(d)
+                self.assertEqual(sm.status(d), "stale")
+
+        d, res, _ = self.check(**self.ok_kw())
+        m = yaml.safe_load((d / "model.yaml").read_text(encoding="utf-8"))
+        m["check"]["date"] = "2000-01-01"
+        (d / "model.yaml").write_text(yaml.safe_dump(m, allow_unicode=True), encoding="utf-8")
+        self.assertEqual(sm.status(d), "pass")
+        lib = (d / "model.lib").read_bytes()
+        (d / "model.lib").write_bytes(lib.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        self.assertEqual(sm.status(d), "pass")
+
+    def test_status_none(self):
+        self.assertEqual(sm.status(make_checked(self.ds, **self.ok_kw())), "none")
+
+    def test_le_ge_tolerance(self):
+        for v, want in ((0.22, "match"), (0.23, "mismatch")):
+            with self.subTest(v=v):
+                _, res, _ = self.check({"vdo": v, "vout": 3.3}, **self.ok_kw())
+                self.assertEqual(self.result(res, "dropout")["status"], want)
+                self.assertAlmostEqual(self.result(res, "dropout")["expected"], 0.215)
+
+    def test_scale_applied(self):
+        def eq(c):
+            c["checks"][0].update(compare="eq", tol_pct=1)
+        _, res, _ = self.check({"vdo": 0.215, "vout": 3.3}, checks=eq, **self.ok_kw())
+        self.assertEqual(self.result(res, "dropout")["status"], "match")
+
+    def test_value_expect_requires_graph(self):
+        _, res, run = self.check(checks=lambda c: c["checks"][0].update(expect={"value": 0.215}), **self.ok_kw())
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("graph" in p for p in res["problems"]), res["problems"])
+        self.assertEqual(len(run.calls), 0)
+
+    def test_params_and_vars_substituted(self):
+        _, res, run = self.check(**self.ok_kw())
+        deck = next(t for t in run.calls if "I1" in t)
+        self.assertIn("RDO=0.65", deck)
+        self.assertIn("dc 0.5", deck)
+        self.assertIn(".include ../model.lib", deck)
+        for ph in ("{MODEL}", "{PARAMS}", "{ILOAD}"):
+            self.assertNotIn(ph, deck)
+        self.assertTrue((Path(self.result(res, "dropout")["dir"]) / "model.lib").is_file())
+
+    def test_missing_var_is_error(self):
+        _, res, _ = self.check(checks=lambda c: c["checks"][0]["vars"].update(FOO=1), **self.ok_kw())
+        self.assertEqual(self.result(res, "dropout")["status"], "error")
+        self.assertIn("{FOO}", self.result(res, "dropout")["detail"])
+
+    def test_work_dir_not_reused(self):
+        d = make_checked(self.ds, **self.ok_kw())
+        sm.check(d, self.work, run=fake_run(OK_VALUES))
+        res = sm.check(d, self.work, run=fake_run(OK_VALUES))
+        self.assertEqual(Path(self.result(res, "dropout")["dir"]).name, "dropout_2")
+
+    def test_crosscheck_skipped_without_official(self):
+        d = make_checked(self.ds, checks=lambda c: c["checks"][0].update(official_deck="checks/dropout.cir"), **self.ok_kw())
+        res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=fake_run(OK_VALUES))
+        self.assertEqual(res, {"skipped": "공식 모델 없음", "results": []})
+
+    def test_crosscheck_diff(self):
+        import scripts.spice_run as sr
+        d = make_checked(self.ds, checks=lambda c: c["checks"][0].update(official_deck="checks/dropout.cir"), **self.ok_kw())
+        lib = self.tmp / "x_official.lib"
+        lib.write_text("* official\n", encoding="utf-8")
+        sr.register_model("X", lib, "https://example.com", True, "set ngbehavior=ps", root=self.tmp / "root")
+        run = fake_run(lambda t: {"vdo": 0.25} if "x_official.lib" in t else {"vdo": 0.20})
+        res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=run)
+        self.assertIsNone(res["skipped"])
+        self.assertEqual(len(res["results"]), 1)
+        r = res["results"][0]
+        self.assertEqual((r["id"], r["ds"], r["official"]), ("dropout", 0.2, 0.25))
+        self.assertAlmostEqual(r["diff_pct"], -20.0)
+        self.assertTrue(any(p.name == "x_official.lib" for p in self.work.rglob("*")))
+        self.assertTrue(any(p.name == ".spiceinit" for p in self.work.rglob("*")))
+
+    @unittest.skipUnless(Path(sm.spice_run.NGSPICE).exists(), "ngspice 없음")
+    def test_real_ngspice_divider(self):
+        base = self.tmp / "a b"
+        ds = base / "ds"
+        ds.mkdir(parents=True)
+        ex = {"mpn": "DIV", "datasheet": {"doc": "D", "file": "d.pdf"},
+              "rows": [row("r1", typ=1000, unit="ohm"), row("r2", typ=1000, unit="ohm"), row("vout_3v3", typ=1.65)]}
+        m = {"mpn": "DIV", "subckt": "DIV_DS", "file": "model.lib",
+             "pins": [{"name": n, "number": i} for i, n in enumerate(["IN", "GND", "OUT"], 1)],
+             "params": {"R1": {"rows": ["r1"], "typ": 1000, "unit": "ohm"}, "R2": {"rows": ["r2"], "typ": 1000, "unit": "ohm"}},
+             "spiceinit": "", "limits": [], "check": None}
+        lib = ".subckt DIV_DS IN GND OUT params: R1=1000 R2=1000\nR1 IN OUT {R1}\nR2 OUT GND {R2}\n.ends\n"
+        deck = ("* 분압 검수\n.include {MODEL}\nV1 in 0 dc {VIN}\nX1 in 0 out DIV_DS {PARAMS}\n"
+                ".control\nop\nlet vout = v(out)\nprint vout\nwrdata out.txt v(out)\n.endc\n.end\n")
+        checks = {"checks": [{"id": "vout_3v3", "kind": "behavior", "graph": False, "deck": "checks/vout.cir", "corner": "typ",
+                              "vars": {"VIN": 3.3}, "measure": "vout", "expect": {"row": "vout_3v3", "col": "typ"},
+                              "compare": "eq", "tol_pct": 1}]}
+        make(ds, extract=ex, model=m, lib=lib)
+        (ds / "checks.yaml").write_text(yaml.safe_dump(checks), encoding="utf-8")
+        (ds / "checks").mkdir()
+        (ds / "checks" / "vout.cir").write_text(deck, encoding="utf-8")
+        res = sm.check(ds, base / "work")
+        self.assertTrue(res["ok"], res)
+        self.assertAlmostEqual(res["results"][0]["measured"], 1.65, places=3)
+        self.assertEqual(sm.status(ds), "pass")
+
+    def test_cli_check_status(self):
+        def cli(*a):
+            return subprocess.run([sys.executable, str(SCRIPT), *map(str, a)], capture_output=True, text=True, encoding="utf-8")
+        d = make_checked(self.ds, **self.ok_kw(lib=LIB.replace(" RDO=0.43", "")))
+        self.assertEqual(cli("check", d, "--work", self.work).returncode, 1)
+        r = cli("status", d)
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "none"))
+        self.assertEqual(cli("check", self.tmp / "없음", "--work", self.work).returncode, 2)
+        d = make_checked(self.ds, **self.ok_kw())
+        sm.check(d, self.work, run=fake_run(OK_VALUES))
+        r = cli("status", d)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "pass"))
+        self.assertEqual(cli("crosscheck", d, "--work", self.work).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -160,11 +160,11 @@ guidelines:
     source: {doc: ds, page: 13, quote: "Excess inductance causes the current limit to oscillate."}
   - id: dropout_transient
     class: rail
-    text: "드롭아웃 중 라인·부하 과도는 출력 편차가 크고, 드롭아웃에서 조정으로 돌아갈 때 출력이 VOUT(NOM)을 넘는다(오버슈트). 받아들일 수 없으면 입력 캐패시턴스를 늘려 과도를 느리게"
+    text: "드롭아웃 중 라인·부하 과도는 출력 편차가 크다"
     source: {doc: ds, page: 14, quote: "Line or load transients in dropout result in large output voltage deviations."}
   - id: dropout_line_overshoot
     class: rail
-    text: "드롭아웃 중 라인 과도는 루프가 응답할 때까지 출력 오버슈트를 만든다 (그림 7-2)"
+    text: "드롭아웃 중 라인 과도는 루프가 응답할 때까지 출력 오버슈트를 만든다 (그림 7-2). 받아들일 수 없으면 입력 캐패시턴스를 늘려 과도를 느리게"
     source: {doc: ds, page: 16, quote: "causes the output to overshoot until the loop responds"}
   - id: layout_caps_close
     class: rail

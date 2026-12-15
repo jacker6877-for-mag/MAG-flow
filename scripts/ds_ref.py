@@ -329,6 +329,8 @@ def _ref(c, rows_of, bundle, p):
             if sm._blank(c.get(k)):
                 p.append(f"{k}가 비었음")
     if c.get("basis") == "R5" and r is None:
+        if c.get("verdict") == "pass" and sm._blank(c.get("note")):
+            p.append("R5 pass는 ref 또는 note(참고 설계의 문서·경로)가 필요함")
         return
     if not isinstance(r, dict):
         p.append("ref가 없음")

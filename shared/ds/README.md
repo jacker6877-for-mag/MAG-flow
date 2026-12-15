@@ -9,6 +9,7 @@
 - 회로 쪽 `calc.yaml` — 항목마다 `basis`(`R1` 정격, `R2` 전형 회로, `R3` 설계 지침, `R4` 계산, `R5` 참고 설계)와 `verdict`(`pass|violation|no_basis`).
   - `R4`: `names`(추출 줄의 칸 `{mpn,row,col,scale?}` 또는 출처 있는 회로 값 `{value,source}`), `expr`, `compare`(`ge|le`), `limit`, `value`, `limit_value`.
   - `R1~R3`: `ref`, `observed`, `observed_source`. `no_basis`는 통과가 아니며 `note`가 필요하다.
+  - `R5`: `ref`를 생략할 수 있으나 `verdict: pass`면 `ref`나 `note`(참고 설계의 문서·경로)가 있어야 한다.
 
 ## 명령
 ```
@@ -25,4 +26,6 @@ python scripts/ds_ref.py calc <calc.yaml> --ds shared/ds [--json]
 - 회로가 전형 회로와 같은지(`same`은 사람이 적는다).
 - 지침을 문서에서 빠짐없이 뽑았는지.
 - 고른 코너가 최악인지(`전형값 사용` 표시는 사람이 볼 곳을 알려 줄 뿐이다).
+- R1·R2·R3·R5의 판정 자체는 검사하지 않는다 — 가리킨 근거가 있는지만 본다(예: 정격 줄을 가리키고 관측값이 그 정격을 넘어도 통과로 적으면 통과).
+- 전형 회로의 조건(입력 전압·부하·온도)과 회로의 조건이 다른지는 보지 않는다.
 - quote의 뜻이 `text`·수치와 맞는지(문구가 쪽에 있는지만 본다).

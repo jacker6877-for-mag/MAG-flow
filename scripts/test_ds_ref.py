@@ -183,6 +183,8 @@ class CalcTest(Base):
         self.has(self.calc(item(basis="R1", ref={"mpn": MPN, "row": "zz"}))["problems"], "줄")
         self.has(self.calc(item(verdict="no_basis", ref=None))["problems"], "note")
         self.has(self.calc(item(observed_source=""))["problems"], "observed_source")
+        self.has(self.calc(item(basis="R5", ref=None))["problems"], "R5")
+        self.assertEqual(self.calc(item(basis="R5", ref=None, note="참고 설계 문서 X"))["problems"], [])
         r2.pop("same")
         self.has(self.calc(item(note="사유", **r2))["problems"], "same")
         self.has(self.calc(item(note="사유", **{**r2, "same": "false"}))["problems"], "same")

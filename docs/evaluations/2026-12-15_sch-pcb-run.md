@@ -56,3 +56,15 @@
 3. `spice_run.py run`이 상대 경로 `-o`에서 오류(고칠 것).
 4. `python -c`·`awk` 거부로 블록 원본을 잘라 내지 못해 MCP로 다시 그림(등록에 시간이 가장 많이 듦). 시트의 한 영역을 블록 원본으로 잘라 내는 기능이 `sch_block.py`에 필요하다.
 5. 충전 전류 공차(±10%)까지 350mA 이하로 묶으려면 1.0K(300mA) — 사용자 결정 필요.
+
+## 정정: 비용은 기록되어 있었다 (Task 6 조사, 2026-12-15)
+
+위 "비용은 게시판 기록에 남지 않아 모른다"는 틀렸다. 주 체크아웃의 `events.jsonl`을 `running -> done` 줄로 다시 읽으면 세 실행 모두 `cost_usd`가 있다.
+
+| 실행 | 에이전트 | 비용(USD) |
+|---|---|---|
+| sch-smoke R-20261215-0001 | sch-pcb | 3.1972688 |
+| interview-test R-20261215-0003 | sch-pcb | 18.2138506 |
+| interview-test R-20261215-0004 | sch-pcb | 16.6623412 |
+
+`null`이 보이는 줄은 `open→claimed`, `claimed→running`처럼 프로세스가 끝나기 전의 전이다. 비용은 실행이 끝나 `transition(..., cost)`를 부르는 전이에만 붙는다(`scripts/bus_flow.py` `_finish`). 코드 결함은 없어 고치지 않았다. 12월 초 기록도 같은 모양이다(`running -> waiting/needs_approval` 줄에만 값).

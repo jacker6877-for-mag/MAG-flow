@@ -1,0 +1,13 @@
+* 전류 제한: VIN 고정, OUT을 전압원으로 강제하고 흘러나오는 전류를 잰다 (DC)
+.include {MODEL}
+VIN in 0 dc {VIN}
+VEN en 0 dc {VIN}
+XU en 0 in out TLV75533PDQNR_DS {PARAMS}
+VF out 0 dc {VF}
+.control
+op
+let icl = i(vf)
+print icl
+wrdata out.txt v(out)
+.endc
+.end

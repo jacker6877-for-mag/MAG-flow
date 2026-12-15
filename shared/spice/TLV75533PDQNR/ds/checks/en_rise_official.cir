@@ -1,0 +1,13 @@
+* [공식 모델] EN 상승 문턱: EN을 0.1V/ms로 올리며 IN 전류가 10uA를 넘는 순간의 EN 전압
+.include {MODEL}
+VIN in 0 dc {VIN}
+VEN en 0 pwl(0 0 12m 1.2)
+XU en 0 in out nc TLV75533P_TRANS {PARAMS}
+RNC nc 0 1G
+COUT out 0 1u
+.control
+tran 5u 12m
+meas tran ven_on find v(en) when i(vin)=-1e-5 fall=1
+wrdata out.txt v(out)
+.endc
+.end

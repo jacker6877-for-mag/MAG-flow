@@ -1,0 +1,308 @@
+# TLV75533PDQNR 데이터시트 모델 검수 항목
+# 허용 오차는 실행 전에 정했다: 표 값 eq 2%, 표 한계(le/ge) 1% (수치 오차만), 그래프 점 10% (눈금 읽기 오차).
+# kind 구분: 측정값이 파라미터 하나를 그대로 되돌려 주면 input (표에서 왔든 그래프에서 왔든),
+#            여러 파라미터·모델 구조가 얽혀 나오는 값이면 behavior.
+# 표 머리 조건: VIN = VOUT(NOM)+0.5 = 3.8V, IOUT = 1mA, VEN = VIN, COUT = 1uF.
+checks:
+# ---- 출력 정확도 (input)
+- id: acc_min
+  kind: input
+  graph: false
+  deck: checks/acc.cir
+  official_deck: checks/acc_official.cir
+  corner: {VOUT_ACC: min}
+  vars: {VIN: 3.8, RL: 3300, VNOM: 3.3}
+  measure: acc
+  expect: {row: vout_acc_1v, col: min}
+  compare: ge
+  tol_pct: 1
+- id: acc_max
+  kind: input
+  graph: false
+  deck: checks/acc.cir
+  corner: {VOUT_ACC: max}
+  vars: {VIN: 3.8, RL: 3300, VNOM: 3.3}
+  measure: acc
+  expect: {row: vout_acc_1v, col: max}
+  compare: le
+  tol_pct: 1
+# ---- 드롭아웃 (500mA는 RDO를 만든 줄이라 input, 다른 전류는 behavior)
+- id: vdo_500_typ
+  kind: input
+  graph: false
+  deck: checks/dropout.cir
+  official_deck: checks/dropout_official.cir
+  corner: typ
+  vars: {VIN: 3.3, ILOAD: 0.5}
+  measure: vdo
+  expect: {row: vdo_85_3v3, col: typ}
+  scale: 0.001
+  compare: eq
+  tol_pct: 2
+- id: vdo_500_max
+  kind: input
+  graph: false
+  deck: checks/dropout.cir
+  corner: {RDO: max}
+  vars: {VIN: 3.3, ILOAD: 0.5}
+  measure: vdo
+  expect: {row: vdo_125_3v3, col: max}
+  scale: 0.001
+  compare: le
+  tol_pct: 1
+- id: vdo_200_graph
+  kind: behavior
+  graph: true
+  deck: checks/dropout.cir
+  official_deck: checks/dropout_official.cir
+  corner: typ
+  vars: {VIN: 3.3, ILOAD: 0.2}
+  measure: vdo
+  expect: {value: 60}
+  scale: 0.001
+  compare: eq
+  tol_pct: 10
+- id: vdo_100_graph
+  kind: behavior
+  graph: true
+  deck: checks/dropout.cir
+  official_deck: checks/dropout_official.cir
+  corner: typ
+  vars: {VIN: 3.3, ILOAD: 0.1}
+  measure: vdo
+  expect: {value: 37}
+  scale: 0.001
+  compare: eq
+  tol_pct: 10
+# ---- 전류 제한·폴드백. ICL 시험 조건: VIN = VOUT+VDO(MAX)+0.25 = 3.3+0.238+0.25 = 3.788V, VOUT = 0.9×3.3 = 2.97V
+- id: icl_typ
+  kind: input
+  graph: false
+  deck: checks/iforce.cir
+  official_deck: checks/iforce_official.cir
+  corner: typ
+  vars: {VIN: 3.788, VF: 2.97}
+  measure: icl
+  expect: {row: icl_hi, col: typ}
+  scale: 0.001
+  compare: eq
+  tol_pct: 2
+- id: icl_min
+  kind: input
+  graph: false
+  deck: checks/iforce.cir
+  corner: {ICL: min}
+  vars: {VIN: 3.788, VF: 2.97}
+  measure: icl
+  expect: {row: icl_hi, col: min}
+  scale: 0.001
+  compare: ge
+  tol_pct: 1
+- id: icl_max_rdo_max
+  kind: behavior
+  graph: false
+  deck: checks/iforce.cir
+  corner: {ICL: max, RDO: max}
+  vars: {VIN: 3.788, VF: 2.97}
+  measure: icl
+  expect: {row: icl_hi, col: max}
+  scale: 0.001
+  compare: eq
+  tol_pct: 2
+- id: icl_graph_3v0
+  kind: input
+  graph: true
+  deck: checks/iforce.cir
+  official_deck: checks/iforce_official.cir
+  corner: typ
+  vars: {VIN: 3.8, VF: 3.0}
+  measure: icl
+  expect: {value: 668}
+  scale: 0.001
+  compare: eq
+  tol_pct: 10
+- id: isc_typ
+  kind: input
+  graph: false
+  deck: checks/iforce.cir
+  official_deck: checks/iforce_official.cir
+  corner: typ
+  vars: {VIN: 3.8, VF: 0}
+  measure: icl
+  expect: {row: isc, col: typ}
+  scale: 0.001
+  compare: eq
+  tol_pct: 2
+- id: isc_graph
+  kind: input
+  graph: true
+  deck: checks/iforce.cir
+  corner: typ
+  vars: {VIN: 3.8, VF: 0}
+  measure: icl
+  expect: {value: 308}
+  scale: 0.001
+  compare: eq
+  tol_pct: 10
+- id: foldback_1v_graph
+  kind: behavior
+  graph: true
+  deck: checks/iforce.cir
+  official_deck: checks/iforce_official.cir
+  corner: typ
+  vars: {VIN: 3.8, VF: 1.0}
+  measure: icl
+  expect: {value: 507}
+  scale: 0.001
+  compare: eq
+  tol_pct: 10
+# ---- 접지 전류·셧다운 전류 (input)
+- id: iq_typ
+  kind: input
+  graph: false
+  deck: checks/iq.cir
+  official_deck: checks/iq_official.cir
+  corner: typ
+  vars: {VIN: 3.8, VEN: 3.8}
+  measure: iq
+  expect: {row: ignd_25, col: typ}
+  scale: 1.0e-06
+  compare: eq
+  tol_pct: 2
+- id: iq_max
+  kind: input
+  graph: false
+  deck: checks/iq.cir
+  corner: {IQ: max}
+  vars: {VIN: 3.8, VEN: 3.8}
+  measure: iq
+  expect: {row: ignd_125, col: max}
+  scale: 1.0e-06
+  compare: le
+  tol_pct: 1
+- id: ishdn_typ
+  kind: input
+  graph: false
+  deck: checks/iq.cir
+  official_deck: checks/iq_official.cir
+  corner: typ
+  vars: {VIN: 5.5, VEN: 0}
+  measure: iq
+  expect: {row: ishdn, col: typ}
+  scale: 1.0e-06
+  compare: eq
+  tol_pct: 2
+- id: ishdn_max
+  kind: input
+  graph: false
+  deck: checks/iq.cir
+  corner: {ISHDN: max}
+  vars: {VIN: 5.5, VEN: 0}
+  measure: iq
+  expect: {row: ishdn, col: max}
+  scale: 1.0e-06
+  compare: le
+  tol_pct: 1
+# ---- EN 문턱·UVLO (input)
+- id: en_on_le_vhi
+  kind: input
+  graph: false
+  deck: checks/en_rise.cir
+  corner: {VEN_ON: max}
+  vars: {VIN: 3.8}
+  measure: ven_on
+  expect: {row: vhi, col: min}
+  compare: le
+  tol_pct: 1
+- id: en_on_graph
+  kind: input
+  graph: true
+  deck: checks/en_rise.cir
+  official_deck: checks/en_rise_official.cir
+  corner: typ
+  vars: {VIN: 3.8}
+  measure: ven_on
+  expect: {value: 0.702}
+  compare: eq
+  tol_pct: 2
+- id: en_off_ge_vlo
+  kind: input
+  graph: false
+  deck: checks/en_fall.cir
+  corner: {VEN_OFF: min}
+  vars: {VIN: 3.8}
+  measure: ven_off
+  expect: {row: vlo, col: max}
+  compare: ge
+  tol_pct: 1
+- id: en_off_graph
+  kind: input
+  graph: true
+  deck: checks/en_fall.cir
+  official_deck: checks/en_fall_official.cir
+  corner: typ
+  vars: {VIN: 3.8}
+  measure: ven_off
+  expect: {value: 0.676}
+  compare: eq
+  tol_pct: 2
+- id: uvlo_typ
+  kind: input
+  graph: false
+  deck: checks/uvlo.cir
+  official_deck: checks/uvlo_official.cir
+  corner: typ
+  vars: {}
+  measure: vuvlo
+  expect: {row: uvlo, col: typ}
+  compare: eq
+  tol_pct: 2
+# ---- 켜짐 시간 (input, 정의는 해석: EN 0.5V 상승부터 VOUT 99%까지)
+- id: tstr_typ
+  kind: input
+  graph: false
+  deck: checks/tstr.cir
+  official_deck: checks/tstr_official.cir
+  corner: typ
+  vars: {VIN: 3.8, RL: 3300, VPCT: 3.267}
+  measure: tstr
+  expect: {row: tstr, col: typ}
+  scale: 1.0e-06
+  compare: eq
+  tol_pct: 2
+# ---- 능동 방전 (input: tau/COUT = RPD 하나를 되돌림). VE = 3.3×e^-1 = 1.2140V. RPD 시험 조건 VIN = 5.5V
+- id: rpd_tau
+  kind: input
+  graph: false
+  deck: checks/discharge.cir
+  official_deck: checks/discharge_official.cir
+  corner: typ
+  vars: {VIN: 5.5, VE: 1.2140}
+  measure: rpd
+  expect: {row: rpd, col: typ}
+  compare: eq
+  tol_pct: 2
+- id: rpd_graph_5mA
+  kind: input
+  graph: true
+  deck: checks/pd_force.cir
+  official_deck: checks/pd_force_official.cir
+  corner: typ
+  vars: {VIN: 3.8, IF: 0.005}
+  measure: vpd
+  expect: {value: 497}
+  scale: 0.001
+  compare: eq
+  tol_pct: 10
+# ---- 부하 레귤레이션 (input: ROUT를 되돌림)
+- id: loadreg_typ
+  kind: input
+  graph: false
+  deck: checks/loadreg.cir
+  official_deck: checks/loadreg_official.cir
+  corner: typ
+  vars: {VIN: 3.8, I1: 0.0001, I2: 0.5}
+  measure: lreg
+  expect: {row: loadreg_dqn, col: typ}
+  compare: eq
+  tol_pct: 2

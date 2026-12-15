@@ -1,0 +1,13 @@
+* 접지 전류(켜짐)·셧다운 전류(꺼짐): 무부하, IN 전류 (DC)
+.include {MODEL}
+VIN in 0 dc {VIN}
+VEN en 0 dc {VEN}
+XU en 0 in out TLV75533PDQNR_DS {PARAMS}
+COUT out 0 1u
+.control
+op
+let iq = -i(vin)
+print iq
+wrdata out.txt v(out)
+.endc
+.end

@@ -1,0 +1,17 @@
+* 드롭아웃: VIN을 조절 목표보다 낮게 두고 부하를 기동 뒤에 걸어 VDO = VIN - VOUT
+* VIN 조건은 데이터시트 표에 없음 → VIN = VOUT(NOM)으로 둠(조절 목표 이하라 드롭아웃)
+.include {MODEL}
+VIN in 0 dc {VIN}
+VEN en 0 pwl(0 0 100u 0 101u {VIN})
+XU en 0 in out TLV75533PDQNR_DS {PARAMS}
+COUT out 0 1u
+ILOAD out 0 pwl(0 0 2m 0 3m {ILOAD})
+.control
+tran 2u 4m
+meas tran vo find v(out) at=3.9m
+meas tran vi find v(in) at=3.9m
+let vdo = vi - vo
+print vdo
+wrdata out.txt v(out)
+.endc
+.end

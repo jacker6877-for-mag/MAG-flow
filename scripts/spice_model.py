@@ -1,18 +1,19 @@
 """데이터시트로 만든 SPICE 모델(shared/spice/<mpn>/ds/) 도구.
 사용: python scripts/spice_model.py lint <ds 폴더>
       python scripts/spice_model.py check <ds 폴더> --work <폴더>
-      python scripts/spice_model.py status <ds 폴더>
+      python scripts/spice_model.py status <ds 폴더> [--class rail,threshold]
       python scripts/spice_model.py crosscheck <ds 폴더> --work <폴더>
 lint: 모델의 모든 값이 쪽 번호 있는 추출 줄에서 왔는지 기계로 확인한다.
-check: checks.yaml의 데이터시트 시험 조건을 ngspice로 돌려 표 값과 대조하고 model.yaml에 기록한다.
-status: 검수 기록이 지금 파일과 맞는지(none|pass|fail|stale).
-crosscheck: 같은 회로를 공식 모델로도 돌려 차이를 표로 낸다(판정에 영향 없음).
+check: checks.yaml의 데이터시트 시험 조건을 ngspice로 돌려 표 값과 대조하고 분류별로 model.yaml에 기록한다.
+status: 검수 기록이 지금 파일과 맞는지(none|pass|fail|stale)와 분류별 상태.
+crosscheck: 같은 회로를 공식 모델로도 돌려 차이와 공식 모델 쪽 불일치를 낸다(판정에 영향 없음).
 종료 코드: lint·check 0 = 정상, 1 = 문제·실패, 2 = 폴더·파일을 못 읽음. status는 pass면 0 아니면 1. crosscheck는 0(못 읽으면 2).
 """
 import argparse
+import ast
 import hashlib
-import json
 import math
+import operator
 import re
 import shutil
 import sys
@@ -29,6 +30,9 @@ except ImportError:  # python scripts/spice_model.py 로 직접 실행
 TABLES = ("abs_max", "recommended", "electrical", "thermal", "pin")
 VALS = ("min", "typ", "max")
 FILES = {"extract": "extract.yaml", "model": "model.yaml", "checks": "checks.yaml"}
+CLASSES = ("rating", "rail", "startup", "threshold", "protection", "setting", "budget", "power", "signal")
+KINDS = ("ds_conflict", "undefined_spec", "known_limit")  # on_mismatch.kind = 미리 선언하는 불일치 성격
+LIMIT_TOL_PCT = 0.1  # le·ge에서 한계 쪽으로 넘어가도 되는 고정 폭
 
 
 def load(ds_dir):
@@ -234,6 +238,15 @@ def lint(ds_dir):
         out.append("model: limits 키 없음 (없으면 빈 목록)")
     elif not isinstance(m["limits"], list):
         out.append("model: limits가 목록이 아님")
+    else:
+        lids = []
+        for n, lm in enumerate(m["limits"]):
+            if not isinstance(lm, dict) or _blank(lm.get("id")) or _blank(lm.get("text")):
+                out.append(f"model: limits[{n}]가 {{id: 문자열, text: 비어 있지 않은 문자열}}이 아님: {lm!r}")
+            elif lm["id"] in lids:
+                out.append(f"model: limits id 중복: {lm['id']}")
+            else:
+                lids.append(lm["id"])
     if lib.is_file() and not _blank(m.get("subckt")):
         try:
             out += _lib_problems(lib.read_text(encoding="utf-8"), m)
@@ -244,14 +257,92 @@ def lint(ds_dir):
 
 def corner(model, pick):
     """{파라미터: 값}. pick이 "min"|"typ"|"max"면 모두 그 칸, dict면 적힌 것만 그 칸이고 나머지는 typ. 빈 칸은 typ로."""
-    out = {}
-    for name, p in model["params"].items():
-        col = pick if isinstance(pick, str) else pick.get(name, "typ")
-        v = p.get(col) if p.get(col) is not None else p.get("typ")
-        if v is None:
-            raise ValueError(f"{name}: {col} 칸과 typ가 모두 없음")
-        out[name] = v
-    return out
+    return {name: _pick(name, p, pick if isinstance(pick, str) else pick.get(name, "typ")) for name, p in model["params"].items()}
+
+
+def _pick(name, p, col):
+    v = p.get(col) if p.get(col) is not None else p.get("typ")
+    if v is None:
+        raise ValueError(f"{name}: {col} 칸과 typ가 모두 없음")
+    return v
+
+
+BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
+FUNCS = {"min": min, "max": max, "abs": abs}
+
+
+def _formula(expr, names):
+    """허용 문법(숫자, 이름, + - * / **, 단항 -, 괄호, min max abs)만 계산한다. 그 밖은 ValueError."""
+    if not isinstance(expr, str):
+        raise ValueError(f"formula가 문자열이 아님: {expr!r}")
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except SyntaxError as e:
+        raise ValueError(f"식 문법 오류: {e.msg}") from None
+
+    def ev(n):
+        if isinstance(n, ast.Constant) and _num(n.value):
+            return float(n.value)  # 정수 거듭제곱이 끝없이 커지지 않게
+        if isinstance(n, ast.Name):
+            if n.id not in names:
+                raise ValueError(f"이름 {n.id}이 rows·consts에 없음")
+            return float(names[n.id])
+        if isinstance(n, ast.BinOp) and type(n.op) in BINOPS:
+            return BINOPS[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
+            return -ev(n.operand)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FUNCS and n.args and not n.keywords:
+            return FUNCS[n.func.id](*map(ev, n.args))
+        raise ValueError(f"허용하지 않는 식: {ast.unparse(n)}")
+    try:
+        v = ev(tree.body)
+    except (ArithmeticError, TypeError) as e:
+        raise ValueError(f"식 계산 실패: {e}") from None
+    if not _num(v):  # 음수의 분수 거듭제곱은 복소수
+        raise ValueError(f"식 값이 유한한 실수가 아님: {v!r}")
+    return v
+
+
+def _in(x, d):
+    return isinstance(x, str) and x in d
+
+
+def _cell(rows, rid, col):
+    if not _in(rid, rows) or col not in VALS:
+        raise ValueError(f"row가 extract 표 줄이 아니거나 col이 min|typ|max가 아님: {rid!r}.{col!r}")
+    if not _num(rows[rid].get(col)):
+        raise ValueError(f"칸 {rid}.{col}이 비었음")
+    return rows[rid][col]
+
+
+def _expected(ex, model, rows, curves):
+    """scale 적용 전 기대값. 형식이 틀리면 ValueError."""
+    if not isinstance(ex, dict):
+        raise ValueError("매핑이 아님")
+    if set(ex) == {"row", "col"}:
+        return _cell(rows, ex["row"], ex["col"])
+    if set(ex) == {"curve", "value"}:
+        if not _in(ex["curve"], curves) or not _num(ex["value"]):
+            raise ValueError(f"curve가 extract 곡선 id가 아니거나 value가 숫자가 아님: {ex!r}")
+        return ex["value"]
+    if "formula" not in ex or not set(ex) <= {"formula", "rows", "consts"}:
+        raise ValueError(f"formula | {{row, col}} | {{curve, value}} 중 하나가 아님 (graph·value 형식은 없앰): {ex!r}")
+    rs, cs = ex.get("rows", {}), ex.get("consts", {})
+    if not isinstance(rs, dict) or not isinstance(cs, dict):
+        raise ValueError("rows·consts가 매핑이 아님")
+    names = {}
+    for k, r in rs.items():
+        if isinstance(r, dict) and set(r) == {"row", "col"}:
+            names[k] = _cell(rows, r["row"], r["col"])
+        elif isinstance(r, dict) and set(r) == {"param", "corner"} and _in(r["param"], model["params"]) and r["corner"] in VALS:
+            names[k] = _pick(r["param"], model["params"][r["param"]], r["corner"])
+        else:
+            raise ValueError(f"rows.{k}가 {{row, col}} 또는 {{param, corner}}가 아님: {r!r}")
+    for k, v in cs.items():
+        if not _num(v) or k in names:
+            raise ValueError(f"consts.{k}가 숫자가 아니거나 rows와 이름이 겹침: {v!r}")
+        names[k] = v
+    return _formula(ex["formula"], names)
 
 
 # 줄 머리만 본다: 제목 줄(Circuit: * …)의 글자나, 동적 gmin만 실패하고 다음 단계가 성공한 경우는 걸리지 않게
@@ -281,25 +372,53 @@ def _deck_problems(tag, key, rel, ds_dir):
 
 
 def _validate(ds_dir, work):
-    """(문제 목록, load 결과, checks 목록, 표 줄). 문제가 있으면 아무것도 실행하지 않는다."""
+    """(문제 목록, load 결과, checks 목록, 표 줄, 곡선). 문제가 있으면 아무것도 실행하지 않는다."""
     ds_dir = Path(ds_dir)
     if Path(work).resolve().is_relative_to(ds_dir.resolve()):
-        return [f"work 폴더가 ds 폴더 안에 있음 (해시 대상을 더럽힘): {work}"], None, None, None
+        return [f"work 폴더가 ds 폴더 안에 있음 (해시 대상을 더럽힘): {work}"], None, None, None, None
     problems = lint(ds_dir)
     if problems:
-        return problems, None, None, None
+        return problems, None, None, None, None
     d = load(ds_dir)
     cl = d["checks"].get("checks") if isinstance(d["checks"], dict) else None
     if not isinstance(cl, list) or not cl:
-        return ["checks.yaml이 없거나 checks가 비었음"], d, None, None
+        return ["checks.yaml이 없거나 checks가 비었음"], d, None, None, None
     rows = {r["id"]: r for r in d["extract"]["rows"]}
+    curves = {c["id"]: c for c in d["extract"].get("curves") or []}
     seen = set()
     for n, c in enumerate(cl):
-        problems += _item_problems(n, c, ds_dir, d["model"], rows, seen)
-    return problems, d, cl, rows
+        problems += _item_problems(n, c, ds_dir, d["model"], rows, curves, seen)
+    return problems, d, cl, rows, curves
 
 
-def _item_problems(n, c, ds_dir, model, rows, seen):
+def _om_problems(tag, om, ex, model, rows, curves):
+    """on_mismatch는 근거(표 줄·곡선·한계 id)가 실제로 있어야 한다."""
+    if not isinstance(om, dict) or om.get("kind") not in KINDS:
+        return [f"{tag}: on_mismatch.kind가 {'|'.join(KINDS)}가 아님: {om!r}"]
+    if om["kind"] == "known_limit":
+        ids = [lm["id"] for lm in model["limits"]]
+        return [] if _in(om.get("limit"), ids) else [f"{tag}: on_mismatch.limit이 model.yaml limits의 id가 아님: {om.get('limit')!r}"]
+    out = [] if _in(om.get("row"), rows) else [f"{tag}: on_mismatch.row가 extract 표 줄이 아님: {om.get('row')!r}"]
+    if om["kind"] == "undefined_spec":
+        return out + ([f"{tag}: on_mismatch.note가 비었음"] if _blank(om.get("note")) else [])
+    if not _in(om.get("curve"), curves):
+        out.append(f"{tag}: on_mismatch.curve가 extract 곡선 id가 아님: {om.get('curve')!r}")
+    if not _num(om.get("curve_value")):
+        out.append(f"{tag}: on_mismatch.curve_value가 숫자가 아님: {om.get('curve_value')!r}")
+    if not out:
+        try:
+            _cell(rows, om["row"], _om_col(ex, om))
+        except ValueError as e:
+            out.append(f"{tag}: on_mismatch: {e} (expect가 표 줄이 아니면 on_mismatch.col이 필요)")
+    return out
+
+
+def _om_col(ex, om):
+    """ds_conflict가 비교할 표 칸: expect가 {row, col}이면 그 col, 아니면 on_mismatch.col."""
+    return ex["col"] if isinstance(ex, dict) and set(ex) == {"row", "col"} else om.get("col")
+
+
+def _item_problems(n, c, ds_dir, model, rows, curves, seen):
     if not isinstance(c, dict):
         return [f"checks[{n}]가 매핑이 아님"]
     cid = c.get("id")
@@ -312,6 +431,10 @@ def _item_problems(n, c, ds_dir, model, rows, seen):
     seen.add(cid)
     if c.get("kind") not in ("input", "behavior"):
         out.append(f"{tag}: kind가 input|behavior가 아님: {c.get('kind')!r}")
+    if c.get("class") not in CLASSES:
+        out.append(f"{tag}: class가 {'|'.join(CLASSES)}가 아님: {c.get('class')!r}")
+    if "graph" in c:
+        out.append(f"{tag}: graph는 expect.curve로 바꿀 것")
     out += _deck_problems(tag, "deck", c.get("deck"), ds_dir)
     if "official_deck" in c:
         out += _deck_problems(tag, "official_deck", c["official_deck"], ds_dir)
@@ -319,8 +442,16 @@ def _item_problems(n, c, ds_dir, model, rows, seen):
         out.append(f"{tag}: measure가 이름이 아님: {c.get('measure')!r}")
     if c.get("compare") not in ("eq", "le", "ge"):
         out.append(f"{tag}: compare가 eq|le|ge가 아님: {c.get('compare')!r}")
-    if not (_num(c.get("tol_pct")) and c["tol_pct"] >= 0):
-        out.append(f"{tag}: tol_pct가 0 이상의 숫자가 아님: {c.get('tol_pct')!r}")
+    elif c["compare"] == "eq":
+        if not (_num(c.get("tol_pct")) and c["tol_pct"] >= 0):
+            out.append(f"{tag}: tol_pct가 0 이상의 숫자가 아님: {c.get('tol_pct')!r}")
+        if "band_pct" in c:
+            out.append(f"{tag}: band_pct는 le|ge에만 (eq는 tol_pct)")
+    else:
+        if "tol_pct" in c:
+            out.append(f"{tag}: tol_pct는 eq에만 (le|ge는 band_pct)")
+        if not (_num(c.get("band_pct")) and c["band_pct"] > 0):
+            out.append(f"{tag}: band_pct가 0보다 큰 숫자가 아님 (le|ge에 필수): {c.get('band_pct')!r}")
     if not (_num(c.get("scale", 1)) and c.get("scale", 1) > 0):  # 음수면 le/ge가 뒤집힌다
         out.append(f"{tag}: scale이 0보다 큰 유한한 숫자가 아님: {c.get('scale')!r}")
     vs = c.get("vars", {})
@@ -338,17 +469,55 @@ def _item_problems(n, c, ds_dir, model, rows, seen):
         except ValueError as e:
             out.append(f"{tag}: corner: {e}")
     ex = c.get("expect")
-    if not isinstance(ex, dict):
-        out.append(f"{tag}: expect가 매핑이 아님")
-    elif "value" in ex:
-        if c.get("graph") is not True:
-            out.append(f"{tag}: expect.value는 graph: true 일 때만 (표 값은 row·col로)")
-        if not _num(ex["value"]):
-            out.append(f"{tag}: expect.value가 숫자가 아님")
-    elif not isinstance(ex.get("row"), str) or ex["row"] not in rows or ex.get("col") not in VALS:
-        out.append(f"{tag}: expect의 row가 extract 표 줄이 아니거나 col이 min|typ|max가 아님: {ex!r}")
-    elif not _num(rows[ex["row"]].get(ex["col"])):
-        out.append(f"{tag}: expect 칸 {ex['row']}.{ex['col']}이 비었음")
+    try:
+        _expected(ex, model, rows, curves)
+    except ValueError as e:
+        out.append(f"{tag}: expect: {e}")
+    if isinstance(ex, dict) and isinstance(ex.get("consts"), dict) and isinstance(vs, dict):
+        # 식과 회로가 다른 조건을 쓰지 않게
+        out += [f"{tag}: expect.consts의 {k}={v!r}이 vars의 {vs[k]!r}과 다름" for k, v in ex["consts"].items() if k in vs and vs[k] != v]
+    if "on_mismatch" in c:
+        out += _om_problems(tag, c["on_mismatch"], ex, model, rows, curves)
+    return out
+
+
+def _required_problems(model, checks, excluded, curves):
+    """파라미터의 min·max 코너마다, 파라미터가 가리키는 곡선마다 항목이 있거나 사유 있는 제외가 있어야 한다."""
+    need = []
+    for name, p in model["params"].items():
+        need += [("param", name, k) for k in ("min", "max") if p.get(k) is not None]
+        need += [("curve", r) for r in p["rows"] if r in curves and ("curve", r) not in need]
+
+    def covers(c, t):
+        if not isinstance(c, dict):
+            return False
+        if t[0] == "curve":
+            return isinstance(c.get("expect"), dict) and c["expect"].get("curve") == t[1]
+        pick = c.get("corner", "typ")
+        return pick == t[2] or isinstance(pick, dict) and pick.get(t[1]) == t[2]
+
+    def label(t):
+        return f"곡선 {t[1]}" if t[0] == "curve" else f"{t[1]} {t[2]}"
+    if excluded is None:
+        excluded = []
+    if not isinstance(excluded, list):
+        return ["excluded가 목록이 아님"]
+    out, ex_t = [], []
+    for n, e in enumerate(excluded):
+        keys = set(e) if isinstance(e, dict) else None
+        t = (("curve", e["curve"]) if keys == {"curve", "reason"} else
+             ("param", e["param"], e["corner"]) if keys == {"param", "corner", "reason"} else None)
+        if t is None:
+            out.append(f"excluded[{n}]가 {{param, corner, reason}} 또는 {{curve, reason}}이 아님: {e!r}")
+            continue
+        if _blank(e["reason"]):
+            out.append(f"excluded[{n}]: reason이 비었음")
+        if t not in need:
+            out.append(f"excluded[{n}]: 제외 대상이 필수 항목이 아님: {t[1:]!r}")
+        elif any(covers(c, t) for c in checks):
+            out.append(f"excluded[{n}]: 이미 항목이 있는 대상을 제외로 적음: {label(t)}")
+        ex_t.append(t)
+    out += [f"필수 항목 없음: {label(t)}" for t in need if t not in ex_t and not any(covers(c, t) for c in checks)]
     return out
 
 
@@ -389,16 +558,50 @@ def _run_one(run, work, name, tpl, lib, params, vars_, spiceinit, measure):
         return None, "측정값 없음", d
 
 
-def _matches(m, e, how, tol):
-    band = abs(e) * tol / 100  # 음수 기대값에서도 뜻이 맞게 절대 폭으로
-    return abs(m - e) <= band if how == "eq" else m <= e + band if how == "le" else m >= e - band
+def _matches(m, e, how, pct):
+    """eq: |m-e| ≤ |e|·pct%. le·ge: 한계 쪽은 LIMIT_TOL_PCT, 반대쪽은 band(pct)% — 고장 난 모델이 한쪽 비교로 통과하지 않게."""
+    band, fix = abs(e) * pct / 100, abs(e) * LIMIT_TOL_PCT / 100  # 음수 기대값에서도 뜻이 맞게 절대 폭으로
+    if how == "eq":
+        return abs(m - e) <= band
+    return e - band <= m <= e + fix if how == "le" else e - fix <= m <= e + band
+
+
+def _pct(c):
+    return c["tol_pct"] if c["compare"] == "eq" else c["band_pct"]
+
+
+def _item_status(c, v, e, rows):
+    """match | mismatch | ds_conflict | undefined_spec | known_limit | error. 선언은 어긋났을 때만 쓰인다."""
+    if v is None:
+        return "error"
+    pct = _pct(c)
+    if _matches(v, e, c["compare"], pct):
+        return "match"
+    om = c.get("on_mismatch")
+    if om is None:
+        return "mismatch"
+    if om["kind"] != "ds_conflict":
+        return om["kind"]
+    # 표와 곡선이 실제로 서로 다르고, 측정값이 둘 중 하나와 맞을 때만 데이터시트 불일치로 인정
+    s = c.get("scale", 1)
+    rv, cv = rows[om["row"]][_om_col(c["expect"], om)] * s, om["curve_value"] * s
+    real = not _matches(cv, rv, "eq", pct) and (_matches(v, rv, "eq", pct) or _matches(v, cv, "eq", pct))
+    return "ds_conflict" if real else "mismatch"
+
+
+def _class_status(k):
+    if k["mismatch"] + k["error"]:
+        return "fail"
+    if k["known_limit"]:
+        return "limited"
+    return "input_only" if k["behavior"]["match"] == 0 else "pass"
 
 
 def _sha(b):
     return hashlib.sha256(b.replace(b"\r\n", b"\n")).hexdigest()
 
 
-SUMMARY = ("result", "behavior", "input")
+SUMMARY = ("result", "classes", "excluded")
 
 
 def _hashes(ds_dir, model):
@@ -420,84 +623,91 @@ def _params_text(vals):
 
 
 def check(ds_dir, work, run=spice_run.run, write=True):
-    """checks.yaml의 항목을 돌려 표 값과 대조한다. 결과 status: match | mismatch | error(실행 실패·측정값 없음)."""
+    """checks.yaml의 항목을 돌려 기대값과 대조하고 분류별로 모은다. 항목 status는 _item_status."""
     ds_dir = Path(ds_dir)
-
-    def fail(problems):
-        return {"ok": False, "results": [], "behavior": {"total": 0, "match": 0}, "problems": problems}
-    problems, d, cl, rows = _validate(ds_dir, work)
-    if cl is not None and not any(isinstance(c, dict) and c.get("kind") == "behavior" for c in cl):
-        problems.append("behavior 항목이 0개 (입력 일치만으로는 통과가 아님)")
+    problems, d, cl, rows, curves = _validate(ds_dir, work)
+    if cl is not None:
+        problems += _required_problems(d["model"], cl, d["checks"].get("excluded"), curves)
     if problems:
-        return fail(problems)
+        return {"ok": False, "result": "fail", "results": [], "classes": {}, "excluded": 0, "problems": problems}
     model = d["model"]
-    results = []
+    results, classes = [], {}
     for c in cl:
-        ex = c["expect"]
-        expected = (ex["value"] if "value" in ex else rows[ex["row"]][ex["col"]]) * c.get("scale", 1)
+        expected = _expected(c["expect"], model, rows, curves) * c.get("scale", 1)
         params = _params_text(corner(model, c.get("corner", "typ")))
         v, detail, rd = _run_one(run, work, c["id"], ds_dir / c["deck"], ds_dir / "model.lib", params,
                                  c.get("vars"), model.get("spiceinit"), c["measure"])
-        st = "error" if v is None else "match" if _matches(v, expected, c["compare"], c["tol_pct"]) else "mismatch"
-        r = {"id": c["id"], "kind": c["kind"], "graph": bool(c.get("graph")), "status": st, "measured": v,
-             "expected": expected, "compare": c["compare"], "tol_pct": c["tol_pct"], "dir": str(rd)}
+        st = _item_status(c, v, expected, rows)
+        r = {"id": c["id"], "class": c["class"], "kind": c["kind"], "status": st, "measured": v,
+             "expected": expected, "compare": c["compare"], "pct": _pct(c), "dir": str(rd)}
         if detail:
             r["detail"] = detail
         results.append(r)
-
-    def count(kind):
-        sel = [r for r in results if r["kind"] == kind]
-        return {"total": len(sel), "match": sum(r["status"] == "match" for r in sel)}
-    ok = all(r["status"] == "match" for r in results)
+        k = classes.setdefault(c["class"], {"status": None, "behavior": {"total": 0, "match": 0}, "input": {"total": 0, "match": 0},
+                                            **{s: 0 for s in KINDS + ("mismatch", "error")}})
+        k[c["kind"]]["total"] += 1
+        if st == "match":
+            k[c["kind"]]["match"] += 1
+        else:
+            k[st] += 1
+    for k in classes.values():
+        k["status"] = _class_status(k)
+    result = "fail" if any(k["status"] == "fail" for k in classes.values()) else "pass"
+    excluded = len(d["checks"].get("excluded") or [])
     if write:
-        model["check"] = {"result": "pass" if ok else "fail", "date": date.today().isoformat(),
-                          "behavior": count("behavior"), "input": count("input")}
+        model["check"] = {"date": date.today().isoformat(), "result": result, "classes": classes, "excluded": excluded}
         model["check"]["sha256"] = _hashes(ds_dir, model)
         (ds_dir / "model.yaml").write_text(yaml.safe_dump(model, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    return {"ok": ok, "results": results, "behavior": count("behavior"), "problems": []}
+    ok = result == "pass" and any(k["status"] == "pass" for k in classes.values())
+    return {"ok": ok, "result": result, "results": results, "classes": classes, "excluded": excluded, "problems": []}
 
 
-def _counts_ok(c, need_one):
-    return (isinstance(c, dict) and all(type(c.get(k)) is int for k in ("total", "match"))
-            and c["match"] == c["total"] and (c["total"] >= 1 or not need_one))
-
-
-def status(ds_dir):
-    """none(model.yaml에 기록 없음) | pass | fail | stale(기록 뒤 파일이 바뀜, 또는 기록을 일관되게 읽을 수 없음)."""
+def status(ds_dir, classes=None):
+    """{"status": none|stale|pass|fail, "classes": {분류: 상태}}.
+    none = 기록 없음, stale = 기록 뒤 파일이 바뀜 또는 기록을 일관되게 읽을 수 없음.
+    classes를 주면 그 분류가 모두 pass일 때만 pass(기록에 없는 분류는 none), 안 주면 fail 분류 없이 pass 분류가 1개 이상일 때 pass."""
+    def out(s, per=None):
+        return {"status": s, "classes": per or {}}
     p = Path(ds_dir) / "model.yaml"
     if not p.is_file():
-        return "none"
+        return out("none")
     try:
         m = yaml.safe_load(p.read_text(encoding="utf-8"))
         rec = m.get("check") if isinstance(m, dict) else "bad"
         if rec is None:
-            return "none"
+            return out("none")
         if not isinstance(rec, dict) or rec.get("result") not in ("pass", "fail") or rec.get("sha256") != _hashes(ds_dir, m):
-            return "stale"
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        return "stale"
-    if rec["result"] == "fail":
-        return "fail"
-    # pass는 개수도 맞아야 한다: behavior 1개 이상 모두 일치, input 모두 일치
-    return "pass" if _counts_ok(rec.get("behavior"), True) and _counts_ok(rec.get("input"), False) else "stale"
+            return out("stale")
+        # 기록 안의 분류 상태·판정이 개수와 맞아야 한다
+        per = {n: k["status"] for n, k in rec["classes"].items()}
+        if any(_class_status(k) != k["status"] for k in rec["classes"].values()) or \
+                rec["result"] != ("fail" if "fail" in per.values() else "pass"):
+            return out("stale")
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, AttributeError, KeyError, TypeError):
+        return out("stale")
+    if classes:
+        per = {n: per.get(n, "none") for n in classes}
+        return out("pass" if all(s == "pass" for s in per.values()) else "fail", per)
+    return out("pass" if "fail" not in per.values() and "pass" in per.values() else "fail", per)
 
 
 def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
-    """official_deck이 있는 항목을 데이터시트 모델(typ)과 공식 모델로 돌려 비교한다. 판정에는 쓰지 않는다."""
+    """official_deck이 있는 항목을 데이터시트 모델(typ)과 공식 모델로 돌려 비교한다. 판정에는 쓰지 않는다.
+    official_status는 공식 모델 측정값을 그 항목의 expect·compare와 비교한 것(match|mismatch|error)."""
     ds_dir = Path(ds_dir)
     d = load(ds_dir)
     model = d["model"] if isinstance(d["model"], dict) else {}
     off = spice_run.find_model(model.get("mpn"), root, kind="official") if not _blank(model.get("mpn")) else None
     if not off or not Path(off["path"]).is_file():
-        return {"skipped": "공식 모델 없음", "results": [], "problems": []}
-    problems, d, cl, _ = _validate(ds_dir, work)
+        return {"skipped": "공식 모델 없음", "results": [], "problems": [], "official_mismatch": []}
+    problems, d, cl, rows, curves = _validate(ds_dir, work)
     if problems:
-        return {"skipped": None, "results": [], "problems": problems}
+        return {"skipped": None, "results": [], "problems": problems, "official_mismatch": []}
     results = []
     for c in cl:
         if not c.get("official_deck"):
             continue
-        r = {"id": c["id"], "ds": None, "official": None, "diff_pct": None}
+        r = {"id": c["id"], "ds": None, "official": None, "diff_pct": None, "official_status": "error"}
         try:
             params = _params_text(corner(model, "typ"))
         except ValueError as e:
@@ -508,6 +718,9 @@ def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
                                   params, c.get("vars"), model.get("spiceinit"), c["measure"])
         r["official"], e2, _ = _run_one(run, work, f"{c['id']}_official", ds_dir / c["official_deck"], off["path"],
                                         "", c.get("vars"), off.get("spiceinit"), c["measure"])
+        if r["official"] is not None:
+            e = _expected(c["expect"], model, rows, curves) * c.get("scale", 1)
+            r["official_status"] = "match" if _matches(r["official"], e, c["compare"], _pct(c)) else "mismatch"
         if e1 or e2:
             r["detail"] = "; ".join(f"{k}: {e}" for k, e in (("ds", e1), ("official", e2)) if e)
         elif r["official"] == 0:
@@ -515,7 +728,8 @@ def crosscheck(ds_dir, work, root=spice_run.ROOT, run=spice_run.run):
         else:
             r["diff_pct"] = (r["ds"] - r["official"]) / r["official"] * 100
         results.append(r)
-    return {"skipped": None, "results": results, "problems": []}
+    return {"skipped": None, "results": results, "problems": [],
+            "official_mismatch": [r["id"] for r in results if r["official_status"] == "mismatch"]}
 
 
 def main(argv=None):
@@ -528,16 +742,19 @@ def main(argv=None):
         s = sub.add_parser(name, help=hlp)
         s.add_argument("ds_dir", type=Path)
         s.add_argument("--work", type=Path, required=True)
-    s = sub.add_parser("status", help="검수 기록 상태")
+    s = sub.add_parser("status", help="검수 기록 상태 (분류별)")
     s.add_argument("ds_dir", type=Path)
+    s.add_argument("--class", dest="classes", help="이 분류들이 모두 pass일 때만 pass (쉼표로 구분)")
     args = ap.parse_args(argv)
     if not args.ds_dir.is_dir():
         print(f"ds 폴더가 아님: {args.ds_dir}")
         return 1 if args.cmd == "status" else 2
     if args.cmd == "status":
-        st = status(args.ds_dir)
-        print(st)
-        return 0 if st == "pass" else 1
+        st = status(args.ds_dir, [c.strip() for c in args.classes.split(",") if c.strip()] if args.classes else None)
+        print(st["status"])
+        for n, s in st["classes"].items():
+            print(f"{n}: {s}")
+        return 0 if st["status"] == "pass" else 1
     try:
         load(args.ds_dir)
     except ValueError as e:
@@ -548,7 +765,17 @@ def main(argv=None):
         return 2
     if args.cmd == "check":
         res = check(args.ds_dir, args.work)
-        print(json.dumps(res, ensure_ascii=False, indent=1))
+        for p in res["problems"]:
+            print(f"문제: {p}")
+        if res["results"]:
+            print("id\tclass\tkind\tstatus\tmeasured\texpected\tdetail")
+        for r in res["results"]:
+            print("\t".join(str(r[k]) for k in ("id", "class", "kind", "status", "measured", "expected")) + f"\t{r.get('detail', '')}")
+        for n, k in res["classes"].items():
+            counts = " ".join(f"{s} {k[s]}" for s in KINDS + ("mismatch", "error"))
+            print(f"{n}: {k['status']} (behavior {k['behavior']['match']}/{k['behavior']['total']}, "
+                  f"input {k['input']['match']}/{k['input']['total']}, {counts})")
+        print(f"결과: {res['result']}, 제외 {res['excluded']}개")
         return 0 if res["ok"] else 1
     if args.cmd == "crosscheck":
         res = crosscheck(args.ds_dir, args.work)
@@ -556,9 +783,11 @@ def main(argv=None):
             print(f"건너뜀: {res['skipped']}")
         for p in res["problems"]:
             print(f"문제: {p}")
-        print("id\tds\tofficial\tdiff_pct\tdetail")
+        print("id\tds\tofficial\tdiff_pct\tofficial_status\tdetail")
         for r in res["results"]:
-            print(f"{r['id']}\t{r['ds']}\t{r['official']}\t{r['diff_pct']}\t{r.get('detail', '')}")
+            print(f"{r['id']}\t{r['ds']}\t{r['official']}\t{r['diff_pct']}\t{r['official_status']}\t{r.get('detail', '')}")
+        if res["official_mismatch"]:
+            print(f"공식 모델 쪽 불일치: {', '.join(res['official_mismatch'])}")
         return 0
     try:
         (args.ds_dir / "model.lib").is_file() and (args.ds_dir / "model.lib").read_text(encoding="utf-8")

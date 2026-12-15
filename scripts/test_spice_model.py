@@ -38,7 +38,7 @@ def good_model():
             "VOUT_ACC": {"rows": ["vout_acc"], "min": -1.5, "max": 1.5, "unit": "%"},
             "RDO": {"rows": ["vdo_500"], "derive": "VDO(500mA)/0.5A", "min": None, "typ": 0.43, "max": 0.65, "unit": "ohm"},
         },
-        "spiceinit": "", "limits": ["x"], "check": None,
+        "spiceinit": "", "limits": [{"id": "loop", "text": "루프 안정성 미공개"}], "check": None,
     }
 
 
@@ -168,6 +168,12 @@ class LintTest(unittest.TestCase):
         self.has("limits 키 없음", model=lambda m: m.pop("limits"))
         self.assertEqual(self.lint(model=lambda m: m.update(limits=[])), [])
 
+    def test_limits_ids(self):
+        self.has("limits[0]", model=lambda m: m.update(limits=["x"]))
+        self.has("limits id 중복", model=lambda m: m.update(limits=[{"id": "a", "text": "t"}, {"id": "a", "text": "u"}]))
+        self.has("text", model=lambda m: m.update(limits=[{"id": "a", "text": " "}]))
+        self.has("id", model=lambda m: m.update(limits=[{"id": 5, "text": "t"}]))
+
     def test_row_shape_rules(self):
         self.has("table이", extract=lambda e: e["rows"][0].update(table="bogus"))
         self.has("unit이 비었음", extract=lambda e: e["rows"][0].update(unit=""))
@@ -191,13 +197,23 @@ VNOM_DECK = ".include {MODEL}\nV1 in 0 dc 5\nX1 in 0 in out X_DS {PARAMS}\n.cont
 
 
 def good_checks():
-    return {"checks": [
-        {"id": "dropout", "kind": "behavior", "graph": False, "deck": "checks/dropout.cir", "corner": {"RDO": "max"},
+    return {"excluded": [{"param": "VOUT_ACC", "corner": "min", "reason": "시험 고정물: 다루지 않음"},
+                         {"param": "VOUT_ACC", "corner": "max", "reason": "시험 고정물: 다루지 않음"}],
+            "checks": [
+        {"id": "dropout", "class": "rail", "kind": "behavior", "deck": "checks/dropout.cir", "corner": {"RDO": "max"},
          "vars": {"ILOAD": 0.5}, "measure": "vdo", "expect": {"row": "vdo_500", "col": "typ"}, "scale": 0.001,
-         "compare": "le", "tol_pct": 5},
-        {"id": "vnom", "kind": "input", "graph": False, "deck": "checks/vnom.cir", "corner": "typ",
+         "compare": "le", "band_pct": 5},
+        {"id": "vnom", "class": "rail", "kind": "input", "deck": "checks/vnom.cir", "corner": "typ",
          "measure": "vout", "expect": {"row": "vout_nom", "col": "typ"}, "compare": "eq", "tol_pct": 1},
     ]}
+
+
+def item(cid, cls, kind, measure, **kw):
+    """vnom 틀(vout_nom typ 3.3 기대, eq 1%)을 쓰는 항목. RDO max 코너라 필수 항목도 채운다."""
+    c = {"id": cid, "class": cls, "kind": kind, "deck": "checks/vnom.cir", "corner": {"RDO": "max"},
+         "measure": measure, "expect": {"row": "vout_nom", "col": "typ"}, "compare": "eq", "tol_pct": 1}
+    c.update(kw)
+    return c
 
 
 def make_checked(tmp, checks=None, **kw):
@@ -231,7 +247,11 @@ def fake_run(values, calls=None):
     return run
 
 
-OK_VALUES = {"vdo": 0.2, "vout": 3.3}
+OK_VALUES = {"vdo": 0.21, "vout": 3.3}
+
+
+def st(d, classes=None):
+    return sm.status(d, classes)["status"]
 
 
 class CheckTest(unittest.TestCase):
@@ -263,12 +283,14 @@ class CheckTest(unittest.TestCase):
     def test_check_pass_writes_record(self):
         d, res, _ = self.check(**self.ok_kw())
         self.assertTrue(res["ok"], res)
-        self.assertEqual(res["behavior"], {"total": 1, "match": 1})
-        self.assertEqual(sm.status(d), "pass")
+        self.assertEqual(st(d), "pass")
         rec = yaml.safe_load((d / "model.yaml").read_text(encoding="utf-8"))["check"]
         self.assertEqual(rec["result"], "pass")
-        self.assertEqual(rec["behavior"], {"total": 1, "match": 1})
-        self.assertEqual(rec["input"], {"total": 1, "match": 1})
+        self.assertEqual(rec["excluded"], 2)
+        self.assertEqual(rec["classes"], {"rail": {
+            "status": "pass", "behavior": {"total": 1, "match": 1}, "input": {"total": 1, "match": 1},
+            "ds_conflict": 0, "undefined_spec": 0, "known_limit": 0, "mismatch": 0, "error": 0}})
+        self.assertEqual(res["classes"], rec["classes"])
 
     # 나머지 시험은 VOUT_ACC에 typ를 넣어 "typ" 코너가 되게 한다
     def ok_kw(self, **kw):
@@ -281,7 +303,7 @@ class CheckTest(unittest.TestCase):
         d, res, _ = self.check({"vdo": 0.3, "vout": 3.3}, **self.ok_kw())
         self.assertFalse(res["ok"])
         self.assertEqual(self.result(res, "dropout")["status"], "mismatch")
-        self.assertEqual(sm.status(d), "fail")
+        self.assertEqual(st(d), "fail")
 
     def test_run_error_is_not_mismatch(self):
         err = {"ok": False, "errors": ["로그 오류: singular matrix"], "log": "vdo = 0.2\n", "outputs": []}
@@ -302,8 +324,8 @@ class CheckTest(unittest.TestCase):
         self.assertIn("source stepping failed", r["detail"])
 
     def test_dc_fail_pattern_needs_line_head(self):
-        logs = {"title": "Circuit: * transient op check\n vdo = 0.2\n",
-                "gmin_only": "Warning: Dynamic gmin stepping failed\nNote: Starting true gmin stepping\n vdo = 0.2\n"}
+        logs = {"title": "Circuit: * transient op check\n vdo = 0.21\n",
+                "gmin_only": "Warning: Dynamic gmin stepping failed\nNote: Starting true gmin stepping\n vdo = 0.21\n"}
         for name, log in logs.items():
             with self.subTest(log=name):
                 res_ok = {"ok": True, "errors": [], "log": log, "outputs": []}
@@ -328,10 +350,15 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(r["status"], "error")
         self.assertIn("측정값 없음", r["detail"])
 
-    def test_no_behavior_checks_fails(self):
-        d, res, run = self.check(checks=lambda c: c["checks"].pop(0), **self.ok_kw())
+    def test_input_only_not_pass(self):
+        def only_input(c):
+            c["checks"].pop(0)
+            c["excluded"].append({"param": "RDO", "corner": "max", "reason": "r"})
+        d, res, run = self.check(checks=only_input, **self.ok_kw())
+        self.assertEqual(res["problems"], [])
         self.assertFalse(res["ok"])
-        self.assertTrue(any("behavior" in p for p in res["problems"]), res["problems"])
+        self.assertEqual(res["classes"]["rail"]["status"], "input_only")
+        self.assertEqual(st(d), "fail")
 
     def test_lint_problem_blocks_check(self):
         d, res, run = self.check(**self.ok_kw(lib=LIB.replace(" RDO=0.43", "")))
@@ -352,45 +379,200 @@ class CheckTest(unittest.TestCase):
 
         def edit_limits(d):
             m = yaml.safe_load((d / "model.yaml").read_text(encoding="utf-8"))
-            m["limits"].append("y")
+            m["limits"].append({"id": "y", "text": "y"})
             (d / "model.yaml").write_text(yaml.safe_dump(m, allow_unicode=True), encoding="utf-8")
         for edit in (edit_lib, edit_cir, edit_extract, edit_limits):
             with self.subTest(edit=edit.__name__):
                 d, res, _ = self.check(**self.ok_kw())
-                self.assertEqual(sm.status(d), "pass")
+                self.assertEqual(st(d), "pass")
                 edit(d)
-                self.assertEqual(sm.status(d), "stale")
+                self.assertEqual(st(d), "stale")
 
         d, res, _ = self.check(**self.ok_kw())
         m = yaml.safe_load((d / "model.yaml").read_text(encoding="utf-8"))
         m["check"]["date"] = "2000-01-01"
         (d / "model.yaml").write_text(yaml.safe_dump(m, allow_unicode=True), encoding="utf-8")
-        self.assertEqual(sm.status(d), "pass")
+        self.assertEqual(st(d), "pass")
         lib = (d / "model.lib").read_bytes()
         (d / "model.lib").write_bytes(lib.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-        self.assertEqual(sm.status(d), "pass")
+        self.assertEqual(st(d), "pass")
 
     def test_status_none(self):
-        self.assertEqual(sm.status(make_checked(self.ds, **self.ok_kw())), "none")
+        self.assertEqual(st(make_checked(self.ds, **self.ok_kw())), "none")
 
-    def test_le_ge_tolerance(self):
-        for v, want in ((0.22, "match"), (0.23, "mismatch")):
-            with self.subTest(v=v):
-                _, res, _ = self.check({"vdo": v, "vout": 3.3}, **self.ok_kw())
-                self.assertEqual(self.result(res, "dropout")["status"], want)
-                self.assertAlmostEqual(self.result(res, "dropout")["expected"], 0.215)
+    def test_le_ge_two_sided(self):
+        def to(how):
+            return lambda c: c["checks"][0].update(expect={"curve": "vdo_vs_iout", "value": 100}, scale=1, compare=how)
+        for how, cases in (("le", ((99, "match"), (100.05, "match"), (100.2, "mismatch"), (94, "mismatch"), (2, "mismatch"))),
+                           ("ge", ((101, "match"), (99.95, "match"), (99.8, "mismatch"), (106, "mismatch"), (200, "mismatch")))):
+            for v, want in cases:
+                with self.subTest(how=how, v=v):
+                    _, res, _ = self.check({"vdo": v, "vout": 3.3}, checks=to(how), **self.ok_kw())
+                    self.assertEqual(self.result(res, "dropout")["status"], want)
+                    self.assertEqual(self.result(res, "dropout")["expected"], 100)
+        self.blocked("tol_pct", checks=lambda c: c["checks"][0].update(tol_pct=1))
+        self.blocked("band_pct", checks=lambda c: c["checks"][0].pop("band_pct"))
+        self.blocked("band_pct", checks=lambda c: c["checks"][0].update(band_pct=0))
+        self.blocked("band_pct", checks=lambda c: c["checks"][1].update(band_pct=1))
 
     def test_scale_applied(self):
         def eq(c):
+            c["checks"][0].pop("band_pct")
             c["checks"][0].update(compare="eq", tol_pct=1)
         _, res, _ = self.check({"vdo": 0.215, "vout": 3.3}, checks=eq, **self.ok_kw())
         self.assertEqual(self.result(res, "dropout")["status"], "match")
+        self.assertAlmostEqual(self.result(res, "dropout")["expected"], 0.215)
 
-    def test_value_expect_requires_graph(self):
-        _, res, run = self.check(checks=lambda c: c["checks"][0].update(expect={"value": 0.215}), **self.ok_kw())
+    def test_old_value_expect_rejected(self):
+        self.blocked("expect", checks=lambda c: c["checks"][0].update(expect={"value": 0.215}))
+        self.blocked("expect", checks=lambda c: c["checks"][0].update(expect={"curve": "nope", "value": 0.215}))
+
+    def test_class_required_and_valid(self):
+        self.blocked("class", checks=lambda c: c["checks"][0].pop("class"))
+        self.blocked("class", checks=lambda c: c["checks"][0].update({"class": "bogus"}))
+        self.blocked("graph는 expect.curve로 바꿀 것", checks=lambda c: c["checks"][0].update(graph=False))
+
+    FORMULA = {"formula": "min(VNOM*(1+ACC/100) - LR*IOUT, VIN - RDO*IOUT)",
+               "rows": {"ACC": {"row": "vout_acc", "col": "min"}, "LR": {"row": "loadreg", "col": "typ"},
+                        "RDO": {"param": "RDO", "corner": "max"}},
+               "consts": {"VNOM": 3.3, "VIN": 3.538, "IOUT": 0.5}}
+
+    def formula_kw(self, **ex):
+        def fix(c):
+            c["checks"][0].pop("band_pct")
+            c["checks"][0].update(expect=dict(self.FORMULA, **ex), scale=1, compare="eq", tol_pct=0.1)
+        return {"checks": fix, "extract": lambda e: (e["rows"][1].update(typ=0), e["rows"].append(row("loadreg", typ=0.036, unit="V/A")))}
+
+    def test_formula_expect(self):
+        want = min(3.3 * (1 - 0.015) - 0.036 * 0.5, 3.538 - 0.65 * 0.5)
+        _, res, _ = self.check({"vdo": want, "vout": 3.3}, **self.ok_kw(**self.formula_kw()))
+        r = self.result(res, "dropout")
+        self.assertAlmostEqual(r["expected"], want)
+        self.assertEqual(r["status"], "match")
+        self.assertAlmostEqual(sm._formula("-(a + 2) ** 2 / abs(b)", {"a": 1, "b": -3}), -3.0)
+
+    def test_formula_rejects_unsafe(self):
+        for f in ("__import__('os').system('x')", "VNOM.real", "VNOM[0]", "f(1)", "NOPE + 1", "VNOM < 1", "'a'", "min()",
+                  "(lambda: 1)()", "10 ** 10 ** 10"):
+            with self.subTest(f=f):
+                self.blocked("expect", **self.formula_kw(formula=f))
+        for f in ("a.b", "a[0]", "f(1)", "x + 1", "__import__('os')"):
+            with self.subTest(f=f), self.assertRaises(ValueError):
+                sm._formula(f, {"a": 1})
+
+    def test_formula_const_must_match_vars(self):
+        kw = self.formula_kw(consts={"VNOM": 3.3, "VIN": 3.5, "IOUT": 0.5})
+        fix = kw["checks"]
+        kw["checks"] = lambda c: (fix(c), c["checks"][0]["vars"].update(VIN=3.8))
+        self.blocked("VIN", **kw)
+
+    def test_on_mismatch_kinds(self):
+        def om(**o):
+            return lambda c: c["checks"][0].update(on_mismatch=o)
+        bad = {"vdo": 0.3, "vout": 3.3}
+        for o, values, want in (({"kind": "known_limit", "limit": "loop"}, bad, "known_limit"),
+                                ({"kind": "undefined_spec", "row": "vdo_500", "note": "조건 없음"}, bad, "undefined_spec"),
+                                ({"kind": "known_limit", "limit": "loop"}, OK_VALUES, "match"),
+                                ({"kind": "undefined_spec", "row": "vdo_500", "note": "n"}, OK_VALUES, "match")):
+            with self.subTest(o=o, values=values):
+                _, res, _ = self.check(values, checks=om(**o), **self.ok_kw())
+                self.assertEqual(self.result(res, "dropout")["status"], want)
+        for o in ({"kind": "known_limit", "limit": "nope"}, {"kind": "undefined_spec", "row": "vdo_500"},
+                  {"kind": "undefined_spec", "row": "nope", "note": "n"}, {"kind": "bogus"},
+                  {"kind": "ds_conflict", "row": "vdo_500", "curve": "nope", "curve_value": 1}):
+            with self.subTest(o=o):
+                self.blocked("on_mismatch", checks=om(**o))
+
+    def test_ds_conflict_needs_real_conflict(self):
+        ext = {"extract": lambda e: (e["rows"][1].update(typ=0), e["rows"].append(row("isc_typ", typ=0.355, unit="A")))}
+        om = {"kind": "ds_conflict", "row": "isc_typ", "curve": "vdo_vs_iout", "curve_value": 0.303}
+
+        def item_(expect, **o):
+            def fix(c):
+                c["checks"][0].pop("band_pct")
+                c["checks"][0].update(expect=expect, scale=1, compare="eq", tol_pct=2, on_mismatch=dict(om, **o))
+            return fix
+        on_row = item_({"row": "isc_typ", "col": "typ"})
+        on_curve = item_({"curve": "vdo_vs_iout", "value": 0.303}, col="typ")
+        close = item_({"curve": "vdo_vs_iout", "value": 0.303}, col="typ", curve_value=0.354)
+        for fix, v, want in ((on_row, 0.355, "match"), (on_curve, 0.355, "ds_conflict"), (on_curve, 0.5, "mismatch"),
+                             (on_curve, 0.303, "match"), (close, 0.355, "mismatch")):
+            with self.subTest(v=v, want=want):
+                _, res, _ = self.check({"vdo": v, "vout": 3.3}, checks=fix, **self.ok_kw(**ext))
+                self.assertEqual(self.result(res, "dropout")["status"], want)
+        self.blocked("on_mismatch", checks=item_({"curve": "vdo_vs_iout", "value": 0.303}), **ext)
+
+    def test_required_items(self):
+        d = self.blocked("필수 항목 없음: RDO max", checks=lambda c: c["checks"][0].update(corner="typ"))
+        self.assertIsNone(yaml.safe_load((d / "model.yaml").read_text(encoding="utf-8"))["check"])
+
+        def excl(**e):
+            return lambda c: (c["checks"][0].update(corner="typ"), c["excluded"].append(dict(e)))
+        _, res, run = self.check(checks=excl(param="RDO", corner="max", reason="표에 없음"), **self.ok_kw())
+        self.assertEqual(res["problems"], [])
+        self.assertTrue(run.calls)
+        self.assertEqual(res["excluded"], 3)
+        self.blocked("reason", checks=excl(param="RDO", corner="max", reason=""))
+        self.blocked("이미 항목이 있는", checks=lambda c: c["excluded"].append({"param": "RDO", "corner": "max", "reason": "r"}))
+        self.blocked("필수 항목이 아님", checks=lambda c: c["excluded"].append({"param": "RDO", "corner": "min", "reason": "r"}))
+        self.blocked("필수 항목 없음: VOUT_ACC min", checks=lambda c: c["excluded"].pop(0))
+        curve = {"model": lambda m: (m["params"]["VOUT_ACC"].update(typ=0), m["params"]["RDO"]["rows"].append("vdo_vs_iout"))}
+        self.blocked("필수 항목 없음: 곡선 vdo_vs_iout", **curve)
+        _, res, _ = self.check(checks=lambda c: c["excluded"].append({"curve": "vdo_vs_iout", "reason": "r"}), **self.ok_kw(**curve))
+        self.assertEqual(res["problems"], [])
+
+        def curve_item(c):
+            c["checks"].append(item("fig", "rail", "behavior", "vfig", expect={"curve": "vdo_vs_iout", "value": 3.3}))
+        _, res, _ = self.check({"vdo": 0.21, "vout": 3.3, "vfig": 3.3}, checks=curve_item, **self.ok_kw(**curve))
+        self.assertEqual(res["problems"], [])
+
+    CLASS_CHECKS = {"excluded": good_checks()["excluded"], "checks": [
+        item("a1", "rail", "behavior", "ma1"),
+        item("b1", "startup", "behavior", "mb1"),
+        item("b2", "startup", "behavior", "mb2", on_mismatch={"kind": "known_limit", "limit": "loop"}),
+        item("c1", "threshold", "input", "mc1"),
+        item("d1", "protection", "behavior", "md1"),
+        item("d2", "protection", "behavior", "md2", expect={"curve": "vdo_vs_iout", "value": 1.0},
+             on_mismatch={"kind": "ds_conflict", "row": "vout_nom", "col": "typ", "curve": "vdo_vs_iout", "curve_value": 1.0}),
+        item("d3", "protection", "behavior", "md3", on_mismatch={"kind": "undefined_spec", "row": "vout_nom", "note": "n"}),
+    ]}
+    CLASS_VALUES = {"ma1": 9, "mb1": 3.3, "mb2": 9, "mc1": 3.3, "md1": 3.3, "md2": 3.3, "md3": 9}
+
+    def test_class_status_order(self):
+        d, res, _ = self.check(self.CLASS_VALUES, checks=self.CLASS_CHECKS, **self.ok_kw())
+        self.assertEqual(res["problems"], [])
+        self.assertEqual({k: v["status"] for k, v in res["classes"].items()},
+                         {"rail": "fail", "startup": "limited", "threshold": "input_only", "protection": "pass"})
+        p = res["classes"]["protection"]
+        self.assertEqual((p["ds_conflict"], p["undefined_spec"], p["behavior"]), (1, 1, {"total": 3, "match": 1}))
+        self.assertEqual(res["result"], "fail")
         self.assertFalse(res["ok"])
-        self.assertTrue(any("graph" in p for p in res["problems"]), res["problems"])
-        self.assertEqual(len(run.calls), 0)
+        d, res, _ = self.check(dict(self.CLASS_VALUES, ma1=3.3), checks=self.CLASS_CHECKS, **self.ok_kw())
+        self.assertEqual((res["result"], res["ok"]), ("pass", True))
+        self.assertEqual(st(d), "pass")
+
+    def test_status_by_class(self):
+        d, res, _ = self.check(self.CLASS_VALUES, checks=self.CLASS_CHECKS, **self.ok_kw())
+        self.assertEqual(sm.status(d), {"status": "fail", "classes": {
+            "rail": "fail", "startup": "limited", "threshold": "input_only", "protection": "pass"}})
+        self.assertEqual(st(d, ["protection"]), "pass")
+        self.assertEqual(st(d, ["protection", "threshold"]), "fail")
+        self.assertEqual(sm.status(d, ["zz"]), {"status": "fail", "classes": {"zz": "none"}})
+        r = subprocess.run([sys.executable, str(SCRIPT), "status", str(d), "--class", "protection"],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((r.returncode, r.stdout.split()), (0, ["pass", "protection:", "pass"]))
+        r = subprocess.run([sys.executable, str(SCRIPT), "status", str(d)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("startup: limited", r.stdout)
+        (d / "checks" / "vnom.cir").write_text(VNOM_DECK + "*", encoding="utf-8")
+        self.assertEqual(st(d, ["protection"]), "stale")
+
+    def test_tamper_summary(self):
+        d, res, _ = self.check({"vdo": 0.3, "vout": 3.3}, **self.ok_kw())
+        self.assertEqual(st(d), "fail")
+        self.edit_record(d, lambda r: r["classes"]["rail"].update(status="pass"))
+        self.assertEqual(st(d), "stale")
+        self.assertEqual(st(d, ["rail"]), "stale")
 
     def test_params_and_vars_substituted(self):
         _, res, run = self.check(**self.ok_kw())
@@ -416,7 +598,7 @@ class CheckTest(unittest.TestCase):
     def test_crosscheck_skipped_without_official(self):
         d = make_checked(self.ds, checks=lambda c: c["checks"][0].update(official_deck="checks/dropout.cir"), **self.ok_kw())
         res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=fake_run(OK_VALUES))
-        self.assertEqual(res, {"skipped": "공식 모델 없음", "results": [], "problems": []})
+        self.assertEqual(res, {"skipped": "공식 모델 없음", "results": [], "problems": [], "official_mismatch": []})
 
     def test_crosscheck_skipped_when_official_file_missing(self):
         import scripts.spice_run as sr
@@ -501,19 +683,16 @@ class CheckTest(unittest.TestCase):
 
     def test_hand_edited_record_not_pass(self):
         d, res, _ = self.check({"vdo": 0.3, "vout": 3.3}, **self.ok_kw())
-        self.assertEqual(sm.status(d), "fail")
+        self.assertEqual(st(d), "fail")
         self.edit_record(d, lambda r: r.update(result="pass"))
-        self.assertNotEqual(sm.status(d), "pass")
+        self.assertNotEqual(st(d), "pass")
         d, res, _ = self.check(**self.ok_kw())
-        self.assertEqual(sm.status(d), "pass")
-        self.edit_record(d, lambda r: r["input"].update(total=2))
-        self.assertEqual(sm.status(d), "stale")
-
-    def test_ge_tolerance(self):
-        for v, want in ((0.21, "match"), (0.20, "mismatch")):  # 0.215 - 5% = 0.20425
-            with self.subTest(v=v):
-                _, res, _ = self.check({"vdo": v, "vout": 3.3}, checks=lambda c: c["checks"][0].update(compare="ge"), **self.ok_kw())
-                self.assertEqual(self.result(res, "dropout")["status"], want)
+        self.assertEqual(st(d), "pass")
+        self.edit_record(d, lambda r: r["classes"]["rail"]["input"].update(total=2))
+        self.assertEqual(st(d), "stale")
+        d, res, _ = self.check(**self.ok_kw())
+        self.edit_record(d, lambda r: r.update(excluded=0))
+        self.assertEqual(st(d), "stale")
 
     def test_stale_checks_tree_and_tol(self):
         def add(d):
@@ -524,19 +703,19 @@ class CheckTest(unittest.TestCase):
 
         def tol(d):
             c = yaml.safe_load((d / "checks.yaml").read_text(encoding="utf-8"))
-            c["checks"][0]["tol_pct"] = 50
+            c["checks"][0]["band_pct"] = 50
             (d / "checks.yaml").write_text(yaml.safe_dump(c), encoding="utf-8")
         for edit in (add, remove, tol):
             with self.subTest(edit=edit.__name__):
                 d, res, _ = self.check(**self.ok_kw())
-                self.assertEqual(sm.status(d), "pass")
+                self.assertEqual(st(d), "pass")
                 edit(d)
-                self.assertEqual(sm.status(d), "stale")
+                self.assertEqual(st(d), "stale")
 
     def test_status_broken_yaml(self):
         d, res, _ = self.check(**self.ok_kw())
         (d / "model.yaml").write_text("a: [1, 2\n", encoding="utf-8")
-        self.assertEqual(sm.status(d), "stale")
+        self.assertEqual(st(d), "stale")
         r = subprocess.run([sys.executable, str(SCRIPT), "status", str(d)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((r.returncode, r.stdout.strip()), (1, "stale"))
 
@@ -556,6 +735,20 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(any(p.name == "x_official.lib" for p in self.work.rglob("*")))
         self.assertTrue(any(p.name == ".spiceinit" for p in self.work.rglob("*")))
 
+    def test_crosscheck_official_status(self):
+        import scripts.spice_run as sr
+        d = make_checked(self.ds, checks=lambda c: [x.update(official_deck=x["deck"]) for x in c["checks"]], **self.ok_kw())
+        lib = self.tmp / "x_official.lib"
+        lib.write_text("* official\n", encoding="utf-8")
+        sr.register_model("X", lib, "https://example.com", True, root=self.tmp / "root")
+        run = fake_run(lambda t: {"vdo": 0.25, "vout": 3.3} if "x_official.lib" in t else OK_VALUES)
+        res = sm.crosscheck(d, self.work, root=self.tmp / "root", run=run)
+        self.assertEqual({r["id"]: r["official_status"] for r in res["results"]}, {"dropout": "mismatch", "vnom": "match"})
+        self.assertEqual(res["official_mismatch"], ["dropout"])
+        r = subprocess.run([sys.executable, str(SCRIPT), "crosscheck", str(d), "--work", str(self.work)],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0)
+
     @unittest.skipUnless(Path(sm.spice_run.NGSPICE).exists(), "ngspice 없음")
     def test_real_ngspice_divider(self):
         base = self.tmp / "a b"
@@ -570,7 +763,7 @@ class CheckTest(unittest.TestCase):
         lib = ".subckt DIV_DS IN GND OUT params: R1=1000 R2=1000\nR1 IN OUT {R1}\nR2 OUT GND {R2}\n.ends\n"
         deck = ("* 분압 검수\n.include {MODEL}\nV1 in 0 dc {VIN}\nX1 in 0 out DIV_DS {PARAMS}\n"
                 ".control\nop\nlet vout = v(out)\nprint vout\nwrdata out.txt v(out)\n.endc\n.end\n")
-        checks = {"checks": [{"id": "vout_3v3", "kind": "behavior", "graph": False, "deck": "checks/vout.cir", "corner": "typ",
+        checks = {"checks": [{"id": "vout_3v3", "class": "rail", "kind": "behavior", "deck": "checks/vout.cir", "corner": "typ",
                               "vars": {"VIN": 3.3}, "measure": "vout", "expect": {"row": "vout_3v3", "col": "typ"},
                               "compare": "eq", "tol_pct": 1}]}
         make(ds, extract=ex, model=m, lib=lib)
@@ -580,20 +773,22 @@ class CheckTest(unittest.TestCase):
         res = sm.check(ds, base / "work")
         self.assertTrue(res["ok"], res)
         self.assertAlmostEqual(res["results"][0]["measured"], 1.65, places=3)
-        self.assertEqual(sm.status(ds), "pass")
+        self.assertEqual(st(ds), "pass")
 
     def test_cli_check_status(self):
         def cli(*a):
             return subprocess.run([sys.executable, str(SCRIPT), *map(str, a)], capture_output=True, text=True, encoding="utf-8")
         d = make_checked(self.ds, **self.ok_kw(lib=LIB.replace(" RDO=0.43", "")))
-        self.assertEqual(cli("check", d, "--work", self.work).returncode, 1)
+        r = cli("check", d, "--work", self.work)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("문제: model.lib", r.stdout)
         r = cli("status", d)
         self.assertEqual((r.returncode, r.stdout.strip()), (1, "none"))
         self.assertEqual(cli("check", self.tmp / "없음", "--work", self.work).returncode, 2)
         d = make_checked(self.ds, **self.ok_kw())
         sm.check(d, self.work, run=fake_run(OK_VALUES))
         r = cli("status", d)
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "pass"))
+        self.assertEqual((r.returncode, r.stdout.split()), (0, ["pass", "rail:", "pass"]))
         self.assertEqual(cli("crosscheck", d, "--work", self.work).returncode, 0)
 
 

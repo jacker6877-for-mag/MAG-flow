@@ -179,6 +179,9 @@ def lint(ds_dir, pdfs=None, stats=None):
             continue
         src(f"ref: {tag}.source", s.get("doc"), s.get("page"), s.get("quote"), vals)
 
+    for tag, _, _, quote, nums in quotes:  # 형식 검사: PDF 없이도 수치가 quote에 숫자 경계로 있어야 함
+        out += [f"{tag}: 수치가 quote에 없음: {v}" for v in nums
+                if not re.search(rf"(?<![\d.]){re.escape(v)}(?!\d|\.\d)", quote)]
     if pdfs:
         _pdf_problems(docs, pdfs, quotes, out)
     if stats is not None:
@@ -207,7 +210,6 @@ def _pdf_problems(docs, pdfs, quotes, out):
         q = _squash(quote)
         if q not in cache[doc, page]:
             out.append(f"{tag}: quote가 {doc} p.{page}에 없음: {quote!r}")
-        out += [f"{tag}: 수치가 quote에 없음: {v}" for v in nums if v not in q]
 
 
 # ---- calc ----
@@ -292,7 +294,10 @@ def _r4(c, rows_of, p):
             try:
                 if rows is None:
                     raise ValueError(f"{s.get('mpn')}의 extract.yaml을 읽을 수 없음")
-                vals[nm] = sm._cell(rows, s["row"], s.get("col")) * (s.get("scale", 1))
+                sc = s.get("scale", 1)
+                if not sm._num(sc) or sc == 0:
+                    raise ValueError(f"scale이 0이 아닌 유한한 수가 아님: {sc!r}")
+                vals[nm] = sm._cell(rows, s["row"], s.get("col")) * sc
             except (ValueError, TypeError) as e:
                 p.append(f"이름 {nm}: {e}")
             typ |= s.get("col") == "typ"
@@ -347,6 +352,8 @@ def _ref(c, rows_of, bundle, p):
         elif not (r.get("part") in {x.get("name") for x in t.get("parts") or [] if isinstance(x, dict)}
                   or r.get("pin") in {x.get("pin") for x in t.get("pins") or [] if isinstance(x, dict)}):
             p.append(f"ref: typical {r['typical']}에 part {r.get('part')!r}·pin {r.get('pin')!r}이 없음")
+        if not isinstance(c.get("same"), bool):
+            p.append("R2는 same(bool)이 필수")
         if c.get("same") is False and c.get("verdict") == "pass" and sm._blank(c.get("note")):
             p.append("전형 회로와 다른데 pass이고 note(사유)가 없음")
 

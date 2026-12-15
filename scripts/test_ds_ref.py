@@ -104,6 +104,14 @@ class LintTest(Base):
         self.has(self.lint_ref(lambda r: r["typical"][0]["parts"][0].update(required="yes")), "required")
         self.has(self.lint_ref(lambda r: r["documents"][0].update(retrieved="12/15")), "retrieved")
 
+    def test_lint_number_boundary(self):
+        g = lambda r: r["guidelines"][0]["source"].update(quote="minimum effective capacitance of 10.47")
+        self.has(self.lint_ref(g), "수치가 quote에 없음")
+        self.has(self.lint_ref(lambda r: r["typical"][0]["parts"][0].update(quote="input capacitor of 10")),
+                 "수치가 quote에 없음")
+        self.has(self.lint_ref(lambda r: r["guidelines"][0]["source"].update(quote="minimum effective capacitance")),
+                 "수치가 quote에 없음")
+
     def test_lint_pdf_quote(self):
         pdf = self.tmp / "d.pdf"
         make_pdf(pdf)
@@ -175,6 +183,15 @@ class CalcTest(Base):
         self.has(self.calc(item(basis="R1", ref={"mpn": MPN, "row": "zz"}))["problems"], "줄")
         self.has(self.calc(item(verdict="no_basis", ref=None))["problems"], "note")
         self.has(self.calc(item(observed_source=""))["problems"], "observed_source")
+        r2.pop("same")
+        self.has(self.calc(item(note="사유", **r2))["problems"], "same")
+        self.has(self.calc(item(note="사유", **{**r2, "same": "false"}))["problems"], "same")
+
+    def test_calc_scale(self):
+        for sc in (0, True, "x"):
+            d = calc_doc(limit_value=0.0)
+            d["checks"][0]["names"]["VDO"]["scale"] = sc
+            self.has(self.calc(d)["problems"], "scale")
 
 
 class CliTest(Base):

@@ -3,7 +3,7 @@
 사용:
   python scripts/sch_plan.py check <plan.yaml> [--root-sch <root.kicad_sch>]
   python scripts/sch_plan.py inputs <plan.yaml> <sheet id> --specs <dir> [--ds shared/ds]
-종료 코드: 0 문제 없음, 1 문제 있음, 2 사용법·파일 없음.
+종료 코드: 0 문제 없음(inputs는 없음 줄이 있어도 0), 1 문제 있음, 2 사용법·파일 없음.
 """
 import argparse
 import re
@@ -25,49 +25,72 @@ def load_plan(path) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
 
 
-def check_plan(plan: dict) -> list[str]:
+def _list(plan, key, out):
+    """plan[key]의 매핑 항목만 돌려주고, 목록이 아니거나 매핑이 아닌 항목은 문제로 적는다."""
+    v = plan.get(key)
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        out.append(f"{key}는 목록이어야 함")
+        return []
+    ok = [x for x in v if isinstance(x, dict)]
+    out += [f"{key} 항목이 매핑이 아님: {x}" for x in v if not isinstance(x, dict)]
+    return ok
+
+
+def _missing(out, what, item, keys):
+    miss = [k for k in keys if not item.get(k)]
+    out += [f"{what}에 {k} 없음: {item}" for k in miss]
+    return not miss
+
+
+def check_plan(plan) -> list[str]:
+    if not isinstance(plan, dict):
+        return ["계획 파일 최상위가 매핑이 아님"]
     out = []
     for k in ("project", "root", "sheets"):
         if not plan.get(k):
             out.append(f"필수 키 없음: {k}")
-    sheets = plan.get("sheets") or []
-    ids, files = [], []
+    sheets = _list(plan, "sheets", out)
     for s in sheets:
-        for k in ("id", "file"):
-            if not s.get(k):
-                out.append(f"시트에 {k} 없음: {s}")
-        ids.append(s.get("id"))
-        files.append(s.get("file"))
+        _missing(out, "시트", s, ("id", "file"))
+    ids = [s.get("id") for s in sheets]
+    files = [s.get("file") for s in sheets]
     for what, vals in (("id", ids), ("file", files)):
-        out += [f"시트 {what} 중복: {v}" for v in sorted({v for v in vals if vals.count(v) > 1})]
+        out += [f"시트 {what} 중복: {v}" for v in sorted({v for v in vals if v and vals.count(v) > 1})]
     linked = set()
-    for l in plan.get("links") or []:
+    for l in _list(plan, "links", out):
+        _missing(out, "links", l, ("from", "to", "kind", "nets"))
         a, b = l.get("from"), l.get("to")
         for end in (a, b):
-            if end not in ids:
+            if end and end not in ids:
                 out.append(f"links가 없는 시트를 가리킴: {end}")
-        if a == b:
+        if a and a == b:
             out.append(f"links의 from과 to가 같음: {a}")
-        if l.get("kind") not in KINDS:
-            out.append(f"links kind는 power|data: {l.get('kind')}")
-        if not l.get("nets"):
-            out.append(f"links nets가 비었음: {a}->{b}")
+        if l.get("kind") and l["kind"] not in KINDS:
+            out.append(f"links kind는 power|data: {l['kind']}")
+        n = l.get("nets")
+        if n and not (isinstance(n, list) and all(isinstance(x, str) and x for x in n)):
+            out.append(f"links nets는 글자 목록이어야 함: {n}")
         linked |= {a, b}
     out += [f"어떤 links에도 안 나오는 시트: {i}" for i in ids if i and i not in linked]
     refs = []
-    for c in plan.get("connectors") or []:
-        if c.get("sheet") not in ids:
-            out.append(f"connectors가 없는 시트를 가리킴: {c.get('ref')} -> {c.get('sheet')}")
+    for c in _list(plan, "connectors", out):
+        _missing(out, "connectors", c, ("ref", "sheet"))
+        if c.get("sheet") and c["sheet"] not in ids:
+            out.append(f"connectors가 없는 시트를 가리킴: {c.get('ref')} -> {c['sheet']}")
         refs.append(c.get("ref"))
-    out += [f"커넥터 ref 중복: {r}" for r in sorted({r for r in refs if refs.count(r) > 1})]
-    for s in plan.get("signals") or []:
-        if s.get("class") not in CLASSES:
-            out.append(f"signals class는 clock|fast|slow|analog: {s.get('net')} -> {s.get('class')}")
+    out += [f"커넥터 ref 중복: {r}" for r in sorted({r for r in refs if r and refs.count(r) > 1})]
+    for s in _list(plan, "signals", out):
+        if _missing(out, "signals", s, ("net", "class")) and s["class"] not in CLASSES:
+            out.append(f"signals class는 clock|fast|slow|analog: {s['net']} -> {s['class']}")
     return out
 
 
 def check_root(plan: dict, root_text: str) -> list[str]:
-    out = []
+    out = check_plan(plan)
+    if out:
+        return out
     boxes = {}  # Sheetfile -> 시트 핀 이름 집합
     for t, s, e in sb.items(root_text):
         body = root_text[s:e]
@@ -98,9 +121,17 @@ def check_root(plan: dict, root_text: str) -> list[str]:
 
 
 def sheet_inputs(plan: dict, sheet_id: str, specs_dir, ds_dir) -> list[str]:
-    sheet = next(s for s in plan["sheets"] if s["id"] == sheet_id)
+    sheets = plan.get("sheets") if isinstance(plan, dict) else None
+    if not isinstance(sheets, list):
+        raise ValueError("sheets가 없거나 목록이 아님")
+    sheet = next((s for s in sheets if isinstance(s, dict) and s.get("id") == sheet_id), None)
+    if sheet is None:
+        raise ValueError(f"계획에 없는 시트: {sheet_id}")
+    parts = sheet.get("parts") or []
+    if not isinstance(parts, list):
+        raise ValueError("parts가 목록이 아님")
     out = []
-    for mpn in sheet.get("parts") or []:
+    for mpn in parts:
         for p in (Path(specs_dir) / f"{mpn}.yaml", Path(ds_dir) / mpn / "ref.yaml"):
             out.append(str(p) if p.exists() else f"없음: {p}")
     return out
@@ -123,11 +154,11 @@ def main(argv=None) -> int:
         if a.cmd == "inputs":
             lines = sheet_inputs(plan, a.sheet, a.specs, a.ds)
             print("\n".join(lines))
-            return 1 if any(x.startswith("없음:") for x in lines) else 0
+            return 0
         probs = check_plan(plan)
         if a.root_sch and not probs:
             probs += check_root(plan, Path(a.root_sch).read_text(encoding="utf-8"))
-    except (OSError, StopIteration, yaml.YAMLError) as ex:
+    except (OSError, ValueError, yaml.YAMLError) as ex:
         print(f"읽을 수 없음: {ex}")
         return 2
     print("\n".join(probs) if probs else "문제 없음")

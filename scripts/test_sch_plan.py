@@ -1,4 +1,6 @@
 import copy
+import io
+import contextlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -85,6 +87,76 @@ class PlanTest(unittest.TestCase):
             self.assertEqual(len(out), 4)
             self.assertTrue(out[0].endswith("AAA.yaml") and not out[0].startswith("없음"))
             self.assertTrue(all(o.startswith("없음: ") for o in out[1:]))
+
+
+class RobustTest(unittest.TestCase):
+    def test_bad_shapes(self):
+        for bad in ([1], "x", None, {"project": "t", "root": "r", "sheets": "x"},
+                    {"project": "t", "root": "r", "sheets": [1]},
+                    {**PLAN, "links": {"a": 1}}, {**PLAN, "links": ["x"]},
+                    {**PLAN, "connectors": 3}, {**PLAN, "signals": [5]}):
+            self.assertTrue(P.check_plan(bad), bad)
+
+    def test_nets_and_required(self):
+        for nets in ("ABC", [1, None], [""]):
+            p = copy.deepcopy(PLAN)
+            p["links"][0]["nets"] = nets
+            self.assertTrue(P.check_plan(p), nets)
+        for sec, key in (("sheets", "id"), ("sheets", "file"), ("links", "from"), ("links", "to"),
+                         ("links", "kind"), ("links", "nets"), ("connectors", "ref"),
+                         ("connectors", "sheet"), ("signals", "net"), ("signals", "class")):
+            p = copy.deepcopy(PLAN)
+            del p[sec][0][key]
+            self.assertTrue(P.check_plan(p), (sec, key))
+            P.check_root(p, root())  # KeyError 없이 문제 줄
+            try:
+                P.sheet_inputs(p, "mcu", "x", "y")
+            except ValueError:
+                pass
+
+    def test_inputs_bad(self):
+        for p in ({}, {"sheets": [{"id": "a", "parts": "x"}]}):
+            with self.assertRaises(ValueError):
+                P.sheet_inputs(p, "a", "x", "y")
+
+    def run_main(self, plan, *extra):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "p.yaml"
+            if plan is not None:
+                import yaml
+                f.write_text(yaml.safe_dump(plan), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                return P.main(["check", str(f), *extra])
+
+    def test_main_codes(self):
+        self.assertEqual(self.run_main(PLAN), 0)
+        self.assertEqual(self.run_main({**PLAN, "links": []}), 1)
+        self.assertEqual(self.run_main(None), 2)
+
+    def test_main_inputs_zero(self):
+        with tempfile.TemporaryDirectory() as d:
+            import yaml
+            f = Path(d) / "p.yaml"
+            f.write_text(yaml.safe_dump(PLAN), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(P.main(["inputs", str(f), "power", "--specs", d]), 0)
+                self.assertEqual(P.main(["inputs", str(f), "zz", "--specs", d]), 2)
+
+    def test_real_kicad_shape(self):
+        pin = ('\t\t(pin "{n}" input\n\t\t\t(at 50.8 55.88 180)\n\t\t\t(uuid "a709e9f9")\n'
+               '\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n')
+        def sheet(name, file, pins):
+            return (f'\t(sheet\n\t\t(at 50 50)\n\t\t(size 20 20)\n\t\t(uuid "u{name}")\n'
+                    f'\t\t(property "Sheetname" "{name}"\n\t\t\t(at 1 1 0)\n\t\t)\n'
+                    f'\t\t(property "Sheetfile" "{file}"\n\t\t\t(at 1 2 0)\n\t\t)\n'
+                    + "".join(pin.format(n=n) for n in pins) + '\t)\n')
+        t = ('(kicad_sch\n\t(version 20260101)\n\t(uuid "r")\n'
+             + sheet("Power", "Power.kicad_sch", ["VDD_ESP32"])
+             + sheet("MCU", "MCU.kicad_sch", ["VDD_ESP32", "ESP_I2S_BCLK"])
+             + sheet("Audio", "Audio.kicad_sch", ["ESP_I2S_BCLK"])
+             + '\t(text "J1 USB-C"\n\t\t(exclude_from_sim no)\n\t\t(at 10 10 0)\n\t)\n)\n')
+        self.assertEqual(P.check_root(PLAN, t), [])
+        self.assertTrue(P.check_root(PLAN, t.replace('"VDD_ESP32"', '"X"', 1)))
 
 
 if __name__ == "__main__":

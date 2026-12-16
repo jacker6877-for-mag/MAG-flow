@@ -232,6 +232,28 @@ def lint(ds_dir, pdfs=None, stats=None, strict=False):
             continue
         src(f"ref: {tag}.source", s.get("doc"), s.get("page"), s.get("quote"), vals)
 
+    pm = ref.get("pinmap")
+    if pm is not None and not isinstance(pm, list):
+        out.append("ref: pinmap가 목록이 아님")
+    nums_seen, ds_id = set(), next((i for i, x in docs.items() if x.get("kind") == "datasheet"), None)
+    for n, x in enumerate(pm if isinstance(pm, list) else []):
+        tag = f"ref: pinmap[{n}]"
+        if not isinstance(x, dict) or not (isinstance(x.get("num"), str) and x["num"].strip()):
+            out.append(f"{tag}: num이 글자가 아님 (따옴표로 감싼 핀 번호)")
+            continue
+        if x["num"] in nums_seen:
+            out.append(f"{tag}: num 중복: {x['num']}")
+        nums_seen.add(x["num"])
+        if sm._blank(x.get("name")):
+            out.append(f"{tag}: name이 비었음")
+        if not sm._page_ok(x.get("page")):
+            out.append(f"{tag}: page가 1 이상의 정수가 아님: {x.get('page')!r}")
+        elif ds_id in pdfs and Path(pdfs[ds_id]).is_file():  # 데이터시트 PDF가 있으면 쪽이 문서 안에 있어야 함
+            try:
+                ds_figure.text(pdfs[ds_id], x["page"])
+            except (IndexError, ValueError, RuntimeError, TypeError) as e:
+                out.append(f"{tag}: {ds_id} p.{x['page']}을 읽을 수 없음: {e}")
+
     for tag, _, _, quote, nums in quotes:  # 형식 검사: PDF 없이도 수치가 quote에 숫자 경계로 있어야 함
         out += [f"{tag}: 수치가 quote에 없음: {v:g}" for v in nums if not _num_in(v, _squash(quote))]
     if pdfs:

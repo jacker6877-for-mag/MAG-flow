@@ -134,9 +134,11 @@ class SchCheck(unittest.TestCase):
             x = Path(d) / "n.xml"
             x.write_text('<export><components><comp ref="R1"><value>10K</value><footprint>a:b</footprint>'
                          '<libsource lib="Device" part="R"/></comp></components><nets>'
-                         '<net code="1" name="GND"><node ref="R1" pin="2"/></net></nets></export>', encoding="utf-8")
+                         '<net code="1" name="GND"><node ref="R1" pin="2" pintype="passive"/></net></nets></export>',
+                         encoding="utf-8")
             self.assertEqual(sc.load_netlist(x), {"parts": {"R1": {"value": "10K", "footprint": "a:b", "lib": "Device"}},
-                                                  "nets": {"GND": [("R1", "2")]}})
+                                                  "nets": {"GND": [("R1", "2")]},
+                                                  "pintypes": {("R1", "2"): "passive"}})
 
     def test_parse_rail(self):
         self.assertEqual(sc.parse_rail("VBUS=5.0"), ("VBUS", 5.0))
@@ -186,6 +188,101 @@ class SchCheck(unittest.TestCase):
             r = sc.evaluate(sc.load_netlist(x), sc.load_erc(e), set())
             self.assertFalse(r["pass"])
             self.assertEqual(by(r, "NET")[0]["status"], "L1")
+
+
+def U(v="IC1"):
+    return P(v, "x:y")
+
+
+PLAN = {"connectors": [{"ref": "J1", "sheet": "a", "external": True}], "signals": []}
+ESD_N = {"J1": U("CONN"), "D1": U("TPD4E05"), "R1": P("33R", R0603)}
+
+
+def blk(refs, **kw):
+    return {"blocks": [{"id": "b", "parts": [{"ref": r, "value": "x", "role": "역할", "why": "이유"} for r in refs],
+                        **kw}]}
+
+
+class SchCheckEmi(unittest.TestCase):
+    def esd(self, parts, nets, blocks=None, passives=None, plan=PLAN):
+        return by(sc.evaluate({"parts": parts, "nets": nets, "pintypes": {}}, OK_ERC, {"CONN", "TPD4E05"},
+                              passives, None, plan, blocks, {"TPD4E05": "ESD Protection"}), "EMI-ESD")
+
+    def test_esd_missing_present_and_deviation(self):
+        nets = {"USB_DP": [("J1", "1"), ("R1", "1")], "GND": [("J1", "2")]}
+        it = self.esd({"J1": U("CONN"), "R1": P("33R", R0603)}, nets)
+        self.assertEqual([(i["status"], i["refs"]) for i in it], [("L2", ["USB_DP", "J1"])])  # GND 넷은 제외
+        nets["USB_DP"].append(("D1", "1"))
+        self.assertEqual(self.esd(ESD_N, nets), [])
+        nets["USB_DP"].remove(("D1", "1"))
+        dev = lambda r: {"blocks": [{"id": "b", "parts": [], "deviations": [{"rule": "EMI-ESD", "target": "USB_DP",
+                                                                           "reason": r}]}]}
+        it = self.esd(ESD_N, nets, dev("보호 소자는 PCB 쪽"))
+        self.assertEqual([i["status"] for i in it], ["info"])
+        self.assertTrue(it[0]["msg"].endswith("(사유: 보호 소자는 PCB 쪽)"), it)
+        self.assertEqual([i["status"] for i in self.esd(ESD_N, nets, dev(""))], ["L2"])
+        self.assertEqual([i["status"] for i in self.esd(ESD_N, nets, dev("  "))], ["L2"])
+
+    def test_esd_passives_class_and_unapproved(self):
+        nets = {"USB_DP": [("J1", "1"), ("D1", "1")]}
+        parts = {"J1": U("CONN"), "D1": U("ZZZ")}
+        n = {"parts": parts, "nets": nets, "pintypes": {}}
+        self.assertEqual(len(by(sc.evaluate(n, OK_ERC, {"CONN"}, None, None, PLAN, None, {}), "EMI-ESD")), 1)
+        pas = [{"mpn": "ZZZ", "class": "tvs"}]
+        self.assertEqual(by(sc.evaluate(n, OK_ERC, {"CONN"}, pas, None, PLAN, None, {}), "EMI-ESD"), [])
+
+    def test_dec(self):
+        def run(extra):
+            parts = {"U1": U(), "U2": U(), "C1": P("100nF"), **extra}
+            nets = {"VDD_A": [("U1", "1"), ("U2", "1"), ("C1", "1")] + [(r, "1") for r in extra], "VDD_B": [("U1", "2")]}
+            pt = {("U1", "1"): "power_in", ("U2", "1"): "power_in", ("U1", "2"): "power_out"}
+            n = {"parts": parts, "nets": nets, "pintypes": pt}
+            return by(sc.evaluate(n, OK_ERC, set(), None, None, {}, None, {}), "EMI-DEC")
+        self.assertEqual([(i["status"], i["refs"]) for i in run({})], [("L2", ["VDD_A"])])
+        self.assertEqual(len(run({"C2": P("N.C(100nF)")})), 1)
+        self.assertEqual(run({"C2": P("100nF")}), [])
+
+    def test_filt(self):
+        n = {"parts": {"C1": P("1uF")}, "nets": {"VDD_A": [("C1", "1")]}, "pintypes": {}}
+        self.assertEqual([i["refs"] for i in by(sc.evaluate(n, OK_ERC, set(), None, None, {}, None, {}), "EMI-FILT")],
+                         [["VDD_A"]])
+        n["parts"]["B1"] = U("BEAD")
+        n["nets"]["VDD_A"].append(("B1", "1"))
+        self.assertEqual(by(sc.evaluate(n, OK_ERC, set(), None, None, {}, None, {}), "EMI-FILT"), [])
+
+    def test_ser(self):
+        plan = {"signals": [{"net": "CLK", "class": "clock"}, {"net": "SLOW", "class": "slow"},
+                            {"net": "GONE", "class": "fast"}]}
+        n = {"parts": {"U1": U()}, "nets": {"/MCU/CLK": [("U1", "1")], "SLOW": [("U1", "2")]}, "pintypes": {}}
+        it = by(sc.evaluate(n, OK_ERC, set(), None, None, plan, None, {}), "EMI-SER")
+        self.assertEqual([(i["status"], i["refs"]) for i in it], [("L2", ["CLK"]), ("L2", ["GONE"])])
+        self.assertIn("계획의 넷이 회로도에 없음", it[1]["msg"])
+        n["parts"]["R1"] = P("33R", R0603)
+        n["nets"]["/MCU/CLK"].append(("R1", "1"))
+        self.assertEqual([i["refs"] for i in by(sc.evaluate(n, OK_ERC, set(), None, None, plan, None, {}), "EMI-SER")],
+                         [["GONE"]])
+
+    def test_report(self):
+        n = {"parts": {"R1": P("10K", R0603), "R2": P("10K", R0603), "#PWR1": P("GND", "")}, "nets": {}, "pintypes": {}}
+        run = lambda b: by(sc.evaluate(n, OK_ERC, set(), None, None, None, b, {}), "REPORT")
+        it = run(blk(["R1"]))
+        self.assertEqual([(i["status"], i["refs"]) for i in it], [("L2", ["R2"])])
+        self.assertEqual(run(blk(["R1", "R2"])), [])
+        b = blk(["R1", "R2"])
+        b["blocks"][0]["parts"][0]["why"] = " "
+        self.assertEqual([i["refs"] for i in run(b)], [["R1"]])
+        b = blk(["R1", "R2"], place_near=[{"part": "R1", "near": "U9.1", "why": "x"}])
+        self.assertEqual(len(run(b)), 1)
+        b = blk(["R1", "R2"], place_near=[{"part": "R1", "near": "R2.1", "why": "x"}])
+        self.assertEqual(run(b), [])
+        b = blk(["R1"], deviations=[{"rule": "REPORT", "target": "R2", "reason": "시험용"}])
+        self.assertEqual([i["status"] for i in run(b)], ["info"])
+
+    def test_none_gives_no_new_items(self):
+        n = {"parts": {"J1": U("CONN"), "R2": P("10K", R0603)},
+             "nets": {"USB_DP": [("J1", "1")], "VDD_A": [("U1", "1")]}, "pintypes": {("U1", "1"): "power_in"}}
+        r = sc.evaluate(n, OK_ERC, set())
+        self.assertEqual([i for i in r["items"] if i["rule"].startswith(("EMI", "REPORT"))], [])
 
 
 if __name__ == "__main__":

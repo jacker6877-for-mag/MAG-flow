@@ -1,6 +1,6 @@
 """회로도 규칙 검사. kicad-cli의 넷리스트(XML)·ERC(JSON)를 읽어 SCH-S02·S08·S09·S13·정격을 판정한다.
 사용: python scripts/sch_check.py <root.kicad_sch> --approved <specs 폴더> [--passives passives.yaml]
-      [--rail NAME=전압 ...] -o <결과.json>   종료 코드: 0 = 통과(L1·L2 없음), 1 = 실패
+      [--rail NAME=전압 ...] [--plan sch_plan.yaml] [--blocks blocks.yaml] -o <결과.json>   종료 코드: 0 = 통과(L1·L2 없음), 1 = 실패, 2 = 파일 없음
 """
 import argparse
 import json
@@ -17,8 +17,10 @@ import yaml
 
 try:
     from scripts.sch_block import KICAD_CLI
+    from scripts.sch_plan import load_plan
 except ImportError:  # python scripts/sch_check.py 로 직접 실행할 때
     from sch_block import KICAD_CLI
+    from sch_plan import load_plan
 
 PREFIXES = {"R", "C", "L", "D", "Q", "U", "J", "B", "MIC"}
 APPROVED_PREFIXES = {"U", "J", "L", "MIC", "D", "Q"}  # 승인 목록(또는 passives mpn)에 있어야 하는 접두어
@@ -49,7 +51,8 @@ def load_netlist(xml):
                                "lib": lib.get("lib", "") if lib is not None else ""}
     nets = {n.get("name"): [(o.get("ref"), o.get("pin")) for o in n.iterfind("node")]
             for n in root.iterfind("./nets/net")}
-    return {"parts": parts, "nets": nets}
+    pintypes = {(o.get("ref"), o.get("pin")): o.get("pintype", "") for o in root.iterfind("./nets/net/node")}
+    return {"parts": parts, "nets": nets, "pintypes": pintypes}
 
 
 def load_erc(path):
@@ -66,6 +69,15 @@ def load_approved(specs_dir):
     return out
 
 
+def load_classes(specs_dir):
+    """{mpn: part_class} — mpn·order_mpn 모두."""
+    out = {}
+    for f in Path(specs_dir).glob("*.yaml"):
+        d = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        out |= {d[k]: str(d.get("part_class") or "") for k in ("mpn", "order_mpn") if d.get(k)}
+    return out
+
+
 def prefix_of(ref):
     return re.sub(r"\d+$", "", ref)
 
@@ -74,7 +86,7 @@ def item(rule, status, msg, refs):
     return {"rule": rule, "status": status, "msg": msg, "refs": refs}
 
 
-def evaluate(net, erc, approved, passives=None, rails=None):
+def evaluate(net, erc, approved, passives=None, rails=None, plan=None, blocks=None, classes=None):
     passives, rails = list(passives or []), rails or {}
     items = []
     parts = {r: p for r, p in net["parts"].items() if not r.startswith("#")}  # 전원 심볼·PWR_FLAG 제외
@@ -147,7 +159,71 @@ def evaluate(net, erc, approved, passives=None, rails=None):
                 elif float(rt[1]) < volt * 2:
                     items.append(item("RATING", "L2", f"{ref}: 정격 {rt[1]}V < 레일 {name} {volt}V x2", [ref]))
 
+    if plan is not None or blocks is not None:  # 새 검사는 계획·장부가 있을 때만
+        items += _emi(net, parts, approved, passives, plan, blocks, classes or {})
     return {"pass": not any(i["status"] in ("L1", "L2") for i in items), "items": items}
+
+
+def _real_caps(parts, pins):
+    return {r for r, _ in pins if r in parts and prefix_of(r) == "C" and not NC_RE.match(parts[r]["value"])}
+
+
+def _emi(net, parts, approved, passives, plan, blocks, classes):
+    """EMI 점검(EMI-ESD·DEC·FILT·SER)과 블록 장부 대조(REPORT). 장부의 deviations에 사유가 있으면 info로 내린다."""
+    out, nets, pintypes = [], net["nets"], net.get("pintypes", {})
+    short = lambda n: n.rsplit("/", 1)[-1]
+    esd_mpns = {p.get("mpn") for p in passives or [] if str(p.get("class", "")).lower() in ("esd", "tvs")}
+    prot = {r for r, p in parts.items()
+            if p["value"] in esd_mpns or (p["value"] in approved and re.search("ESD|TVS", classes.get(p["value"], ""), re.I))}
+    if plan is not None:
+        for c in plan.get("connectors") or []:
+            if not c.get("external"):
+                continue
+            for name, pins in sorted(nets.items()):
+                if any(r == c["ref"] for r, _ in pins) and not short(name).endswith("GND") \
+                        and not any(r in prot for r, _ in pins):
+                    out.append(item("EMI-ESD", "L2", f"{name}: 외부 커넥터 {c['ref']}의 신호 넷에 보호 소자(ESD·TVS)가 없음",
+                                    [name, c["ref"]]))
+        for s in plan.get("signals") or []:
+            if s.get("class") not in ("clock", "fast"):
+                continue
+            hit = [pins for name, pins in nets.items() if s["net"] in (name, short(name))]
+            if not hit:
+                out.append(item("EMI-SER", "L2", f"{s['net']}: 계획의 넷이 회로도에 없음", [s["net"]]))
+            elif not any(r in parts and prefix_of(r) == "R" and not NC_RE.match(parts[r]["value"])
+                         for pins in hit for r, _ in pins):
+                out.append(item("EMI-SER", "L2", f"{s['net']}: {s['class']} 신호 넷에 직렬 저항이 없음", [s["net"]]))
+    for name, pins in sorted(nets.items()):
+        if short(name).endswith("GND"):
+            continue
+        n = len({p for p in pins if pintypes.get(p) == "power_in" and prefix_of(p[0]) == "U"})
+        if n and len(_real_caps(parts, pins)) < n:
+            out.append(item("EMI-DEC", "L2", f"{name}: 전원 입력 핀 {n}개에 캐패시터 {len(_real_caps(parts, pins))}개", [name]))
+        if short(name).startswith("VDD_") and not any(prefix_of(r) in ("B", "L") for r, _ in pins):
+            out.append(item("EMI-FILT", "L2", f"{name}: 비드·인덕터가 없음", [name]))
+    if blocks is not None:
+        listed = {}
+        for b in blocks.get("blocks") or []:
+            for p in b.get("parts") or []:
+                listed[p.get("ref")] = listed.get(p.get("ref")) or all(str(p.get(k) or "").strip() for k in ("role", "why"))
+        for ref in sorted(parts):
+            if ref not in listed:
+                out.append(item("REPORT", "L2", f"{ref}: 블록 장부 parts에 없음", [ref]))
+            elif not listed[ref]:
+                out.append(item("REPORT", "L2", f"{ref}: 블록 장부 role·why가 비었음", [ref]))
+        for b in blocks.get("blocks") or []:
+            for pn in b.get("place_near") or []:
+                for ref in (pn.get("part"), str(pn.get("near", "")).split(".")[0]):
+                    if ref not in parts:
+                        out.append(item("REPORT", "L2", f"place_near의 {ref}가 넷리스트에 없음", [str(ref)]))
+    devs = [d for b in (blocks or {}).get("blocks") or [] for d in b.get("deviations") or []]
+    for i in out:
+        keys = set(i["refs"]) | {short(r) for r in i["refs"]}
+        for d in devs:
+            if d.get("rule") == i["rule"] and d.get("target") in keys and str(d.get("reason") or "").strip():
+                i["status"], i["msg"] = "info", f"{i['msg']} (사유: {str(d['reason']).strip()})"
+                break
+    return out
 
 
 def parse_rail(text):
@@ -173,14 +249,22 @@ def main(argv=None):
     ap.add_argument("--approved", required=True)
     ap.add_argument("--passives")
     ap.add_argument("--rail", action="append", type=parse_rail, default=[], help="NAME=전압, 반복 가능")
+    ap.add_argument("--plan", help="sch_plan.yaml (EMI-ESD·SER 검사)")
+    ap.add_argument("--blocks", help="blocks.yaml (REPORT 검사, 사유 deviations)")
     ap.add_argument("-o", required=True)
     a = ap.parse_args(argv)
+    for f in (a.plan, a.blocks):
+        if f and not Path(f).is_file():
+            print(f"파일이 없음: {f}")
+            return 2
     passives = yaml.safe_load(Path(a.passives).read_text(encoding="utf-8")) if a.passives else []
+    plan = load_plan(a.plan) if a.plan else None
+    blocks = (yaml.safe_load(Path(a.blocks).read_text(encoding="utf-8")) or {}) if a.blocks else None
     try:
         with tempfile.TemporaryDirectory() as d:
             xml, erc = export(a.root, d)
             res = evaluate(load_netlist(xml), load_erc(erc), load_approved(a.approved), passives or [],
-                           dict(a.rail))
+                           dict(a.rail), plan, blocks, load_classes(a.approved))
     except (subprocess.CalledProcessError, OSError) as e:
         err = e.stderr.decode("utf-8", "replace") if isinstance(getattr(e, "stderr", None), bytes) else str(e)
         res = failed("ERC", f"kicad-cli 실패: {err.strip()[-300:]}")

@@ -182,3 +182,11 @@ guidelines:
     class: power
     text: "열 패드를 넓은 GND 면에 연결 (DQN 가운데 패드)"
     source: {doc: ds, page: 3, quote: "Connect the thermal pad to a large-area ground plane."}
+# 핀 표(DQN 4핀 X2SON). SBVS320D p.3 Table 4-1 Pin Functions의 DQN 열(EN 3, GND 2, IN 4, OUT 1)과 Figure 4-1 DQN 상면도.
+# 5번은 표에는 번호 없이 "Pad"(DQN 열)로, Figure 4-1에 5번으로 그려져 있다. 이름 "Thermal pad/Pad"는 표의 행 이름과 DQN 칸 글자.
+pinmap:
+  - {num: "1", name: OUT, page: 3}
+  - {num: "2", name: GND, page: 3}
+  - {num: "3", name: EN, page: 3}
+  - {num: "4", name: IN, page: 3}
+  - {num: "5", name: "Thermal pad/Pad", page: 3}

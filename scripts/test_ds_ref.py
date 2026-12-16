@@ -127,6 +127,23 @@ class LintTest(Base):
         self.has(self.lint_ref(lambda r: r["typical"][0]["parts"][0].update(required="yes")), "required")
         self.has(self.lint_ref(lambda r: r["documents"][0].update(retrieved="12/15")), "retrieved")
 
+    def test_lint_pinmap(self):
+        pm = lambda r: r.update(pinmap=[{"num": "1", "name": "OUT", "page": 3}, {"num": "2", "name": "GND", "page": 3}])
+        self.assertEqual(self.lint_ref(pm), [])  # pinmap 없는 기본 묶음도 문제 없음 (test_lint_ok_and_required)
+        self.has(self.lint_ref(lambda r: r.update(pinmap=[{"num": "1", "name": "A", "page": 1},
+                                                          {"num": "1", "name": "B", "page": 1}])), "num 중복")
+        self.has(self.lint_ref(lambda r: r.update(pinmap=[{"num": "1", "name": "A", "page": 0}])), "page")
+        self.has(self.lint_ref(lambda r: r.update(pinmap=[{"num": 1, "name": "A", "page": 1}])), "num")
+        self.has(self.lint_ref(lambda r: r.update(pinmap=[{"num": "1", "name": "", "page": 1}])), "name")
+        self.has(self.lint_ref(lambda r: r.update(pinmap="x")), "pinmap가 목록이 아님")
+        pdf = self.tmp / "d.pdf"
+        make_pdf(pdf)
+        sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
+        ok = lambda r: (r["documents"][0].update(sha256=sha), r.update(pinmap=[{"num": "1", "name": "A", "page": 1}]))
+        self.assertEqual(self.lint_ref(ok, pdfs={"ds": pdf}), [])
+        bad = lambda r: (ok(r), r["pinmap"][0].update(page=5))
+        self.has(self.lint_ref(bad, pdfs={"ds": pdf}), "pinmap")
+
     def test_lint_number_boundary(self):
         g = lambda r: r["guidelines"][0]["source"].update(quote="minimum effective capacitance of 10.47")
         self.has(self.lint_ref(g), "수치가 quote에 없음")

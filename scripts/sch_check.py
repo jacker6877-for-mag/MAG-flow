@@ -17,10 +17,10 @@ import yaml
 
 try:
     from scripts.sch_block import KICAD_CLI
-    from scripts.sch_plan import load_plan
+    from scripts.sch_plan import check_plan, load_plan
 except ImportError:  # python scripts/sch_check.py 로 직접 실행할 때
     from sch_block import KICAD_CLI
-    from sch_plan import load_plan
+    from sch_plan import check_plan, load_plan
 
 PREFIXES = {"R", "C", "L", "D", "Q", "U", "J", "B", "MIC"}
 APPROVED_PREFIXES = {"U", "J", "L", "MIC", "D", "Q"}  # 승인 목록(또는 passives mpn)에 있어야 하는 접두어
@@ -193,6 +193,8 @@ def _emi(net, parts, approved, passives, plan, blocks, classes):
             elif not any(r in parts and prefix_of(r) == "R" and not NC_RE.match(parts[r]["value"])
                          for pins in hit for r, _ in pins):
                 out.append(item("EMI-SER", "L2", f"{s['net']}: {s['class']} 신호 넷에 직렬 저항이 없음", [s["net"]]))
+    if not pintypes:
+        out.append(item("EMI-DEC", "L2", "넷리스트에 핀 종류가 없어 검사하지 못함", []))
     for name, pins in sorted(nets.items()):
         if short(name).endswith("GND"):
             continue
@@ -213,8 +215,10 @@ def _emi(net, parts, approved, passives, plan, blocks, classes):
                 out.append(item("REPORT", "L2", f"{ref}: 블록 장부 role·why가 비었음", [ref]))
         for b in blocks.get("blocks") or []:
             for pn in b.get("place_near") or []:
-                for ref in (pn.get("part"), str(pn.get("near", "")).split(".")[0]):
-                    if ref not in parts:
+                if not str(pn.get("near") or "").strip():
+                    out.append(item("REPORT", "L2", "place_near에 near 없음", [str(pn.get("part"))]))
+                for ref in (pn.get("part"), str(pn.get("near") or "").split(".")[0]):
+                    if ref and ref not in parts:
                         out.append(item("REPORT", "L2", f"place_near의 {ref}가 넷리스트에 없음", [str(ref)]))
     devs = [d for b in (blocks or {}).get("blocks") or [] for d in b.get("deviations") or []]
     for i in out:
@@ -224,6 +228,22 @@ def _emi(net, parts, approved, passives, plan, blocks, classes):
                 i["status"], i["msg"] = "info", f"{i['msg']} (사유: {str(d['reason']).strip()})"
                 break
     return out
+
+
+def blocks_problems(b):
+    """blocks.yaml 형식 문제 한 줄(없으면 None)."""
+    if not isinstance(b, dict):
+        return "blocks 파일 최상위가 매핑이 아님"
+    if not isinstance(b.get("blocks"), list):
+        return "blocks가 목록이 아님"
+    for e in b["blocks"]:
+        if not isinstance(e, dict):
+            return "blocks 항목이 매핑이 아님"
+        for k in ("parts", "place_near", "deviations"):
+            v = e.get(k)
+            if v is not None and not (isinstance(v, list) and all(isinstance(x, dict) for x in v)):
+                return f"blocks의 {k}가 매핑 목록이 아님"
+    return None
 
 
 def parse_rail(text):
@@ -258,8 +278,18 @@ def main(argv=None):
             print(f"파일이 없음: {f}")
             return 2
     passives = yaml.safe_load(Path(a.passives).read_text(encoding="utf-8")) if a.passives else []
-    plan = load_plan(a.plan) if a.plan else None
-    blocks = (yaml.safe_load(Path(a.blocks).read_text(encoding="utf-8")) or {}) if a.blocks else None
+    try:
+        plan = load_plan(a.plan) if a.plan else None
+        blocks = yaml.safe_load(Path(a.blocks).read_text(encoding="utf-8")) if a.blocks else None
+    except (OSError, yaml.YAMLError) as e:
+        print(f"읽을 수 없음: {str(e).splitlines()[0] if str(e) else e}")
+        return 2
+    if plan is not None and (probs := check_plan(plan)):
+        print(f"--plan 문제: {'; '.join(probs)}")
+        return 2
+    if a.blocks and (msg := blocks_problems(blocks)):
+        print(f"--blocks 문제: {msg}")
+        return 2
     try:
         with tempfile.TemporaryDirectory() as d:
             xml, erc = export(a.root, d)

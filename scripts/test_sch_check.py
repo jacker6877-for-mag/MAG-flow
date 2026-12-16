@@ -284,6 +284,54 @@ class SchCheckEmi(unittest.TestCase):
         r = sc.evaluate(n, OK_ERC, set())
         self.assertEqual([i for i in r["items"] if i["rule"].startswith(("EMI", "REPORT"))], [])
 
+    def test_dec_without_pintypes(self):
+        n = {"parts": {"U1": U()}, "nets": {"VDD_A": [("U1", "1")]}, "pintypes": {}}
+        it = by(sc.evaluate(n, OK_ERC, set(), None, None, {}, None, {}), "EMI-DEC")
+        self.assertEqual([(i["status"], i["msg"]) for i in it], [("L2", "넷리스트에 핀 종류가 없어 검사하지 못함")])
+        self.assertEqual(by(sc.evaluate(n, OK_ERC, set()), "EMI-DEC"), [])
+
+    def test_place_near_without_near(self):
+        n = {"parts": {"R1": P("10K", R0603)}, "nets": {}, "pintypes": {}}
+        b = blk(["R1"], place_near=[{"part": "R1", "why": "x"}])
+        it = by(sc.evaluate(n, OK_ERC, set(), None, None, None, b, {}), "REPORT")
+        self.assertEqual([i["msg"] for i in it], ["place_near에 near 없음"])
+
+    def test_deviation_needs_rule_and_target(self):
+        n = {"parts": {"R1": P("10K", R0603), "R2": P("10K", R0603)}, "nets": {}, "pintypes": {}}
+        b = blk(["R1"], deviations=[{"rule": "REPORT", "target": "R1", "reason": "다른 대상"},
+                                    {"rule": "EMI-SER", "target": "R2", "reason": "다른 규칙"}])
+        self.assertEqual([i["status"] for i in by(sc.evaluate(n, OK_ERC, set(), None, None, None, b, {}), "REPORT")],
+                         ["L2"])
+
+
+class SchCheckCli(unittest.TestCase):
+    def run_cli(self, plan=None, blocks=None):
+        with tempfile.TemporaryDirectory() as d:
+            args = [str(FIX / "root.kicad_sch"), "--approved", d, "-o", str(Path(d) / "r.json")]
+            for k, v in (("--plan", plan), ("--blocks", blocks)):
+                if v is not None:
+                    f = Path(d) / (k[2:] + ".yaml")
+                    f.write_text(v, encoding="utf-8")
+                    args += [k, str(f)]
+            buf = io.BytesIO()
+            with contextlib.redirect_stdout(io.TextIOWrapper(buf, encoding="utf-8")) as w:
+                rc = sc.main(args)
+                w.flush()
+                text = buf.getvalue().decode("utf-8")
+        return rc, text
+
+    def test_bad_blocks_exit_2(self):
+        for bad in ("a: [", "- 1\n", "blocks: 3\n", "blocks: [1]\n", "blocks: [{parts: [1]}]\n",
+                    "blocks: [{place_near: [1]}]\n", "blocks: [{deviations: [1]}]\n"):
+            rc, text = self.run_cli(blocks=bad)
+            self.assertEqual(rc, 2, bad)
+            self.assertEqual(len(text.strip().splitlines()), 1, text)
+
+    def test_bad_plan_exit_2(self):
+        rc, text = self.run_cli(plan="project: x\n")
+        self.assertEqual(rc, 2)
+        self.assertIn("필수 키 없음", text)
+
 
 if __name__ == "__main__":
     unittest.main()

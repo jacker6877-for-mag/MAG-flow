@@ -47,7 +47,7 @@ def read_pins(symlib, symbol):
 
 
 def _norm(s):
-    return re.sub(r"[^A-Z0-9]", "", str(s).upper())
+    return re.sub(r"[^A-Z0-9]", "", str(s).upper().replace("+", "P").replace("-", "N"))
 
 
 def _key(n):
@@ -55,9 +55,14 @@ def _key(n):
 
 
 def compare(symbol_pins, pinmap):
-    sym = dict(symbol_pins)
+    sym, out = {}, []
+    for num, name in symbol_pins:
+        sym.setdefault(num, []).append(name)
+    for num in sorted(sym, key=_key):
+        if len({_norm(x) for x in sym[num]}) > 1:
+            out.append(f"심볼의 {num}번 핀 이름이 여럿: {', '.join(sym[num])}")
+    sym = {n: v[0] for n, v in sym.items()}
     ds = {str(p["num"]): p["name"] for p in pinmap}
-    out = []
     if only := sorted(set(sym) - set(ds), key=_key):
         out.append("심볼에만 있음: " + ", ".join(only))
     if only := sorted(set(ds) - set(sym), key=_key):

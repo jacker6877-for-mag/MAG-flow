@@ -63,6 +63,9 @@ blocks:
 | `place_near` | PCB에서 붙여 놓을 쌍 `[{part, near, why}]`. `near`는 `<ref>` 또는 `<ref>.<핀 번호>`. PCB 에이전트에 넘기는 배치 의도 |
 | `deviations` | 규칙을 어긴 곳 `[{rule, target, reason}]`. L2 규칙 위반은 ID와 사유를 반드시 기록. `target`(ref 또는 넷 이름)은 EMI 규칙(SCH-S01)에서 필수 |
 
+`sch_check.py`는 `deviations`의 `rule`과 `target`이 모두 맞고 `reason`이 비어 있지 않은 항목만 `info`로 내린다(`EMI-*`·`REPORT`에만). `target`이 넷이면 넷 이름 전체 또는 `/` 뒤 짧은 이름이 같을 때, `EMI-ESD`에서 커넥터 ref면 그 커넥터의 항목 전부.
+`EMI-DEC`는 이름이 `GND`로 끝나는 넷을 검사하지 않는다. `EMI-DEC`·`EMI-FILT`도 `--plan` 또는 `--blocks`가 있을 때만 돈다(`EMI-ESD`·`EMI-SER`는 `--plan`, `REPORT`는 `--blocks`).
+
 위치: 프로젝트와 함께 두는 한 벌 — `<K>/agent/sch_plan.yaml`, `<K>/agent/blocks.yaml`, `<K>/agent/passives.yaml`(`<K>` = `02-PCB/04-Project/<프로젝트명>/`). 요청별 임시 폴더(`_temp/<req_id>/`)에는 그림·검사 결과만 둔다. 위 제목의 `_temp/<req_id>/` 경로는 이 위치로 읽는다.
 
 ## 2-1. 계획 파일 `sch_plan.yaml`

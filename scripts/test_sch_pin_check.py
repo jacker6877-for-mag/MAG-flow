@@ -44,7 +44,19 @@ class Compare(unittest.TestCase):
 
     def test_slash_and_punctuation(self):
         self.assertEqual(pc.compare([("3", "uvlo")] + SYM[:2] + SYM[3:], PINMAP), [])
-        self.assertEqual(pc.compare([("1", "out"), ("2", "G-ND"), ("3", "EN"), ("4", "IN")], PINMAP), [])
+        self.assertEqual(pc.compare([("1", "out"), ("2", "G_ND"), ("3", "EN"), ("4", "IN")], PINMAP), [])
+
+    def test_polarity_distinct(self):
+        pm = [{"num": "1", "name": "IN+", "page": 1}, {"num": "2", "name": "IN-", "page": 1}]
+        self.assertEqual(pc.compare([("1", "IN+"), ("2", "IN-")], pm), [])
+        self.assertEqual(len(pc.compare([("1", "IN-"), ("2", "IN+")], pm)), 2)
+        self.assertEqual(len(pc.compare([("1", "IN"), ("2", "IN")], pm[:1] + pm[1:])), 2)
+
+    def test_duplicate_symbol_pin_number(self):
+        p = pc.compare(SYM + [("2", "VSS")], PINMAP)
+        self.assertEqual(len(p), 1)
+        self.assertIn("2번 핀 이름이 여럿", p[0])
+        self.assertEqual(pc.compare(SYM + [("2", "GND")], PINMAP), [])
 
     def test_read_symbol(self):
         with tempfile.TemporaryDirectory() as d:

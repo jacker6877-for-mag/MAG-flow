@@ -40,10 +40,12 @@ blocks:
     at: [50.8, 76.2]
     vars: {NAME: ESP32}
     refs: [U1, B1, C1, C2, C3, C4, C5, R1, TP-P1]
+    parts: [{ref: U1, value: TLV75533PDQNR, role: 3.3V LDO, why: "ESP32 피크 전류 여유", source: "SBVS320D p.3, SCH-S02"}]
+    place_near: [{part: C1, near: U1.1, why: "입력 캐패시터는 IN 핀에 붙임"}]
     purpose: ESP32 모듈용 3.3V 레일
     basis: [{claim: "CIN·COUT 1uF 이상", source: "TLV75533 SBVS320D p.3"}]
     verify: 02-PCB/_temp/R-20261215-0009/sch_verdict.yaml   # 통과한 sch-verify 판정 파일 (5절)
-    deviations: [{rule: SCH-S02, reason: ""}]
+    deviations: [{rule: SCH-S02, target: VDD_ESP32, reason: ""}]
 ```
 
 | 키 | 설명 |
@@ -57,7 +59,34 @@ blocks:
 | `purpose` | 블록의 용도 |
 | `basis` | 설계 근거 `[{claim, source}]`. 수치에는 데이터시트와 페이지(CLAUDE.md 작업 원칙) |
 | `verify` | `sch-verify` 판정 파일 경로(`<P>` 기준, 5절). `sch`는 검증 결과를 직접 쓰지 않고 `verdict: pass`인 판정 파일 경로만 적는다. `sch-verify`는 이 값을 믿지 않는다 |
-| `deviations` | 규칙을 어긴 곳 `[{rule, reason}]`. L2 규칙 위반은 ID와 사유를 반드시 기록 |
+| `parts` | 블록의 부품마다 `[{ref, value, role, why, source}]`. `role` 하는 일, `why` 그 값·품번을 고른 이유, `source` 근거(문서와 쪽, 규칙 ID, 근거 묶음 항목). 설계 사유 보고서(나중 개발)의 원천 |
+| `place_near` | PCB에서 붙여 놓을 쌍 `[{part, near, why}]`. `near`는 `<ref>` 또는 `<ref>.<핀 번호>`. PCB 에이전트에 넘기는 배치 의도 |
+| `deviations` | 규칙을 어긴 곳 `[{rule, target, reason}]`. L2 규칙 위반은 ID와 사유를 반드시 기록. `target`(ref 또는 넷 이름)은 EMI 규칙(SCH-S01)에서 필수 |
+
+위치: 프로젝트와 함께 두는 한 벌 — `<K>/agent/sch_plan.yaml`, `<K>/agent/blocks.yaml`, `<K>/agent/passives.yaml`(`<K>` = `02-PCB/04-Project/<프로젝트명>/`). 요청별 임시 폴더(`_temp/<req_id>/`)에는 그림·검사 결과만 둔다. 위 제목의 `_temp/<req_id>/` 경로는 이 위치로 읽는다.
+
+## 2-1. 계획 파일 `sch_plan.yaml`
+
+시트·연결·커넥터·신호 등급을 정한다. 검사: `python scripts/sch_plan.py check <plan.yaml> [--root-sch <root.kicad_sch>]`, 시트별 입력 파일 목록: `python scripts/sch_plan.py inputs <plan.yaml> <시트 id> --specs <dir> [--ds shared/ds]`.
+
+```yaml
+project: interview-test
+root: interview-test.kicad_sch
+sheets:
+  - {id: power, file: Power.kicad_sch, title: Power, purpose: "USB·배터리 입력에서 레일까지", parts: [TLV75533PDQNR, BQ25185DLHR]}
+  - {id: mcu, file: MCU.kicad_sch, title: MCU, purpose: "ESP32 모듈과 부트·디버그", parts: [ESP32-S3-WROOM-1U-N8R2]}
+links:
+  - {from: power, to: mcu, kind: power, nets: [VDD_ESP32]}
+  - {from: mcu, to: audio, kind: data, nets: [ESP_I2S_BCLK, ESP_I2S_DOUT]}
+connectors:
+  - {ref: J1, sheet: power, external: true, label: "USB-C"}
+signals:
+  - {net: ESP_I2S_BCLK, class: clock}     # clock | fast | slow | analog
+```
+
+형식 검사(`check_plan`): `project`·`root`·`sheets` 필수. `sheets[].id`·`file` 유일. `links[].from/to`가 `sheets`에 있고 서로 다름. `kind`는 `power|data`. `nets`가 비어 있지 않음. `connectors[].sheet`가 `sheets`에 있음, `ref` 유일. `signals[].class`는 네 값 중 하나. 시트마다 `links`에 한 번 이상 나옴.
+
+상위 시트 검사(`--root-sch`, SCH-S10): ① 시트마다 상위 시트에 `(sheet …)`가 있고 `Sheetfile`이 `file`과 같음 ② `links`의 넷마다 양쪽 시트 상자에 같은 이름의 시트 핀이 있음 ③ 외부 커넥터(`external: true`)마다 상위 시트의 글자(`text`·`text_box`)에 `ref`가 들어 있음 ④ 상위 시트에 부품 심볼이 없음(`power:`·`hw_power:` 심볼 제외).
 
 ## 3. 범용 소자 — `<P>/02-PCB/_temp/<req_id>/passives.yaml`
 

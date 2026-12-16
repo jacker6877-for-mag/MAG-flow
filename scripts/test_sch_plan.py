@@ -119,6 +119,27 @@ class RobustTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 P.sheet_inputs(p, "a", "x", "y")
 
+    def test_parts_shape(self):
+        for parts in ("x", [{"x": 1}], [""], [1], [None]):
+            p = copy.deepcopy(PLAN)
+            p["sheets"][0]["parts"] = parts
+            self.assertTrue(P.check_plan(p), parts)
+            with self.assertRaises(ValueError):
+                P.sheet_inputs(p, p["sheets"][0]["id"], "x", "y")
+        p = copy.deepcopy(PLAN)
+        p["sheets"][0].pop("parts", None)
+        self.assertEqual(P.check_plan(p), [])
+
+    def test_main_inputs_bad_parts(self):
+        with tempfile.TemporaryDirectory() as d:
+            import yaml
+            p = copy.deepcopy(PLAN)
+            p["sheets"][0]["parts"] = [{"x": 1}]
+            f = Path(d) / "p.yaml"
+            f.write_text(yaml.safe_dump(p), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(P.main(["inputs", str(f), p["sheets"][0]["id"], "--specs", d]), 2)
+
     def run_main(self, plan, *extra):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "p.yaml"

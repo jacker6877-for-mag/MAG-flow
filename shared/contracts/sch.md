@@ -28,7 +28,7 @@ parts: 9
 | `source` | 블록을 만든 근거(작업 폴더와 날짜) |
 | `parts` | 블록 안 부품 수 |
 
-## 2. 블록 장부 — `<P>/02-PCB/_temp/<req_id>/blocks.yaml`
+## 2. 블록 장부 — `<K>/agent/blocks.yaml`
 
 보고서의 원천. 찍은 블록과 직접 그린 부분을 모두 한 항목으로 기록한다.
 
@@ -66,7 +66,7 @@ blocks:
 `sch_check.py`는 `deviations`의 `rule`과 `target`이 모두 맞고 `reason`이 비어 있지 않은 항목만 `info`로 내린다(`EMI-*`·`REPORT`에만). `target`이 넷이면 넷 이름 전체 또는 `/` 뒤 짧은 이름이 같을 때, `EMI-ESD`에서 커넥터 ref면 그 커넥터의 항목 전부.
 `EMI-DEC`는 이름이 `GND`로 끝나는 넷을 검사하지 않는다. `EMI-DEC`·`EMI-FILT`도 `--plan` 또는 `--blocks`가 있을 때만 돈다(`EMI-ESD`·`EMI-SER`는 `--plan`, `REPORT`는 `--blocks`).
 
-위치: 프로젝트와 함께 두는 한 벌 — `<K>/agent/sch_plan.yaml`, `<K>/agent/blocks.yaml`, `<K>/agent/passives.yaml`(`<K>` = `02-PCB/04-Project/<프로젝트명>/`). 요청별 임시 폴더(`_temp/<req_id>/`)에는 그림·검사 결과만 둔다. 위 제목의 `_temp/<req_id>/` 경로는 이 위치로 읽는다.
+위치: 프로젝트와 함께 두는 한 벌 — `<K>/agent/sch_plan.yaml`, `<K>/agent/blocks.yaml`, `<K>/agent/passives.yaml`(`<K>` = `02-PCB/04-Project/<프로젝트명>/`). 요청별 임시 폴더(`_temp/<req_id>/`)에는 그림·검사 결과, `parts_needed.yaml`(4절), 시트 요청 입력 `sheet_<id>.yaml`만 둔다.
 
 ## 2-1. 계획 파일 `sch_plan.yaml`
 
@@ -91,7 +91,7 @@ signals:
 
 상위 시트 검사(`--root-sch`, SCH-S10): ① 시트마다 상위 시트에 `(sheet …)`가 있고 `Sheetfile`이 `file`과 같음 ② `links`의 넷마다 양쪽 시트 상자에 같은 이름의 시트 핀이 있음 ③ 외부 커넥터(`external: true`)마다 상위 시트의 글자(`text`·`text_box`)에 `ref`가 들어 있음 ④ 상위 시트에 부품 심볼이 없음(`power:`·`hw_power:` 심볼 제외).
 
-## 3. 범용 소자 — `<P>/02-PCB/_temp/<req_id>/passives.yaml`
+## 3. 범용 소자 — `<K>/agent/passives.yaml`
 
 에이전트가 자동 선택한 범용 소자(SCH-S09: 같은 값은 한 크기·한 품번).
 

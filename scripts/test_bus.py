@@ -1068,20 +1068,23 @@ class TickTest(BusTestBase):
 
     def test_sch_sheet_children(self):
         # sch → sch.sheet: 같은 담당은 pairs 밖이라 왕복 상한(3)에 걸리지 않는다. 시트 4장 모두 올라가고 부모가 재개된다.
+        # 입력은 계획 + 시트별 작은 파일(sheet_<id>.yaml)뿐: 중복 판정 키 (kind, sha256)가 달라 서로 다른 요청이 된다.
         plan = {"kind": "sch_plan", "path": "02-PCB/04-Project/x/agent/sch_plan.yaml"}
+        (self.p / plan["path"]).parent.mkdir(parents=True, exist_ok=True)
+        (self.p / plan["path"]).write_text("sheets: []\n", encoding="utf-8")
         rq = []
         for i in range(4):
-            spec = {"kind": "spec_yaml", "path": f"02-PCB/05-Datasheet/specs/P{i}.yaml"}
-            for f in (plan, spec):
-                (self.p / f["path"]).parent.mkdir(parents=True, exist_ok=True)
-                (self.p / f["path"]).write_text(f["path"], encoding="utf-8")
-            rq.append({"topic": "sch.sheet", "goal": f"sheet s{i}", "inputs": [plan, spec]})
+            stub = {"kind": "sheet", "path": f"02-PCB/_temp/R-x/sheet_s{i}.yaml"}
+            (self.p / stub["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (self.p / stub["path"]).write_text(f"id: s{i}\nfile: S{i}.kicad_sch\n", encoding="utf-8")
+            rq.append({"topic": "sch.sheet", "goal": f"sheet s{i}", "inputs": [plan, stub]})
         self.script({"sch.netlist": [{"status": "waiting", "requests": rq}, {"status": "done"}],
                      "sch.sheet": [{"status": "done"}] * 4})
         parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
         self.run_idle()
         self.assertEqual(self.get(parent)["status"], "done")
         kids = self.children(parent)
+        self.assertEqual(len({k["req_id"] for k in kids}), 4)
         self.assertEqual(sorted(k["status"] for k in kids), ["done"] * 4)
 
     def test_self_cycle_needs_approval(self):

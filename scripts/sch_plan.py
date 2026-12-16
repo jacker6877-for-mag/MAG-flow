@@ -44,6 +44,14 @@ def _missing(out, what, item, keys):
     return not miss
 
 
+def _parts_problem(s) -> str | None:
+    """sheets[].parts는 없거나, 비어 있지 않은 글자들의 목록."""
+    v = s.get("parts")
+    if v is None or (isinstance(v, list) and all(isinstance(x, str) and x for x in v)):
+        return None
+    return f"시트 {s.get('id')}의 parts는 품번 글자 목록이어야 함: {v}"
+
+
 def check_plan(plan) -> list[str]:
     if not isinstance(plan, dict):
         return ["계획 파일 최상위가 매핑이 아님"]
@@ -54,6 +62,8 @@ def check_plan(plan) -> list[str]:
     sheets = _list(plan, "sheets", out)
     for s in sheets:
         _missing(out, "시트", s, ("id", "file"))
+        if why := _parts_problem(s):
+            out.append(why)
     ids = [s.get("id") for s in sheets]
     files = [s.get("file") for s in sheets]
     for what, vals in (("id", ids), ("file", files)):
@@ -127,9 +137,9 @@ def sheet_inputs(plan: dict, sheet_id: str, specs_dir, ds_dir) -> list[str]:
     sheet = next((s for s in sheets if isinstance(s, dict) and s.get("id") == sheet_id), None)
     if sheet is None:
         raise ValueError(f"계획에 없는 시트: {sheet_id}")
+    if why := _parts_problem(sheet):
+        raise ValueError(why)
     parts = sheet.get("parts") or []
-    if not isinstance(parts, list):
-        raise ValueError("parts가 목록이 아님")
     out = []
     for mpn in parts:
         for p in (Path(specs_dir) / f"{mpn}.yaml", Path(ds_dir) / mpn / "ref.yaml"):

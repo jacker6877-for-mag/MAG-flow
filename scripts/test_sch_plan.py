@@ -182,3 +182,13 @@ class RobustTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpecsNameTest(unittest.TestCase):
+    def test_specs_file_name_follows_write_specs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "MAX98357AETE-T.yaml").write_text("x", encoding="utf-8")
+            plan = {"sheets": [{"id": "a", "file": "A.kicad_sch", "parts": ["MAX98357AETE+T"]}]}
+            out = P.sheet_inputs(plan, "a", d, str(Path(d) / "ds"))
+            self.assertTrue(out[0].endswith("MAX98357AETE-T.yaml") and not out[0].startswith("없음"))

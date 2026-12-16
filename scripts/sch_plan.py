@@ -142,7 +142,8 @@ def sheet_inputs(plan: dict, sheet_id: str, specs_dir, ds_dir) -> list[str]:
     parts = sheet.get("parts") or []
     out = []
     for mpn in parts:
-        for p in (Path(specs_dir) / f"{mpn}.yaml", Path(ds_dir) / mpn / "ref.yaml"):
+        # 사양 요약 파일 이름은 ds_figure.write_specs와 같은 규칙(글자·숫자·._- 밖은 -)
+        for p in (Path(specs_dir) / (re.sub(r"[^\w.-]", "-", mpn) + ".yaml"), Path(ds_dir) / mpn / "ref.yaml"):
             out.append(str(p) if p.exists() else f"없음: {p}")
     return out
 

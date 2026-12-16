@@ -97,6 +97,12 @@ class RegistryTest(unittest.TestCase):
         t = self.reg["topics"]
         self.assertEqual(t["sch.netlist"], {"owner": "sch", "needs": ["spec", "interface"]})
         self.assertEqual(t["sch.revise"], {"owner": "sch", "needs": ["netlist"]})
+        self.assertEqual(t["sch.sheet"], {"owner": "sch", "needs": ["sch_plan"]})
+        for tool in ("sch_plan", "sch_text_overlap", "sch_pin_check"):
+            self.assertIn(f"Bash(python scripts/{tool}.py:*)", ag["allowed_tools"])
+        st = self.reg["stages"]
+        self.assertEqual(st["parts_ref"], {"owner": "parts", "needs": ["gate_1"], "gives": ["parts_ref"]})
+        self.assertEqual(st["schematic"]["needs"], ["interface", "parts_candidates", "parts_ref"])
 
     def test_sch_verify_registered(self):
         t, ag = self.reg["topics"]["sch.verify"], self.reg["agents"]["sch-verify"]
@@ -111,7 +117,9 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(ag["tools"], ["Read", "Write", "Grep", "Glob", "Bash"])
         self.assertEqual(ag["allowed_tools"], [
             "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)",
-            "Bash(python scripts/ds_figure.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"])
+            "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/sch_plan.py:*)",
+            "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)",
+            "Bash(kicad-cli:*)", "Bash(agent-browser:*)"])
         self.assertIn("Bash(python scripts/sch_verdict.py:*)", self.reg["agents"]["sch"]["allowed_tools"])
 
     def test_stage_topics(self):
@@ -1058,6 +1066,24 @@ class TickTest(BusTestBase):
         self.assertEqual(got["status"], "failed")
         self.assertIn("결과 처리 오류", got["detail"])
 
+    def test_sch_sheet_children(self):
+        # sch → sch.sheet: 같은 담당은 pairs 밖이라 왕복 상한(3)에 걸리지 않는다. 시트 4장 모두 올라가고 부모가 재개된다.
+        plan = {"kind": "sch_plan", "path": "02-PCB/04-Project/x/agent/sch_plan.yaml"}
+        rq = []
+        for i in range(4):
+            spec = {"kind": "spec_yaml", "path": f"02-PCB/05-Datasheet/specs/P{i}.yaml"}
+            for f in (plan, spec):
+                (self.p / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+                (self.p / f["path"]).write_text(f["path"], encoding="utf-8")
+            rq.append({"topic": "sch.sheet", "goal": f"sheet s{i}", "inputs": [plan, spec]})
+        self.script({"sch.netlist": [{"status": "waiting", "requests": rq}, {"status": "done"}],
+                     "sch.sheet": [{"status": "done"}] * 4})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        self.assertEqual(self.get(parent)["status"], "done")
+        kids = self.children(parent)
+        self.assertEqual(sorted(k["status"] for k in kids), ["done"] * 4)
+
     def test_self_cycle_needs_approval(self):
         self.script({"sch.netlist": [self.waiting_on("sch.netlist", [self.SPEC, self.IFACE])]})
         req = self.post("sch.netlist", [self.SPEC, self.IFACE])
@@ -1376,6 +1402,8 @@ class PipelineTest(unittest.TestCase):
     def test_provided_artifacts_unlock(self):
         self.provide("interface")
         self.provide("parts_candidates")
+        self.assertNotIn("schematic", self.ready())  # parts_ref도 있어야 한다
+        self.provide("parts_ref")
         self.assertIn("schematic", self.ready())
 
     def test_start_unready_raises(self):

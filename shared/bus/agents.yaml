@@ -18,13 +18,13 @@ agents:
   sch:
     model: opus
     tools: [Read, Write, Edit, Grep, Glob, Bash]
-    allowed_tools: [mcp__kicad, "Bash(python scripts/sch_block.py:*)", "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_symbol_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]  # 웹 조회는 agent-browser (사용자 결정 2026-12-15)
+    allowed_tools: [mcp__kicad, "Bash(python scripts/sch_block.py:*)", "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_symbol_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(python scripts/sch_plan.py:*)", "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]  # 웹 조회는 agent-browser (사용자 결정 2026-12-15)
     mcp_config: "shared/bus/mcp/sch.json"  # kicad MCP 하나만 (설계 D10)
     setting_sources: "project,local"
   sch-verify:  # 회로 검증: KiCad 파일은 읽기만 (Edit·MCP 없음), 판정은 sch_verdict.yaml
     model: opus
     tools: [Read, Write, Grep, Glob, Bash]
-    allowed_tools: ["Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]
+    allowed_tools: ["Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/sch_plan.py:*)", "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]
     mcp_config: ""
     setting_sources: "project,local"
   mech:

@@ -40,6 +40,9 @@ topics:
   sch.netlist:             # 회로도 초안 (설계의 sch.draft)
     owner: sch
     needs: [spec, interface]
+  sch.sheet:               # 하위 시트 한 장
+    owner: sch
+    needs: [sch_plan]
   sch.revise:              # 회로도 수정 (사용자 피드백·다른 에이전트 요청)
     owner: sch
     needs: [netlist]

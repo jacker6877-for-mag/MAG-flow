@@ -26,8 +26,6 @@ def overlaps(words, min_area=1.0):
     for i, a in enumerate(words):
         ay0, ay1 = _shrunk(a)
         for b in words[i + 1:]:
-            if _same(a, b):
-                continue
             by0, by1 = _shrunk(b)
             x0, x1 = max(a[0], b[0]), min(a[2], b[2])
             y0, y1 = max(ay0, by0), min(ay1, by1)
@@ -43,9 +41,17 @@ def _skip(x0, y0, x1, y1, w, h):
     return (x0 + x1) / 2 > w * 0.65 and (y0 + y1) / 2 > h * 0.88
 
 
-def page_words(pdf, page):
+def _open(pdf):
     import pymupdf  # 지연 import
-    pg = pymupdf.open(str(pdf))[page - 1]
+    return pymupdf.open(str(pdf))
+
+
+def page_words(pdf, page):
+    with _open(pdf) as d:
+        return _words(d[page - 1])
+
+
+def _words(pg):
     w, h = pg.rect.width, pg.rect.height
     return [(x0, y0, x1, y1, t) for x0, y0, x1, y1, t, *_ in pg.get_text("words")
             if not _skip(x0, y0, x1, y1, w, h)]
@@ -76,6 +82,7 @@ def _clips(seg, box):
 def graphic_overlaps(words, segments, pad=1.0):
     """글자 상자를 지나는 도형 선분이 있는 글자. 선분이 (pad만큼 넓힌) 상자 안에
     완전히 들어 있으면 그 글자 자신의 획이라 무시한다."""
+    # shortcut: 글자 상자 안에 통째로 든 짧은 선분은 글자 획으로 보고 놓침(상자 안에 갇힌 짧은 배선·심볼), 필요하면 글자 획 판별을 정밀화할 것.
     out, seen = [], []
     # 어느 글자의 상자 안에 완전히 든 선분은 글자 획(자기 것이든 이웃 글자 것이든)이라 뺀다
     segments = [g for g in segments if not any(
@@ -95,9 +102,13 @@ def graphic_overlaps(words, segments, pad=1.0):
 
 
 def page_segments(pdf, page):
-    """get_drawings()의 선·사각형·곡선(끝점 직선)을 선분으로. 테두리·표제란 도형은 뺀다."""
-    import pymupdf
-    pg = pymupdf.open(str(pdf))[page - 1]
+    with _open(pdf) as d:
+        return _segments(d[page - 1])
+
+
+def _segments(pg):
+    """get_drawings()의 선·사각형·곡선(끝점 직선)을 선분으로. 테두리·표제란 도형은 뺀다.
+    shortcut: 테두리 띠에 닿는 긴 선분은 통째로 버림, 띠를 지나는 도형 검사가 필요하면 선분을 띠에서 잘라 쓸 것."""
     w, h = pg.rect.width, pg.rect.height
     segs = []
     for d in pg.get_drawings():
@@ -126,19 +137,29 @@ def main(argv=None):
     if not Path(a.pdf).exists():
         print(f"파일 없음: {a.pdf}")
         return 2
-    import pymupdf
-    n = len(pymupdf.open(a.pdf))
-    pages = [a.page] if a.page else range(1, n + 1)
-    res, gres = [], []
-    for p in pages:
-        words = page_words(a.pdf, p)
-        for o in overlaps(words):
-            res.append({"page": p, **o})
-            b = o["box"]
-            print(f'p{p}: "{o["a"]}" 와 "{o["b"]}" 겹침 ({b[0]:.1f},{b[1]:.1f})')
-        for o in graphic_overlaps(words, page_segments(a.pdf, p)):
-            gres.append({"page": p, **o})
-            print(f'p{p}: "{o["text"]}" 가 도형·배선과 겹침 ({o["box"][0]:.1f},{o["box"][1]:.1f})')
+    if a.o and not Path(a.o).resolve().parent.is_dir():
+        print(f"-o의 상위 폴더 없음: {a.o}")
+        return 2
+    try:
+        doc = _open(a.pdf)
+    except Exception:
+        print(f"PDF를 열 수 없음: {a.pdf}")
+        return 2
+    with doc:
+        n = len(doc)
+        if a.page is not None and not 1 <= a.page <= n:
+            print(f"쪽 번호 범위 밖: {a.page} (1~{n})")
+            return 2
+        res, gres = [], []
+        for p in [a.page] if a.page else range(1, n + 1):
+            words = _words(doc[p - 1])
+            for o in overlaps(words):
+                res.append({"page": p, **o})
+                b = o["box"]
+                print(f'p{p}: "{o["a"]}" 와 "{o["b"]}" 겹침 ({b[0]:.1f},{b[1]:.1f})')
+            for o in graphic_overlaps(words, _segments(doc[p - 1])):
+                gres.append({"page": p, **o})
+                print(f'p{p}: "{o["text"]}" 가 도형·배선과 겹침 ({o["box"][0]:.1f},{o["box"][1]:.1f})')
     print(f"겹친 글자 {len(res)}쌍, 도형·배선과 겹친 글자 {len(gres)}개")
     if a.o:
         Path(a.o).write_text(json.dumps({"text": res, "graphic": gres}, ensure_ascii=False, indent=1),

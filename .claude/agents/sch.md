@@ -20,6 +20,7 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(계획·상위
 ## 원칙
 - KiCad 파일이 원본이다(D2). 사용자가 KiCad에서 고친 내용을 덮어쓰지 않는다. 다시 찍어 덮지 말고 현재 파일을 읽어 필요한 부분만 고친다.
 - 기존 파일을 고치기 전에 백업: `python scripts/backup.py backup <P>/02-PCB PCB <고칠 폴더…>` → `02-PCB/01-Backup/YYMMDD_PCB.zip`. `<K>/agent/*.yaml`(장부)은 백업 대상이 아니다.
+- 공용 스크립트(`scripts/*.py`)는 고치지 않는 것이 기본이다. 도구 결함 때문에 꼭 고쳐야 하면 고친 뒤 그 스크립트의 시험(`python -m unittest scripts.test_<이름>`)을 돌려 통과를 확인하고, 고친 파일·이유·시험 결과를 summary에 적는다(2026-12-16: `sch_block.py` 정규식을 고쳐 시험 5개가 깨진 채 넘어감).
 - 대상 회로도 폴더에 KiCad 잠금 파일(`~*.lck`)이 있으면 쓰지 않는다. `status: blocked` + `missing: [{kind: kicad_busy, why: "KiCad에서 열려 있음, 닫은 뒤 재개"}]`.
 - KiCad 프로젝트는 처음부터 `<K>` 한 곳이다(`pcb`·사용자도 같은 파일을 연다). 그림·검사 결과 같은 중간 산출물은 `<T>`에 둔다. `<K>`의 기존 파일을 고치기 전에는 위 백업을 먼저 한다.
 - 쓰지 않는 곳: 사용자 전용 폴더 `02-PCB/02-견적`, `02-PCB/06-JLCPCB 전달자료`, `02-PCB/07-Reference`. 사용자 기존 프로젝트(`Desktop\Project\02-0. Node` 등)는 읽기만 한다.
@@ -118,6 +119,7 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(계획·상위
    - goal의 경로는 `<P>` 기준. passives·blocks는 `<K>/agent/` 것. `pin_candidates`는 있을 때만.
    - 재검증도 언제나 `scope all`이다. 값·품번·부품을 고친 뒤에는 넷이 바뀌지 않으므로 `scope nets`로는 고친 블록이 다시 검증되지 않는다.
    - 예외는 하나: `sch.revise`가 핀 재배정을 반영한 뒤의 검증만 `scope all` 대신 `scope nets, prev_netlist <경로>`(설계 6.5). `prev_netlist`는 받은 입력 `netlist`의 경로. 그 검증이 `fail`이어서 고친 뒤의 재검증은 다시 `scope all`.
+   - 재개 지시문이 왕복 한도 카드의 답 "계속"이면 `sch.verify`를 다시 올리지 않는다(같은 root에서는 받아 주지 않아 같은 카드만 되풀이된다). 고칠 것을 고치고 점검한 뒤 `netlist.xml`·`hashes_sent.json`을 갱신하고 `status: blocked` + `missing: [{kind: verify, why: "왕복 한도 초과, 메인이 독립 sch.verify로 올릴 것"}]`로 끝낸다.
 2. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 `<하위 req_id> sch.verify <상태> <결과 JSON 경로>` 줄에서 결과 JSON을 Read한다. `artifacts[]`의 `type: sch_verdict_yaml` 항목의 `path`(`<P>` 기준)가 판정 파일이다. 상태가 `done`이 아니거나 그 항목이 없으면 통과하지 않은 것이다 → 아래 카드 B.
 3. `python scripts/sch_verdict.py check <판정 파일> --base <P> --project-dir <K> --sent <T>/hashes_sent.json --scope <요청한 scope> --blocks <K>/agent/blocks.yaml`의 종료 코드가 0인지 본다(`--blocks`는 `scope all`일 때만. `scope nets`는 바뀐 넷의 블록만 검증한다). 0이 아니면(형식 오류·해시 다름) 회로도도 판정 파일도 고치지 말고 출력 문장을 `summary`에 그대로 적는다 → 아래 카드 B.
 4. 판정 파일의 `verdict: fail`이면:

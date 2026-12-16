@@ -38,9 +38,16 @@ KINDS = ("min", "typ", "max")
 def _out_ok(p: Path) -> bool:
     """쓰기 허용 경로: projects/*/02-PCB/_temp/**, 05-Datasheet/compare_*.html, 05-Datasheet/<부품 폴더>/*.tables.yaml."""
     p = p.resolve()
-    try:
-        rel = p.relative_to((REPO / "projects").resolve()).parts
-    except ValueError:
+    roots = [REPO]
+    if REPO.parent.name == "worktrees" and REPO.parents[1].name == ".claude":
+        roots.append(REPO.parents[2])  # 워크트리에서 돌 때는 주 체크아웃의 projects/도 같은 규칙으로 허용
+    for root in roots:
+        try:
+            rel = p.relative_to((root / "projects").resolve()).parts
+            break
+        except ValueError:
+            continue
+    else:
         return False
     if len(rel) < 4 or rel[1] != "02-PCB" or ".." in rel:
         return False

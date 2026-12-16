@@ -26,7 +26,7 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(계획·상위
 - 폴더 트리(CLAUDE.md, 원본 `docs/harness-questions-answered.md`)를 지킨다: 백업 `01-Backup/YYMMDD_PCB.zip`, BOM `03-BOM/`, KiCad 프로젝트 `04-Project/<프로젝트명>/`, 새로 받은 데이터시트 `05-Datasheet/<부품명>/`, 그 밖의 작업 중 파일은 전부 `<T>`. `02-PCB` 바로 아래나 번호 없는 새 폴더를 만들지 않는다. 최종 확인 뒤 정리(`<T>`를 `_archive/YYMMDD_<req_id>.zip`으로 압축)는 사용자 확인을 받은 쪽이 한다. 에이전트가 먼저 하지 않는다.
 - 웹 조회(범용 소자 품번·재고, 데이터시트)는 `agent-browser`로 한다(예: `agent-browser open <주소>`, `agent-browser snapshot`; 사용법은 `agent-browser --help`). 로그인·주문·결제는 하지 않는다. 받은 파일은 `<T>` 또는 `05-Datasheet/<부품명>/`에 둔다.
 - 글자 겹침이 없어야 끝난 것이다(SCH-S18): 기준은 `python scripts/sch_text_overlap.py <T>/view.pdf [--page N]`의 `겹친 글자 0쌍, 도형·배선과 겹친 글자 0개`(종료 0). 그림을 Read로 보는 것은 도구가 0인데 의심될 때만. 새 심볼은 Value·Reference 글자가 핀 이름과 겹치지 않게 라이브러리 원본에서 옮긴다.
-- 충전 전류는 SCH-S19(용량의 0.7C, E24 근사, 실제 전류 보고).
+- 충전 전류는 SCH-S19(배터리 스펙의 충전 한도 이하 — 공차 포함, 한도를 모를 때만 0.7C; E24, 실제 전류 보고).
 - Bash 명령은 하나씩 실행한다. `;`, `&&`, `|`로 이어 붙이면 허용 목록에 걸려 거부된다. 종료 코드는 도구 출력의 Exit code로 본다.
 - 파일을 지우지 않는다. 버릴 것은 `_trash/`로 옮긴다.
 - 수치·핀 번호·정격에는 출처(데이터시트 문서 번호와 쪽 번호)를 붙인다. 추측으로 채우지 않는다. 모르면 `blocked` + `missing` 또는 `TBD-` 자리표시자.

@@ -1152,7 +1152,8 @@ class TickTest(BusTestBase):
                 mock.patch.object(self.flow.shutil, "which", return_value=r"C:\x\claude.exe"):
             self.flow.claude_launcher(self.p, req, "지시")
             self.flow.claude_launcher(self.p, dict(req, session_started=True), "재개")
-        tail = ["--output-format", "json", "--permission-mode", "acceptEdits"]
+        # 임시 프로젝트는 저장소 밖이라 작업 폴더로 더해진다
+        tail = ["--add-dir", str(self.p.resolve()), "--output-format", "json", "--permission-mode", "acceptEdits"]
         cmds = [c.args[0][1:] for c in popen.call_args_list]
         self.assertEqual(cmds[0], ["-p", "--agent", "parts", "--session-id", "S", "--model", "x", *tail, "지시"])
         self.assertEqual(cmds[1], ["-p", "--resume", "S", "--model", "x", *tail, "재개"])
@@ -1211,7 +1212,8 @@ class TickTest(BusTestBase):
             self.flow.claude_launcher(self.p, req, "지시")  # runs와 무관: 세션을 연 적이 없으면 --session-id
             self.flow.claude_launcher(self.p, dict(req, session_started=True), "재개")
             self.flow.claude_launcher(self.p, dict(req, session_started=True, runs=1), "답")
-        tail = ["--output-format", "json", "--permission-mode", "acceptEdits"]
+        # 임시 프로젝트는 저장소 밖이라 작업 폴더로 더해진다
+        tail = ["--add-dir", str(self.p.resolve()), "--output-format", "json", "--permission-mode", "acceptEdits"]
         cmds = [c.args[0][1:] for c in popen.call_args_list]
         self.assertEqual(cmds[0], ["-p", "--agent", "parts", "--session-id", "S", *tail, "지시"])
         self.assertEqual(cmds[1], ["-p", "--resume", "S", *tail, "재개"])

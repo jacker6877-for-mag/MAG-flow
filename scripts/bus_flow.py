@@ -192,7 +192,9 @@ def claude_launcher(project, req, message) -> subprocess.Popen:
         head = ["--agent", _owner(bus_core.load_registry(), req["topic"]), "--session-id", req["session_id"]]
     else:
         head = ["--resume", req["session_id"]]
-    cmd = [exe, "-p", *head, *req.get("launch", []), "--output-format", "json", "--permission-mode", "acceptEdits", message]
+    # 프로젝트가 저장소 밖(워크트리에서 주 체크아웃의 projects/)이면 작업 폴더로 더해야 읽고 쓸 수 있다
+    extra = [] if Path(project).resolve().is_relative_to(REPO.resolve()) else ["--add-dir", str(Path(project).resolve())]
+    cmd = [exe, "-p", *head, *req.get("launch", []), *extra, "--output-format", "json", "--permission-mode", "acceptEdits", message]
     return subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE)
 
 

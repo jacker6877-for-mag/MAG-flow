@@ -5,7 +5,7 @@
 	(uuid c290cead-f77b-4791-9cb6-a595b5e09c1f)
 	(paper "A4")
 	(lib_symbols
-		(symbol "Device:Q_NMOS"
+		(symbol "Device:Q_NMOS_GSD"
 			(pin_numbers
 				(hide yes)
 			)
@@ -84,7 +84,7 @@
 					)
 				)
 			)
-			(symbol "Q_NMOS_0_1"
+			(symbol "Q_NMOS_GSD_0_1"
 				(polyline
 					(pts
 						(xy 0.254 1.905) (xy 0.254 -1.905)
@@ -251,7 +251,7 @@
 					)
 				)
 			)
-			(symbol "Q_NMOS_1_1"
+			(symbol "Q_NMOS_GSD_1_1"
 				(pin passive line
 					(at 2.54 5.08 270)
 					(length 2.54)
@@ -262,7 +262,7 @@
 							)
 						)
 					)
-					(number "D"
+					(number "3"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -280,7 +280,7 @@
 							)
 						)
 					)
-					(number "G"
+					(number "1"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -298,7 +298,7 @@
 							)
 						)
 					)
-					(number "S"
+					(number "2"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -309,7 +309,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "Device:Q_PMOS"
+		(symbol "Device:Q_PMOS_GSD"
 			(pin_numbers
 				(hide yes)
 			)
@@ -388,7 +388,7 @@
 					)
 				)
 			)
-			(symbol "Q_PMOS_0_1"
+			(symbol "Q_PMOS_GSD_0_1"
 				(polyline
 					(pts
 						(xy 0.254 1.905) (xy 0.254 -1.905)
@@ -555,7 +555,7 @@
 					)
 				)
 			)
-			(symbol "Q_PMOS_1_1"
+			(symbol "Q_PMOS_GSD_1_1"
 				(pin passive line
 					(at 2.54 5.08 270)
 					(length 2.54)
@@ -566,7 +566,7 @@
 							)
 						)
 					)
-					(number "D"
+					(number "3"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -584,7 +584,7 @@
 							)
 						)
 					)
-					(number "G"
+					(number "1"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -602,7 +602,7 @@
 							)
 						)
 					)
-					(number "S"
+					(number "2"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -1418,7 +1418,7 @@
 		)
 	)
 	(symbol
-		(lib_id "Device:Q_NMOS")
+		(lib_id "Device:Q_NMOS_GSD")
 		(at 49.53 10.16 0)
 		(unit 1)
 		(body_style 1)
@@ -1450,7 +1450,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Package_TO_SOT_SMD:SOT-23"
 			(at 54.61 12.7 0)
 			(hide yes)
 			(show_name no)
@@ -1483,13 +1483,13 @@
 				)
 			)
 		)
-		(pin "D"
+		(pin "3"
 			(uuid "06e118fb-dc57-48ca-8c7b-4af80eff0c81")
 		)
-		(pin "G"
+		(pin "1"
 			(uuid "a0baabac-49dc-4c05-871e-28c40fd8dea5")
 		)
-		(pin "S"
+		(pin "2"
 			(uuid "84505a7d-de81-4ae2-b27f-01b06ca989ea")
 		)
 		(instances
@@ -1502,7 +1502,7 @@
 		)
 	)
 	(symbol
-		(lib_id "Device:Q_PMOS")
+		(lib_id "Device:Q_PMOS_GSD")
 		(at 52.07 40.64 270)
 		(unit 1)
 		(body_style 1)
@@ -1534,7 +1534,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" ""
+		(property "Footprint" "Package_TO_SOT_SMD:SOT-23"
 			(at 49.53 45.72 0)
 			(hide yes)
 			(show_name no)
@@ -1567,13 +1567,13 @@
 				)
 			)
 		)
-		(pin "D"
+		(pin "3"
 			(uuid "e12beb38-18df-4fa8-a95b-0b24c5dd64f1")
 		)
-		(pin "G"
+		(pin "1"
 			(uuid "3fc3166f-fb3b-4c29-8f43-c830973618fa")
 		)
-		(pin "S"
+		(pin "2"
 			(uuid "b94321c3-a391-441e-8532-67fcc46828bb")
 		)
 		(instances

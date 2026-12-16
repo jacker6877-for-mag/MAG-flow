@@ -1,0 +1,15 @@
+name: mic_buffer_opa2320
+purpose: 아날로그 차동 MEMS 마이크 두 출력을 듀얼 op-amp 전압 팔로워로 받아 코덱 입력(낮은 임피던스)을 구동, 마이크 최소 부하
+  조건 충족
+status: 신규
+size:
+- 80.01
+- 35.56
+vars:
+  IN_P: 마이크 OUT+ 넷 이름
+  IN_N: 마이크 OUT- 넷 이름
+  OUT_P: 팔로워 A 출력 넷 이름(결합 캡으로)
+  OUT_N: 팔로워 B 출력 넷 이름
+  RAIL: 전원 레일 전원 심볼 이름(hw_power, 예 VDD_MIC)
+source: projects/interview-test sch R-20261216-0001.17 (2026-12-17), OPA2320 SBOS513F
+  p.4·p.17·p.19·p.28

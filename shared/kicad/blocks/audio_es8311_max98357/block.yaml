@@ -1,0 +1,11 @@
+name: audio_es8311_max98357
+purpose: ES8311 코덱(ADC, 아날로그 차동 MEMS 마이크 IM73A135 입력, 1uF 결합, PVDD는 상시 3.3V) + 마이크
+  전용 2.75V LDO 자리(TBD-ldo) + MAX98357A I2S D급 앰프(12dB, SD_MODE 10K 직렬) + 스피커 커넥터.
+  AGND-GND 0R 한 점 연결
+status: 신규
+size:
+- 213.36
+- 149.86
+vars: {}
+source: projects/interview-test/02-PCB/_temp/R-20261216-0010 (2026-12-16), ES8311
+  Rev7.0 p.3-4·p.8, MAX98357A p.7·p.15·p.17·p.28·p.33, IM73A135V01 p.8·p.11

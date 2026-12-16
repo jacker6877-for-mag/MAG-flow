@@ -172,6 +172,9 @@ class SchBlock(unittest.TestCase):
                 sb.register(BLK, "t_blk", "시험", {"NAME": "부하"})
 
     @unittest.skipUnless(sb.KICAD_CLI.exists(), "kicad-cli 없음")
+    def test_pin_name_subscript_is_not_var(self):
+        self.assertEqual(sb.var_names('(name "V_{DD}" (label "VDD_{NAME}"'), {"NAME"})
+
     def test_ldo_rail_block_netlist(self):
         r = sb.stamp(sb.BLOCKS / "ldo_rail", self.power, self.root, (50.8, 76.2), {"NAME": "ESP32", "IN": "VDD"})
         w, h = yaml.safe_load((sb.BLOCKS / "ldo_rail" / "block.yaml").read_text(encoding="utf-8"))["size"]

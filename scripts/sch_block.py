@@ -28,7 +28,14 @@ POWER_LIB = Path("shared/kicad/hw_power.kicad_sym")
 KICAD_POWER = KICAD_CLI.parents[1] / "share/kicad/symbols/power.kicad_sym"
 GRID = 1.27
 KINDS = {"symbol", "wire", "junction", "label", "global_label", "hierarchical_label", "no_connect"}
-VAR = re.compile(r"(?<![$~])\{([A-Z][A-Z0-9_]*)\}")  # ${...}·~{...}(윗줄)·{slash} 등 KiCad 글자 문법은 제외
+VAR = re.compile(r"(?<![$~^])\{([A-Z][A-Z0-9_]*)\}")  # ${...}·~{...}(윗줄)·^{...}(위첨자)·{slash} 등 KiCad 글자 문법은 제외
+PIN_NAME = re.compile(r'\(name "[^"]*"')  # 핀 이름의 _{...}는 아래첨자(V_{DD})라 변수로 세지 않는다. VDD_{NAME}은 변수
+
+
+def var_names(text):
+    return {m[1] for m in VAR.finditer(PIN_NAME.sub("", text))}
+
+
 COORD = re.compile(r"\((at|xy) (-?[\d.]+) (-?[\d.]+)")
 REF_PROP = re.compile(r'\(property "Reference" "([^"]*)"')
 LABEL = re.compile(r'\((?:global_label|hierarchical_label|label) "([^"]*)"\s*(?:\(shape \w+\)\s*)?'
@@ -156,7 +163,7 @@ def stamp(block_sch: Path, target_sch: Path, root_sch: Path, at: tuple[float, fl
     sub = lambda p: VAR.sub(lambda m: subs.get(m[1], m[0]), p)
     picked = [(t, sub(p)) for t, p in picked]
     defs = [sub(d) for d in defs]
-    missing = sorted({m[1] for p in [p for _, p in picked] + defs for m in VAR.finditer(p)})
+    missing = sorted(set().union(*map(var_names, [p for _, p in picked] + defs)))
     if missing:
         raise BlockError("변수 없음: " + ", ".join(missing))
 
@@ -258,7 +265,7 @@ def register(src_sch: Path, name: str, purpose: str, vars: dict[str, str], sourc
     if out.exists():
         raise BlockError(f"이미 있는 블록: {out}")
     text = src_sch.read_text(encoding="utf-8")
-    undeclared = sorted({m[1] for m in VAR.finditer(text)} - set(vars))
+    undeclared = sorted(var_names(text) - set(vars))
     if undeclared:
         raise BlockError("block.yaml vars에 없는 변수: " + ", ".join(undeclared))
     its = [(s, e) for t, s, e in items(text) if t in KINDS]

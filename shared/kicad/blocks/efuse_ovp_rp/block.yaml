@@ -1,0 +1,16 @@
+name: efuse_ovp_rp
+purpose: '역극성 보호 eFuse(TPS26621DRCR): efuse_ovp와 같은 값(OVP 6.2V, ILIM 0.66A, dVdT 1ms)이고,
+  OVP 분압 아래·ILIM·dVdT·RTN·PowerPAD를 GND가 아닌 {RTN}(전원 심볼, PWR_FLAG)에 연결해 입력 역극성 보호를
+  살림. GND 핀만 GND. 출력은 0R을 거쳐 {OUT}: 다른 eFuse 출력과 같은 레일에 합칠 때 power_out 핀끼리 직결 ERC를
+  피함'
+status: 신규
+size:
+- 73.66
+- 46.99
+vars:
+  IN: 입력 레일 (전원 심볼 hw_power:{IN}, 예 VBUS_POGO)
+  OUT: 출력 레일 (전원 심볼 hw_power:{OUT}, 예 VDD_CHGIN)
+  RTN: eFuse 내부 기준 접지 넷 이름 (예 RTN_POGO, 블록마다 다르게)
+source: projects/interview-test Power.kicad_sch U7 (R-20261216-0008, 2026-12-16).
+  SLVSDT4F p.24 9.3.8 RTN·GND(RTN을 GND에 연결하면 역극성 보호가 꺼짐), p.4 핀 표(PowerPAD는 RTN),
+  p.23 역전류 차단

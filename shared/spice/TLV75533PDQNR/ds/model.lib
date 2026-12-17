@@ -1,0 +1,44 @@
+* TLV75533PDQNR 데이터시트 모델 (SBVS320D 표·그림에서 옮긴 값만 사용)
+* 핀 순서: 데이터시트 표 4-1 순서 EN GND IN OUT (NC는 DQN에 없음)
+* 모든 수치는 params로만 들어온다. 본문 숫자는 0·1, 히스테리시스 가운데를 구하는 /2 (SWEN vt·vh, SWUV vt·vh 세 곳),
+* 그리고 아래 [보조] 표시한 수렴·논리 보조값뿐이다.
+*   [보조1] SEN/SUV 스위치 ron=1, roff=1e12 : 논리 신호 enx를 0/1로 만드는 스위치 저항
+*   [보조2] RENX 1e6 : enx 노드 기준 저항 (켜짐 0.999998, 꺼짐 1e-6)
+*   [보조3] BTM 추종 컨덕턴스 1e6 : 타이머 tm이 목표(켜짐 TDLY+TRAMP, 꺼짐 0)를 약 1us 시정수로 따라가게 함
+*   [보조5] RTM 1e6 : tm 노드 DC 경로. 상승 구간에 기울기 0인 가지만 걸려 행렬이 특이해지는 것을 막음(누설 최대 약 0.52µA, 충전 1A 대비 무시)
+*   [보조6] BPASS 역방향 기울기 1e-6 : 아래 패스 소자 설명
+*   [보조4] RLEAK 1e9 : OUT 누설 저항. 무부하 DC에서 패스 전류가 0 꺾임점에 걸려 행렬이 특이해지는 것을 막음(3.3nA)
+*   [보조7] BPD 개폐 계수의 2 : max(0,1-2*enx). 켜짐 enx = 0.999998(스위치 ron 2Ω과 RENX의 분압)이라 1-enx = 2e-6이 남아
+*           OUT에서 약 55nA가 새고 IN이 공급해 접지 전류가 IQ보다 커졌다. 2배로 잘라 켜짐에서 정확히 0, 꺼짐에서 0.999998
+.subckt TLV75533PDQNR_DS EN GND IN OUT params: VOUT_NOM=3.3 VOUT_ACC=0 RDO=0.3 ROUT=0.036
++ ICL=0.72 ISC=0.355 VFB_KNEE=0.4 IQ=2.5e-05 ISHDN=1e-07 VEN_ON=0.702 VEN_OFF=0.676
++ VUVLO=1.3 VUVLO_HYST=0.04 TDLY=0.000206 TRAMP=0.000313 RPD=120
+
+* 켜짐 조건: EN 문턱(히스테리시스) 그리고 UVLO(히스테리시스) -> enx = 1
+VONE one GND 1
+SEN one a EN GND SWEN
+SUV a enx IN GND SWUV
+RENX enx GND 1e6
+.model SWEN sw vt={(VEN_ON+VEN_OFF)/2} vh={(VEN_ON-VEN_OFF)/2} ron=1 roff=1e12
+.model SWUV sw vt={VUVLO-VUVLO_HYST/2} vh={VUVLO_HYST/2} ron=1 roff=1e12
+
+* 켜짐: 타이머 tm(1F, 1A로 충전 → 전압 = 켜진 뒤 초)이 TDLY+TRAMP까지 오르고, 꺼지면 빠르게 0으로.
+* 기준 비율 r = (tm-TDLY)/TRAMP를 0~1로 자름: TDLY 동안 0, 그 뒤 TRAMP 동안 0 -> 1 선형 상승 (그림 5-9·5-11)
+CTM tm GND 1
+RTM tm GND 1e6
+BTM GND tm I=min(V(enx,GND),(V(enx,GND)*(TDLY+TRAMP)-V(tm,GND))*1e6)
+BR ss GND V=min(1,max(0,(V(tm,GND)-TDLY)/TRAMP))
+
+* 패스 소자: 조절 전류, 전류 제한(폴드백), 드롭아웃(저항 RDO) 중 가장 작은 값을 x 노드(전압 = 전류 A)에 계산
+BX x GND V=min(min((min(V(ss,GND),1)*VOUT_NOM*(1+VOUT_ACC)-V(OUT,GND))/ROUT,
++ ISC+(ICL-ISC)*min(1,max(V(OUT,GND),0)/(VFB_KNEE*VOUT_NOM))),V(IN,OUT)/RDO)
+* 역방향(x<0)은 [보조6] 1e-6배만 흘림: 사실상 역전류 없음, 0 꺾임점에서 기울기가 0이 되지 않게
+BPASS IN OUT I=V(enx,GND)*max(V(x,GND),V(x,GND)*1e-6)
+
+* 접지 전류: 켜짐 IQ, 꺼짐 ISHDN
+BQ IN GND I=IQ*V(enx,GND)+ISHDN*(1-V(enx,GND))
+
+* 능동 방전: 꺼짐일 때 OUT-GND 저항 RPD
+BPD OUT GND I=max(0,1-2*V(enx,GND))*V(OUT,GND)/RPD
+RLEAK OUT GND 1e9
+.ends TLV75533PDQNR_DS

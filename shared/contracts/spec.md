@@ -34,9 +34,9 @@
 `production.parts_policy`(부품 에이전트 판단 기준), `certification.standards`·`mandatory_cert`(판매 제품일 때 — `market`에 "내부용"이 없으면 검사, 미정이면 route→user), 등록부 4개(`user_specified_parts`, `consistency_checks`, `open_items`, `sources`) 키.
 
 ### route 필드 (담당)
-`power.rails`→sch-pcb, `power.low_power`→parts, `power.per_module_peak_mA`→parts(모듈일 때), `outputs.exposed_parts`→mech,
-`mechanical.concept`→mech, `firmware.features·framework`→fw, `certification.market`→user, `production.layers`→sch-pcb, `production.target_cost`→bom(미정 승인 시 allow),
-`power.power_tree`→sch-pcb, `pcb.board_outline.source`→mech, `pcb.connectors`→sch-pcb, `mechanical.manufacturing.method`·`service`→mech, `firmware.modes`→fw, `verification.acceptance`→main, `verification.production_test`→sch-pcb, `verification.calibration`→fw(센서 있을 때), `mechanical.appearance`→mech, `overview.external_docs`→user. (`pcb.deliverables`는 allow)
+`power.rails`→sch, `power.low_power`→parts, `power.per_module_peak_mA`→parts(모듈일 때), `outputs.exposed_parts`→mech,
+`mechanical.concept`→mech, `firmware.features·framework`→fw, `certification.market`→user, `production.layers`→sch, `production.target_cost`→bom(미정 승인 시 allow),
+`power.power_tree`→sch, `pcb.board_outline.source`→mech, `pcb.connectors`→sch, `mechanical.manufacturing.method`·`service`→mech, `firmware.modes`→fw, `verification.acceptance`→main, `verification.production_test`→sch, `verification.calibration`→fw(센서 있을 때), `mechanical.appearance`→mech, `overview.external_docs`→user. (`pcb.deliverables`는 allow)
 
 ## 3. 값 해석 규칙
 1. **추측·조용한 기본값 금지.** 메인과 서브에이전트는 빠진 값을 스스로 채우지 않는다. route Task로 담당에게 넘기거나 사용자에게 묻는다.

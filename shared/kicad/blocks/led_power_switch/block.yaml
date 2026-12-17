@@ -1,0 +1,15 @@
+name: led_power_switch
+purpose: '부하 전원 하이사이드 스위치: {IN} → P채널 MOSFET({PMOS}) → VDD_{NAME} + 출력 캡 1uF·100nF·10nF.
+  계층 라벨 PWR_CTRL_{NAME}이 High면 N채널({NMOS})이 P채널 게이트를 당겨 켠다. P 게이트 100K 풀업({IN}), N
+  게이트 100K 풀다운(기본 꺼짐). 3.3V GPIO로 배터리 전압 게이트를 끄기 위한 2단 구성. 출력에 PWR_FLAG'
+status: 신규
+size:
+- 87.63
+- 54.61
+vars:
+  IN: 입력 레일 (전원 심볼 hw_power:{IN}, 예 +BAT)
+  NAME: 부하 이름 (출력 VDD_{NAME}, 제어 PWR_CTRL_{NAME}, 예 LED)
+  PMOS: P채널 MOSFET 값 (품번, 미정이면 TBD-pmos)
+  NMOS: N채널 MOSFET 값 (품번, 미정이면 TBD-nmos)
+source: 'projects/interview-test Power.kicad_sch led_switch 블록 (R-20261215-0003 그림,
+  R-20261215-0004 등록). 계산: 켜짐 시 풀업 전류 4.2V/100K = 42uA'

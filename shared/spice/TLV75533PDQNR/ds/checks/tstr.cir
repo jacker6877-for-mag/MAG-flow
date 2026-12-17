@@ -1,0 +1,13 @@
+* 켜짐 시간: EN 계단(100us, 1us 상승) 뒤 VOUT이 {VPCT} V(공칭의 99%)에 닿는 시간. IOUT=1mA(표 머리 조건)
+.include {MODEL}
+VIN in 0 dc {VIN}
+VEN en 0 pwl(0 0 100u 0 101u {VIN})
+XU en 0 in out TLV75533PDQNR_DS {PARAMS}
+COUT out 0 1u
+RL out 0 {RL}
+.control
+tran 1u 1.5m
+meas tran tstr trig v(en) val=0.5 rise=1 targ v(out) val={VPCT} rise=1
+wrdata out.txt v(out)
+.endc
+.end

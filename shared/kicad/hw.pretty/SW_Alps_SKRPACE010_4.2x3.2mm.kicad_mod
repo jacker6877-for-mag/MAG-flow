@@ -1,0 +1,71 @@
+(footprint "SW_Alps_SKRPACE010_4.2x3.2mm"
+  (version 20241229)
+  (generator "kicad-mcp")
+  (generator_version "9.0")
+  (layer "F.Cu")
+  (descr "Alps Alpine SKRP tact switch 4.2x3.2mm SMD. Land 5.2/3.1 x 2.8/1.5 mm (Alps SKRP catalog p.2 Drawing No.1). Pads 1-2 and 3-4 internally connected")
+  (tags "tact switch SKRP")
+
+  (property "Reference" "REF**" (at 0 -2.6 0)
+    (layer "F.SilkS")
+    (uuid "f164c1a8-a2a1-4299-9a5d-48d15a9bd716")
+    (effects (font (size 1 1) (thickness 0.15)))
+  )
+  (property "Value" "SW_Alps_SKRPACE010_4.2x3.2mm" (at 0 2.6 0)
+    (layer "F.Fab")
+    (uuid "9f8c4409-4536-45cb-9096-916e31236834")
+    (effects (font (size 1 1) (thickness 0.15)))
+  )
+  (property "Datasheet" "" (at 0 0 0)
+    (layer "F.Fab")
+    (uuid "c2691faf-d35f-4547-88a2-a67242cd2ce8")
+    (effects (font (size 1 1) (thickness 0.15)))
+  )
+
+  (fp_rect
+    (start -2.85 -1.85)
+    (end 2.85 1.85)
+    (stroke (width 0.05) (type default))
+    (fill none)
+    (layer "F.CrtYd")
+    (uuid "d57d6312-3db1-4216-89fe-8f59adc6f950")
+  )
+
+  (fp_rect
+    (start -2.1 -1.6)
+    (end 2.1 1.6)
+    (stroke (width 0.1) (type default))
+    (fill none)
+    (layer "F.Fab")
+    (uuid "970a4fff-2548-4bcd-bda2-6041006ee961")
+  )
+
+  (pad "1" smd rect
+    (at -2.075 -1.075)
+    (size 1.05 0.65)
+    (layers "F.Cu" "F.Paste" "F.Mask")
+    (uuid "9e3125d2-4f93-4208-8306-a9856a9a1504")
+  )
+
+  (pad "2" smd rect
+    (at 2.075 -1.075)
+    (size 1.05 0.65)
+    (layers "F.Cu" "F.Paste" "F.Mask")
+    (uuid "559e8966-f75d-4530-8893-64ef996a4f4a")
+  )
+
+  (pad "3" smd rect
+    (at -2.075 1.075)
+    (size 1.05 0.65)
+    (layers "F.Cu" "F.Paste" "F.Mask")
+    (uuid "60c75ce1-6c66-4424-954d-330b22ec591c")
+  )
+
+  (pad "4" smd rect
+    (at 2.075 1.075)
+    (size 1.05 0.65)
+    (layers "F.Cu" "F.Paste" "F.Mask")
+    (uuid "47f38189-20e2-4df6-a9b4-a7678f722dba")
+  )
+
+)

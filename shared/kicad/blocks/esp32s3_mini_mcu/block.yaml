@@ -1,0 +1,10 @@
+name: esp32s3_mini_mcu
+purpose: ESP32-S3-MINI-1U 모듈 + 3V3 디커플링(22uF·100nF) + EN RC(10K·1uF) + 부트·리셋·UART
+  시험점 + USB 직렬 자리 + I2S·LED 직렬 33R + I2C 풀업
+status: 신규
+size:
+- 182.88
+- 113.03
+vars: {}
+source: projects/interview-test/02-PCB/_temp/R-20261216-0009 (2026-12-16), ESP32-S3-MINI-1U
+  데이터시트 p.41 Figure 9-1

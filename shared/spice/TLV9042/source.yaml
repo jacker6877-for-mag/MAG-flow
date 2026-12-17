@@ -1,0 +1,7 @@
+mpn: TLV9042
+file: tlv9042.lib
+url: https://www.ti.com/lit/zip/SBOMB62
+official: true
+fetched: '2026-12-14'
+spiceinit: set ngbehavior=ps
+check: "URL은 TI 제품 페이지 내용으로만 확인, zip 내용 대조 안 함 (2026-12-14)"

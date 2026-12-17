@@ -1,0 +1,10 @@
+name: ui_encoder_sw_ledring
+purpose: 로터리 엔코더 A/B·누름 스위치 디바운스(풀업 10K+직렬 10K+10nF) 3채널, 3.3V→LED VDD 레벨 시프터 자리,
+  SK6812MINI-RGBW 7개 체인(LED마다 100nF)
+status: 신규
+size:
+- 243.84
+- 102.87
+vars: {}
+source: projects/interview-test/02-PCB/_temp/R-20261216-0011 (2026-12-16), SK6812MINIRGBW-XX-P6-A-000
+  Rev A/1 p.5·p.10, Alps EC21A p.1-2, SKRP p.2

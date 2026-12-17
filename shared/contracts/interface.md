@@ -1,6 +1,6 @@
 # interface.yaml 계약 (기구 ↔ 회로·PCB)
 
-기구 에이전트가 쓰고 sch-pcb·mech_fit가 읽는다. **yaml이 원본**, DXF·STEP은 파생물이다 (`mech_dxf.py`가 yaml에서 DXF를 쓴다).
+기구 에이전트가 쓰고 sch·mech_fit가 읽는다. **yaml이 원본**, DXF·STEP은 파생물이다 (`mech_dxf.py`가 yaml에서 DXF를 쓴다).
 검사: `python scripts/check_interface.py <interface.yaml> [--root 프로젝트루트]` (오류 있으면 종료 1, 경고만이면 0).
 단위 mm, 각도 도(반시계), 경로는 프로젝트 루트 기준 상대 경로. 메시지 형식 `<board>/<항목>: <이유>`.
 

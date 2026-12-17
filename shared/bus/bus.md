@@ -6,7 +6,7 @@
 
 ## 등록부 (`shared/bus/`)
 - `topics.yaml` — 주제와 담당(주제당 담당 1개), 물린 쌍, 상한, 도구 그룹
-- `artifacts.yaml` — 공유 산출물의 쓰기 담당 (`interface.yaml`=mech, `pinmap.yaml`=sch-pcb, `spec.yaml`=requirements)
+- `artifacts.yaml` — 공유 산출물의 쓰기 담당 (`interface.yaml`=mech, `pinmap.yaml`=sch, `spec.yaml`=requirements)
 - `pipeline.yaml` — 단계 DAG와 게이트. 단계마다 `stage.<이름>` 주제, 게이트마다 `gate.<이름>` 주제(담당 `user`)가 자동으로 생긴다
 - `agents.yaml` — 에이전트별 `claude` 실행 플래그 (측정 `docs/evaluations/2026-11-30_baseline-tokens.md` 뒤 사용자 승인으로 정함, 2026-11-30)
 - `request.schema.json` — 요청 파일 형식
@@ -29,7 +29,7 @@
 ## 명령 8개
 ```
 python scripts/bus.py post   --project <p> --topic sch.netlist --from user --goal "회로 작성" --input spec=00-Spec/spec.yaml
-python scripts/bus.py run    --project <p> --agents sch-pcb,parts
+python scripts/bus.py run    --project <p> --agents sch,parts
 python scripts/bus.py status --project <p>
 python scripts/bus.py answer <req_id> <선택> --project <p>
 python scripts/bus.py provide <산출물> <경로> --project <p>
@@ -46,7 +46,7 @@ python scripts/bus.py cancel <root> --project <p>
 python scripts/bus.py provide interface 01-Case/03-PCB/outline.dxf --project <p>
 python scripts/bus.py post --project <p> --topic sch.netlist --from user --goal "회로 작성" \
     --input spec=00-Spec/spec.yaml --input interface=01-Case/03-PCB/outline.dxf
-python scripts/bus.py run  --project <p> --agents sch-pcb,parts
+python scripts/bus.py run  --project <p> --agents sch,parts
 ```
 `--agents`에 없는 에이전트(mech 등)로 가는 요청은 `unhandled` 카드가 된다. 미리 올려 둔 open 요청도 실행 시점에 같은 카드가 된다. 단 이미 한 번 이상 실행된 요청(재개 대기)은 세션을 지키려고 open으로 두고 건너뛴다. 답: ① 파일 지정(done) ② 보류(04-Closed, resolution `skip`) ③ 취소. 메인은 필요 없다.
 
@@ -76,6 +76,14 @@ python scripts/bus.py run  --project <p> --agents sch-pcb,parts
 - **질문이 여럿인 카드:** 결과 `approvals`가 둘 이상이면(각 `id`가 달라야 함, 아니면 결과 거부) 카드 `questions[]`에 모두 담기고 `status`가 Q1, Q2…로 모두 보여 준다. 답은 질문마다 번호를 `/`로 나눈다: `answer <id> 1/2,3` (Q1에 1번, Q2에 2·3번). `multi`가 아닌 질문은 하나만. 재개 지시문은 "사용자 답: [<질문 id>] <선택지>, …". 질문이 하나면 예전과 같다.
 - **답 메모:** `bus.py answer <id> <번호> --note "..."` → 요청 `answer_note` → 재개 지시문에 "사용자 메모: …". parts는 `approval.note`에 적는다.
 
+## 회로·PCB 연동 (설계 `docs/superpowers/specs/2026-12-14-sch-pcb-agent-design.md`)
+- **sch** (`.claude/agents/sch.md`): 주제 `sch.netlist`(needs `spec, interface`, 설계의 `sch.draft`)와 `sch.revise`(needs `netlist`). 결과 산출물 type은 `kicad_sch`, `netlist`(파이프라인 `schematic` 단계 gives와 같은 이름), `sch_verdict_yaml`, `blocks_yaml`. `sch`의 결과가 `done`이고 `netlist`를 실으면 게시판이 `sch_verdict_yaml`을 요구한다: 그 판정 파일이 `verdict: pass`이고 `sch_verdict.check`(KiCad 폴더 = `root`의 폴더, 디스크 해시 비교 포함)를 통과해야 하며, 없거나 못 읽거나 통과하지 못하면 "결과 JSON 오류"로 거부한다(`bus_flow._check_sch_verdict`). 형식 계약 `shared/contracts/sch.md`.
+- `sch.sheet`(needs `sch_plan`): 하위 시트 한 장. `sch.netlist`가 계획·상위 시트를 만든 뒤 시트마다 `requests[]`로 올린다. 같은 담당끼리는 `pairs` 밖이라 왕복 상한이 없다. 같은 주제·같은 입력(종류·해시)의 열린 요청은 게시판이 하나로 합치므로 시트마다 입력이 달라야 한다.
+- 파이프라인 단계 `parts_ref`(owner `parts`, needs `gate_1`, gives `parts_ref`): 회로용 자료(사양 요약 + 근거 묶음). `schematic`이 이것을 기다린다. 부품 에이전트가 처리하기 전까지는 `bus.py provide`로 넣는다.
+- `agents.yaml`: `mcp_config: shared/bus/mcp/sch.json`(`kicad` MCP 하나), `allowed_tools`는 `mcp__kicad`, `sch_block.py`·`sch_check.py`·`spice_run.py`·`sch_symbol_check.py`·`ds_figure.py`·`backup.py`·`sch_verdict.py`·`sch_plan.py`·`sch_text_overlap.py`·`sch_pin_check.py`의 `Bash(python scripts/<이름>:*)`, `Bash(kicad-cli:*)`(PATH의 `C:\Program Files\KiCad\10.0\bin`).
+- **sch-verify** (주제 `sch.verify`): `sch`가 회로도를 그린 뒤 `requests[]`로 올린다. 입력은 `netlist`이고 회로도 경로는 goal에 적는다. 결과는 `sch_verdict.yaml`(`scripts/sch_verdict.py check`로 근거·해시 검사). `sch.verify`의 `returns`(`sch_verdict_yaml`)는 강제된다. 검증은 KiCad 묶음(`groups.kicad`)에 없다: MCP 없이 KiCad 파일을 읽기만 하고, 부모 `sch`가 `waiting`인 동안 돈다. 검증 중 같은 프로젝트의 다른 `sch` 요청이 KiCad 파일을 쓰면 해시가 달라져 결과가 사용자에게 간다(`sch`의 카드 B). 쌍 `[sch, sch-verify]`.
+- 시험: `python -m unittest scripts.test_sch_block scripts.test_sch_check scripts.test_spice_run scripts.test_sch_symbol_check` (kicad-cli·ngspice가 없으면 해당 시험은 건너뜀).
+
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)
 - `attempt` 3, `depth` 3, 물린 쌍 왕복 3. 넘으면 `failed` 또는 `needs_approval`.
 - 같은 root 아래 같은 topic + 같은 입력 해시 요청은 새로 만들지 않는다(순환 차단).
@@ -89,7 +97,7 @@ python scripts/bus.py run  --project <p> --agents sch-pcb,parts
 - 단계·산출물 상태는 `98-Bus/state.json`: `{"artifacts": {kind: {path, sha256, by, at}}, "gates": {name: "passed"}, "review": {stage: reason}}`.
 - 단계 하나 = root 요청 하나(주제 `stage.<이름>`, 담당은 pipeline의 `owner`). 게이트는 실행 없이 `needs_approval` 카드(통과, 보류).
 - 실행 번호 `task_id = <req_id>.<runs>`, 결과는 `99-Agent/<task_id>.json`.
-- 왕복 1회 = 같은 root 아래 물린 쌍의 두 에이전트 사이(방향 무관) 요청 1건. 4번째는 만들지 않고 요청자를 `needs_approval`("왕복 3회 초과, 충돌 우선순위로 판단 필요")로 바꾼다.
+- 왕복 1회 = 같은 root 아래 물린 쌍의 두 에이전트 사이(방향 무관) 요청 1건. 4번째는 만들지 않고 요청자를 `needs_approval`("왕복 3회 초과, 충돌 우선순위로 판단 필요")로 바꾼다. 카드의 "계속"은 한도를 풀지 않는다 — 요청자만 재개되고, 그 요청자가 같은 하위 요청을 또 올리면 같은 카드가 다시 뜬다(2026-12-16 헛돌기 1회). 한 번 더 왕복시키려면 메인이 `--from main` 독립 요청으로 따로 올린다.
 - claim은 `O_CREAT|O_EXCL`로만 한다. rename은 이 PC에서 300건 중 약 200건이 중복 성공해 쓰지 않는다.
 - 결과 JSON 검증: JSON 객체 + 필수 필드(task_id, agent, status, summary, created) + status가 스키마 enum 안. 아니면 `failed`.
-- **재시도 (`bus.py retry <req_id>`):** failed·blocked로 닫힌 요청을 사용자 결정으로 (blocked는 Fusion 멈춤·권한 막힘을 해소한 뒤, 2026-12-10) 같은 세션 재개(시도 횟수 0). 지시문에 "사용자 재시도: 이전 결과가 게시판 검사에서 거부됨 — <사유>".
+- **재시도 (`bus.py retry <req_id>`):** failed·blocked로 닫힌 요청을 사용자 결정으로 (blocked는 Fusion 멈춤·권한 막힘을 해소한 뒤, 2026-12-10) 같은 세션 재개(시도 횟수 0). 지시문에 "사용자 재시도: 이전 결과가 게시판 검사에서 거부됨 — <사유>". 새 지시를 주려면 `retry <req_id> --note "<지시>"` — '사용자 수정 요청'으로 재개된다(2026-12-17). `note`는 실행 중인 요청에는 못 남긴다(끝나면 지워지므로).

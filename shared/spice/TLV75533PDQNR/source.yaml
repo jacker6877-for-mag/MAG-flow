@@ -1,0 +1,7 @@
+mpn: TLV75533PDQNR
+file: TLV75533P_TRANS.lib
+url: https://www.ti.com/lit/zip/SBVM831
+official: true
+fetched: '2026-12-15'
+spiceinit: set ngbehavior=ps
+check: null

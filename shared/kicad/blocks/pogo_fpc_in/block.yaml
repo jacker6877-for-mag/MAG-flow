@@ -1,0 +1,15 @@
+name: pogo_fpc_in
+purpose: '포고 서브보드 FPC(FH19C-6S) 입력: 핀5·6 = {VBUS}(전원 심볼) + 양방향 TVS {TVS}·입력 캡 1uF·100nF·PWR_FLAG,
+  핀1·2·3 = GND, 핀4 = 감지 → ESD(TPD4E05U06DQAR 1채널) → 33R → 계층 라벨 {DET}, 10K 풀업 {IO}.
+  VBUS에 단방향 ESD 다이오드를 쓰지 않음(뒤 eFuse 역극성 보호와 충돌)'
+status: 신규
+size:
+- 90.17
+- 53.34
+vars:
+  VBUS: 포고 VBUS 레일 이름 (전원 심볼 hw_power:{VBUS}, 예 VBUS_POGO)
+  IO: 감지 풀업 레일, MCU IO 전압 (예 VDD_ESP32)
+  DET: 감지 계층 라벨 이름 (예 POGO_DET)
+  TVS: 양방향 TVS 값 (승인 품번, 미승인이면 TBD-tvs)
+source: projects/interview-test Power.kicad_sch 포고 입력부 (R-20261216-0008, 2026-12-16).
+  FH19C 정격 0.5A/접점 p.2, TPD4E05U06 핀 p.4, TPS2662 역극성 RTN p.24(SLVSDT4F)

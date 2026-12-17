@@ -1,0 +1,16 @@
+name: usb_c_in
+purpose: 'USB-C(USB 2.0) 입력: VBUS → 전원 심볼 hw_power:{VBUS} + 입력 캡 1uF·100nF·1nF, CC1·CC2
+  각 5.1K 풀다운(5V 요청), D+·D-는 ESD 보호 IC({ESD}, TPD4E05U06DQA 핀 배치)를 거쳐 계층 라벨 {DP}·{DN}.
+  SBU 미사용, 쉴드 GND 직결, GND에 PWR_FLAG'
+status: 신규
+size:
+- 93.98
+- 59.69
+vars:
+  VBUS: USB VBUS 레일 이름 (전원 심볼 hw_power:{VBUS}, 먼저 sch_block.py power --name 으로 만든다.
+    예 VBUS)
+  DP: D+ 계층 라벨 이름 (예 USB_DP)
+  DN: D- 계층 라벨 이름 (예 USB_DN)
+  ESD: ESD 보호 IC 값 (승인 품번, 미승인이면 TBD-esd)
+source: 'projects/interview-test Power.kicad_sch usb_in 블록 (R-20261215-0003 그림, R-20261215-0004
+  등록). CC 5.1K: specs/USB4105-GF-A.yaml External Components'

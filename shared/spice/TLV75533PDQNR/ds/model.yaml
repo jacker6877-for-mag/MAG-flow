@@ -1,0 +1,285 @@
+mpn: TLV75533PDQNR
+subckt: TLV75533PDQNR_DS
+file: model.lib
+pins:
+- name: EN
+  number: 3
+- name: GND
+  number: 2
+- name: IN
+  number: 4
+- name: OUT
+  number: 1
+params:
+  VOUT_NOM:
+    rows:
+    - vout_ec
+    derive: '표 8-1 품번 규칙(23쪽): TLV755xx(x)P의 xx=33 → 3.3V. 전기 특성 표에는 제품군 범위(0.6~5.0V)만
+      있음'
+    typ: 3.3
+    unit: V
+  VOUT_ACC:
+    rows:
+    - vout_acc_1v
+    derive: 단위 %→비율(/100). typ 칸이 없어 ±범위의 가운데 = 0. DQN 전용 줄(±1.2%)은 온도 범위가 칸에 없어 표
+      전체 온도의 VOUT≥1V 줄(±1.5%)을 씀(더 넓은 쪽)
+    min: -0.015
+    typ: 0
+    max: 0.015
+    unit: '-'
+  RDO:
+    rows:
+    - vdo_85_3v3
+    - vdo_125_3v3
+    derive: '드롭아웃을 저항으로 봄(7.1.2 ''VDO는 출력 전류에 선형''): typ = 150mV/0.5A, max = 238mV/0.5A(-40~125°C).
+      85°C 최대(215mV)는 따로 두지 않음'
+    typ: 0.3
+    max: 0.476
+    unit: ohm
+  ROUT:
+    rows:
+    - loadreg_dqn
+    typ: 0.036
+    unit: V/A
+  ICL:
+    rows:
+    - icl_hi
+    derive: 단위 mA→A
+    min: 0.56
+    typ: 0.72
+    max: 0.865
+    unit: A
+  ISC:
+    rows:
+    - isc
+    derive: 단위 mA→A
+    typ: 0.355
+    unit: A
+  VFB_KNEE:
+    rows:
+    - icl_hi
+    - isc
+    derive: '본문 6.3.3(13쪽) 원문: "brick wall until the output voltage is less than 0.4V
+      × VOUT(NOM)" (단위 ''V''는 원문 그대로, 배수로 읽음) → 0.4. 해석: 0.4×3.3V = 1.32V. 그림 5-26
+      25°C 곡선이 약 1.3~1.5V에서 급히 꺾이는 것이 이 읽기를 뒷받침함. 문턱 아래 모양은 본문에 없어 ISC까지 직선으로 둠'
+    typ: 0.4
+    unit: '-'
+  IQ:
+    rows:
+    - ignd_25
+    - ignd_125
+    derive: 단위 µA→A. min·typ·max = 25°C 줄 14·25·31µA, 단 max는 -40~125°C 줄의 40µA
+    min: 1.4e-05
+    typ: 2.5e-05
+    max: 4.0e-05
+    unit: A
+  ISHDN:
+    rows:
+    - ishdn
+    derive: 단위 µA→A
+    typ: 1.0e-07
+    max: 1.0e-06
+    unit: A
+  VEN_ON:
+    rows:
+    - vhi
+    - en_thr_pos
+    derive: typ = 그림 5-22 상승 문턱 25°C 읽음 702mV, max = VHI min 1V(1V 넘으면 반드시 켜짐). 표에
+      typ 없음
+    typ: 0.702
+    max: 1.0
+    unit: V
+  VEN_OFF:
+    rows:
+    - vlo
+    - en_thr_neg
+    derive: typ = 그림 5-22 하강 문턱 25°C 읽음 676mV, min = VLO max 0.3V(0.3V 아래면 반드시 꺼짐).
+      표에 typ 없음
+    min: 0.3
+    typ: 0.676
+    unit: V
+  VUVLO:
+    rows:
+    - uvlo
+    min: 1.21
+    typ: 1.3
+    max: 1.44
+    unit: V
+  VUVLO_HYST:
+    rows:
+    - uvlo_hyst
+    derive: 단위 mV→V
+    typ: 0.04
+    unit: V
+  TDLY:
+    rows:
+    - startup_en_25c
+    - startup_vin_25c
+    derive: '켜짐 지연: 그림 5-11(8쪽) EN 2.5V 상승 0.7929ms → VOUT 0.1V 1.0114ms = 0.2185ms,
+      그림 5-9(8쪽) VIN=VEN 2.5V 1.9997ms → VOUT 0.1V 2.1936ms = 0.1939ms, 평균 0.206ms.
+      벡터 경로에서 읽음. 표 tSTR 550µs는 정의(시작·끝)가 없어 모델 값으로 쓰지 않고 검수 tstr_typ의 기대값으로만 씀. 측정은
+      VOUT 0.1V 도달 시각이고 모델은 TDLY에 0V에서 상승을 시작하므로, 모델의 0.1V 도달은 0.1/3.3×TRAMP ≈ 9.5µs
+      늦다'
+    typ: 0.000206
+    unit: s
+  TRAMP:
+    rows:
+    - startup_en_25c
+    - startup_vin_25c
+    derive: '0→VOUT 100% 상승 시간으로 환산: 그림 5-11 VOUT 10%(0.33V) 1.0344ms → 90%(2.97V)
+      1.2851ms = 0.2507ms, 그림 5-9 2.2117 → 2.4622ms = 0.2505ms. 평균 0.2506ms ÷ 0.8
+      = 0.313ms (기울기 약 10.5V/ms). 벡터 경로에서 읽음'
+    typ: 0.000313
+    unit: s
+  RPD:
+    rows:
+    - rpd
+    typ: 120
+    unit: ohm
+spiceinit: ''
+limits:
+- id: dropout_single_r
+  text: '드롭아웃은 저항 하나(RDO)로만 표현: 그림 5-13의 저전류 구간(10mA에서 약 27mV)은 담지 못함 — 검수 vdo_100_graph로
+    드러남'
+- id: foldback_shape
+  text: '폴드백 모양: 0.4×VOUT(NOM) 아래를 ISC까지 직선으로 둠. 실제 곡선(그림 5-26)과 다름 — 검수 foldback_1v_graph'
+- id: no_thermal
+  text: '열 차단(TSD 165/155°C)과 접합 온도: 열 모델 없음. 온도에 따른 값 변화는 min/max 코너로만'
+- id: no_loop_dynamics
+  text: 'PSRR·출력 잡음·부하/입력 과도 응답: 내부 루프 보상이 공개되지 않아 담지 않음(조절은 즉시 응답하는 이상 소자)'
+- id: no_line_reg
+  text: '라인 레귤레이션(typ 2mV): 담지 않음. 입력 전압이 바뀌어도 조절 출력은 변하지 않음'
+- id: ignd_load_indep
+  text: '접지 전류의 부하 의존(그림 5-17, 500mA에서 수백 µA): 담지 않음. 켜짐 IQ 상수'
+- id: no_en_current
+  text: 'EN 핀 전류(10nA)와 EN>VIN일 때 늘어나는 전류(그림 5-23): 담지 않음. EN 입력은 전류 0'
+- id: no_reverse_current
+  text: '역전류·바디 다이오드(7.1.4): 담지 않음. 패스 전류는 IN→OUT 한 방향만'
+- id: discharge_low_vin
+  text: 'VIN이 매우 낮을 때 방전 스위치가 동작하지 않는 것(6.4.3 ''충분한 입력 전압''): 담지 않음. 꺼짐이면 VIN과 관계없이
+    RPD'
+- id: cc_load_startup
+  text: 정전류 부하로 기동하면 폴드백 때문에 출력이 오르지 못할 수 있음(6.3.3 경고) — 모델도 그렇게 동작함(DC 해석이 낮은 해로
+    감). 검수 회로는 부하를 기동 뒤에 건다
+- id: startup_shape
+  text: 켜짐 모양은 그림 5-9·5-11(25°C, 한 조건씩)의 지연 0.206ms + 선형 상승 0.313ms로 둠. 그림은 90% 위에서
+    끝이 둥글게 늦어지지만(3.25V까지 EN 뒤 약 0.59ms) 모델은 직선으로 끝남. 온도·VIN·COUT에 따른 변화는 데이터 없음. 표
+    tSTR 550µs는 정의가 없어 모델에 넣지 않음
+- id: aux_leak
+  text: 켜짐에서 [보조4] RLEAK 1e9가 OUT→GND로 약 3.3nA(VOUT 3.3V)를 흘려 IN 전류가 IQ보다 그만큼 큼. RENX
+    때문에 방전 경로로 새던 약 55nA는 BPD 개폐 계수를 max(0,1-2·enx)로 잘라 없앰(model.lib [보조7])
+- id: tdly_ref_offset
+  text: 켜짐 지연 TDLY는 그림의 VOUT 0.1V 도달 시각으로 쟀으나 모델은 TDLY에서 0V부터 오르므로 0.1V 도달이 약 9.5µs(0.1/3.3×TRAMP)
+    늦음
+- id: discharge_curve_vin_unknown
+  text: 그림 5-25(방전 저항 VOUT vs IOUT)에 VIN이 적혀 있지 않음. 모델 RPD는 표의 VIN=5.5V 값 120Ω이라 그림(5mA에서
+    약 99Ω)과 같은 조건인지 알 수 없어 그림 쪽 값은 담지 않음 — 검수 rpd_graph_5mA
+check:
+  date: '2026-12-15'
+  result: pass
+  classes:
+    rail:
+      status: limited
+      behavior:
+        total: 3
+        match: 2
+      input:
+        total: 5
+        match: 5
+      ds_conflict: 0
+      undefined_spec: 0
+      known_limit: 1
+      mismatch: 0
+      error: 0
+      limits:
+      - dropout_single_r
+    protection:
+      status: limited
+      behavior:
+        total: 1
+        match: 0
+      input:
+        total: 6
+        match: 5
+      ds_conflict: 1
+      undefined_spec: 0
+      known_limit: 1
+      mismatch: 0
+      error: 0
+      limits:
+      - foldback_shape
+    budget:
+      status: input_only
+      behavior:
+        total: 0
+        match: 0
+      input:
+        total: 5
+        match: 5
+      ds_conflict: 0
+      undefined_spec: 0
+      known_limit: 0
+      mismatch: 0
+      error: 0
+      limits: []
+    threshold:
+      status: pass
+      behavior:
+        total: 1
+        match: 1
+      input:
+        total: 8
+        match: 8
+      ds_conflict: 0
+      undefined_spec: 0
+      known_limit: 0
+      mismatch: 0
+      error: 0
+      limits: []
+    startup:
+      status: limited
+      behavior:
+        total: 1
+        match: 0
+      input:
+        total: 3
+        match: 2
+      ds_conflict: 0
+      undefined_spec: 1
+      known_limit: 1
+      mismatch: 0
+      error: 0
+      limits:
+      - discharge_curve_vin_unknown
+  excluded: 1
+  sha256:
+    extract.yaml: 965375c12e78a7bc2ea5cbb1772141d982fc5b40e851d1436fc99766f3b552b4
+    model.lib: a69e420f4987542b699f6b116997bbc5a19686ff83811cc50ef5a3fd23f0c4cb
+    checks.yaml: 6bd86c78c1a89ad0437de0ce994c30195614743404ce3c75f28291debef17b0e
+    checks/acc.cir: 9272d6cbac2dcc4472df6af2d1842c984abf902add02f9dea9e007be133d6606
+    checks/acc_official.cir: aa8c8b9aff242d6e67241686eb1da3386622f8760259235e09ff785920940960
+    checks/discharge.cir: c58f6ae1662518ac22e7a360883af0793802eb144330e890d67d7ec3866385dd
+    checks/discharge_official.cir: bc6d2a665c5978ee2a6635d4f0ac068c97d90f2e9e0470a64ddb8abff091a93a
+    checks/dropout.cir: 9333ab5bd243184d0118c89b5e128b1d29840c89d81f393e18b4c0a81cfaf1f1
+    checks/dropout_official.cir: 2c756be509f7af0c5f42687b4fcb1d6dafbe280f73c48d85f55ef1d80ca7a4ec
+    checks/en_fall.cir: e7970edf353f91e26215949e69c8dad237276f30070322b4ffd48cf63897c21d
+    checks/en_fall_official.cir: cb2f9ba4c4b7abf6f0488d01b51a17de529f35a82ab4f4e6a9de04973920b948
+    checks/en_rise.cir: 028fde7dcf4209b2bf15078544edf5f6bfd3f2e3d193accd0c6e56db3eeb626c
+    checks/en_rise_official.cir: 9f81894a3c15c72a3c060024add1239c3c621c99b02728df587ed2ce052d8c75
+    checks/iforce.cir: e5e52c071daf42e348706bcc9f07d1181cac6501a8afdad4040144403ef5893f
+    checks/iforce_official.cir: dc56a5045eddad6065793b019ff96851d71f7be5b857663d8a39e5902072b56c
+    checks/iq.cir: 59416f4038de00ddfdaf65eda8c2caf1dd77bc5ebd638368ac191faa0a3de2ca
+    checks/iq_official.cir: f89055950bd503f9b61978b4648fc8e0ed8136b7db43d474942b2ce7d08f51aa
+    checks/loadreg.cir: 920098a7d4ca0e485effd3f094e378ae09ac97291c12d145fe9dfadde6557259
+    checks/loadreg_official.cir: df33b7c7c77000e0845b8e5e38f593a7223e3dcc690230d3b2c964a1fea54ada
+    checks/pd_force.cir: a58fc154ef26ad1b31d01b358a4134fd4662e5f55b9dfa2bfa8a81da220523ce
+    checks/pd_force_official.cir: e980e259d5c271dac9c494ac0525461865c54c27697a3fca8ba433f95939db38
+    checks/startup_en.cir: 13afc9131976a053d5f25def1ae6dcac6dee617a1257e3a519ecd99396b71fb7
+    checks/tstr.cir: 16c6e12b7923379da4df710fe768f8dd301a19d831f83594e81ebe9e60a646b7
+    checks/tstr_official.cir: dfd71b5fb2a1bbfa3809ffadea80ea3bd41de45020c0881ee4f37cb6513dc747
+    checks/uvlo.cir: 2a738f510ec9a07715916ea6b8daa37da4e5df7408035c6d5ceaab917498a374
+    checks/uvlo_hyst.cir: 839df912d0997937db8b14ead2a736b4c08fbac7bccd19fe8480c0d05f5c7b7b
+    checks/uvlo_official.cir: 68f3314892562084a9f29c6de160b2d2c54fcdf36833ab969255b0c82239ed40
+    checks/vout.cir: f496e894b551d243a5288772126fbd78bccdc7a99b7fa93b2fbe4b450394b81f
+    model.yaml#body: 06c51febe0dea1e3471a9bfe4941407a884b34d5fd644c9f77b009fd30ce71d4
+    check#summary: d8516845bde760514362cfa53f64546f761da9718af9c888d659ada93b1d5737

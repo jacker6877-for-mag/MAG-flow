@@ -1,0 +1,14 @@
+* [공식 모델] 접지 전류(켜짐)·셧다운 전류(꺼짐): 무부하, IN 전류 (DC)
+.include {MODEL}
+VIN in 0 dc {VIN}
+VEN en 0 dc {VEN}
+XU en 0 in out nc TLV75533P_TRANS {PARAMS}
+RNC nc 0 1G
+COUT out 0 1u
+.control
+op
+let iq = -i(vin)
+print iq
+wrdata out.txt v(out)
+.endc
+.end

@@ -1,0 +1,13 @@
+* 방전 저항 그림 5-25: 꺼짐 상태에서 OUT으로 전류 {IF} A를 넣고 VOUT (DC)
+.include {MODEL}
+VIN in 0 dc {VIN}
+VEN en 0 dc 0
+XU en 0 in out TLV75533PDQNR_DS {PARAMS}
+IF 0 out dc {IF}
+.control
+op
+let vpd = v(out)
+print vpd
+wrdata out.txt v(out)
+.endc
+.end

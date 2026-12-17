@@ -13,7 +13,7 @@
                      메인 감독 에이전트 (마지막에 만듦: 최초 분할·감시·종합)
                                                      │
         ┌──────────── 요청 게시판 (Agent Bus, 98-Bus/) ────────────┐
-        │  기구(mech) · 회로/PCB(sch-pcb) · 부품(parts) · BOM · 펌웨어(fw) │
+        │  기구(mech) · 회로/PCB(sch) · 부품(parts) · BOM · 펌웨어(fw) │
         └──────────────────────────────────────────────────────────┘
 ```
 
@@ -39,7 +39,8 @@
 | **부품 검증 에이전트 (parts)** | 구현 완료, 실측 5차 완료 (승인·비교표·사양 요약) | `.claude/agents/parts.md`, 아래 절 |
 | **기구 설계 에이전트 (mech)** | 구현 완료, interview-test 케이스 C2 상세 설계 확정 (2026-12-14: 엔코더 EC21A1540401, PCB R31.45, USB 구멍 Dock 방식 MECH-S44, Codex 교차 검증) | `.claude/agents/mech.md`, `shared/mech/`, `scripts/fusion/` |
 | 공용 부품 라이브러리 (STEP·DXF·dims) | 20종 등록 (원본 STEP 우선, MECH-S23) | `shared/mech/parts/` |
-| 회로·BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
+| **회로·PCB 에이전트 (sch)** | 1차-A 도구·정의·게시판 등록 완료, 실사용 시험 전 (블록 찍기·규칙 검사·ngspice·심볼 비교 그림, MCP는 `kicad` 하나) | `.claude/agents/sch.md`, `shared/contracts/sch.md`, `shared/kicad/` |
+| BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
 | 메인 감독 에이전트 | 마지막 | — |
 
 ## Agent Bus (요청 게시판)
@@ -59,7 +60,7 @@
 
 ```
 python scripts/bus.py post   --project <p> --topic sch.netlist --from user --goal "회로 작성" --input spec=00-Spec/spec.yaml
-python scripts/bus.py run    --project <p> --agents sch-pcb,parts
+python scripts/bus.py run    --project <p> --agents sch,sch-verify,parts
 python scripts/bus.py status --project <p>
 python scripts/bus.py answer <req_id> <선택> --project <p>
 ```
@@ -131,7 +132,7 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 | `CLAUDE.md` | 에이전트 공통 규칙 (규칙 우선순위, 작업 원칙, 프로젝트 폴더 트리) |
 | `docs/` | `HANDOFF.md`(진행 상황), `architecture.md`(v0.5), `superpowers/specs·plans`(설계·구현 계획), `evaluations/`(평가·측정) |
 | `rules/` | L2 Soft 규칙, 부품 판정 기준(`parts-criteria.md`), 비교표 항목(`parts-compare.md`) |
-| `.claude/agents/` | 하위 에이전트 정의 (`parts.md`, `mech.md`) |
+| `.claude/agents/` | 하위 에이전트 정의 (`parts.md`, `mech.md`, `sch.md`, `sch-verify.md`) |
 | `schemas/` | 에이전트 결과 JSON 스키마 |
 | `shared/bus/` | 게시판 등록부(topics·artifacts·pipeline·agents), 요청 스키마, 설명서 |
 | `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`), 기구 `interface.md`·`pcb_part.md` |
@@ -147,12 +148,16 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 
 ```
 # 의존성: pyyaml, ezdxf (pip install ezdxf)
-python scripts/test_bus.py                  # Agent Bus·parts 206개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
+python scripts/test_bus.py                  # Agent Bus·parts 246개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
 python scripts/test_ds_figure.py            # 비교표·사양 요약 12개
 python scripts/test_check_spec_contract.py  # 전달 계약 검사
 python scripts/test_check_parts_verified.py # 부품 결과 검사기
 python -m unittest scripts.test_check_interface  # 기구 interface.yaml 검사 (USB 돌출 1.0·외벽에서 1.2 안쪽, MECH-S18·S44)
 python -m unittest scripts.test_mech_check       # 기구 측정 결과 판정 (벽 1.0 미만 L1)
+python -m unittest scripts.test_sch_block        # 회로도 블록 찍기 (kicad-cli 없으면 일부 건너뜀)
+python -m unittest scripts.test_sch_check        # 회로도 규칙 검사 (넷리스트·ERC 판정)
+python -m unittest scripts.test_spice_run        # ngspice 실행기 (실패를 성공으로 보고하지 않음)
+python -m unittest scripts.test_sch_symbol_check # 새 심볼 비교 그림 (SCH-S16)
 python scripts/measure_baseline.py --dry-run  # 측정 명령만 출력 (실제 호출은 --run, 비용 발생)
 ```
 

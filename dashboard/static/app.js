@@ -24,7 +24,8 @@ const DEV = { '실사용': 'd-used', '개발 중': 'd-dev', '미개발': 'd-none
 const EXTRA = { user: '사용자', codex: 'Codex', main: '메인', hub: '게시판', direct: '직접 작업(대화 세션)' };
 const SPOKES = ['user', 'main', 'requirements', 'parts', 'mech', 'sch', 'pcb', 'bom', 'fw', 'codex'];
 const CHILD = { 'sch-verify': 'sch', 'pcb-verify': 'pcb' };  // 한 에이전트 전용인 에이전트는 그 아래에 단다
-const COLORS = ['#22C55E', '#38BDF8', '#F59E0B', '#A78BFA', '#F472B6', '#FB923C', '#2DD4BF', '#E2E8F0', '#FACC15', '#818CF8', '#94A3B8'];
+// 시스템 색 순서 (초록·파랑·주황·보라·분홍·청록·남색·갈색이 앞 8개: git 가지 색으로 쓴다)
+const COLORS = ['#30D158', '#0A84FF', '#FF9F0A', '#BF5AF2', '#FF375F', '#40C8E0', '#5E5CE6', '#AC8E68', '#FFD60A', '#63E6E2', '#8E8E93'];
 const LIVE = ['open', 'claimed', 'running', 'waiting', 'needs_approval'];
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -186,7 +187,7 @@ function renderDonut(u) {
   const items = u.tok_agents, total = sum(items.map(x => x[1]));
   if (!total) return fill($('donut'), h('p', { class: 'muted' }, '토큰 기록이 없습니다.'));
   const svg = s('svg', { class: 'donut', viewBox: '0 0 42 42', role: 'img', 'aria-label': `전체 토큰 ${tok(total)}, 에이전트별 비중` },
-    s('circle', { cx: 21, cy: 21, r: 15.915, fill: 'none', stroke: '#272F42', 'stroke-width': 6 }));
+    s('circle', { cx: 21, cy: 21, r: 15.915, fill: 'none', class: 'track', 'stroke-width': 6 }));
   let acc = 0;
   items.forEach(([k, v], i) => {
     const pct = v / total * 100, len = Math.max(pct - 0.4, 0.1);

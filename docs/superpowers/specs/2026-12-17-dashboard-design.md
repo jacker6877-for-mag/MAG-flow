@@ -164,3 +164,17 @@ git 흐름:     master ──●────●─────────●─
 3. 에이전트 목록: 한 줄에 에이전트명 · 개발 여부 · 동작 상태, 그 아래에 작업 요약(진행 중인 요청이 있으면 그 goal, 없으면 가장 최근 결과 요약, 두 줄까지). 누르면 아래에 그 작업의 세부 내용이 열린다.
 4. 작업 세부 내용 맨 위에 **최종 결과물** 카드(마지막 실행 결과의 `artifacts`, 볼 수 있는 것 먼저). 누르면 창에서 바로 본다.
 5. 새 API `GET /api/artifact?project=&id=&n=`: 그 요청의 마지막 결과에 적힌 n번째 산출물을 보낸다. 임의 경로를 받지 않고, 경로를 풀었을 때 `projects/<프로젝트>/` 안의 파일이며 확장자가 허용 목록(png·jpg·svg·html·pdf·yaml·json·md·txt·csv·xml·py·rpt·cir)에 있고 20MB 이하일 때만 보낸다. 응답에는 `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:`(PDF는 sandbox 없이)와 `X-Frame-Options: SAMEORIGIN`을 붙인다. `/api/request`의 마지막 결과 산출물에는 `view`(img·frame·pdf·null)가 붙는다.
+
+## 15. 디자인 입히기 (사용자 요청 2026-12-18)
+
+구조(HTML)와 기능(JS)은 그대로 두고 `style.css`만 다시 썼다. apple-design 스킬(Apple HIG 원칙)과 ui-ux-pro-max 스킬(Minimalism 추천, 밀도 있는 대시보드)을 썼다. JS는 그래프 색 값 두 곳만 바꿨다.
+
+1. 색: 뜻에 따른 이름(`--bg --card --fill --fg --muted --sep --accent --ok --warn --info --danger`)만 쓴다. 값은 Apple 시스템 색 계열. **밝은·어두운 화면은 시스템 설정을 따른다**(앱 안 전환 단추 없음). 이전에는 어두운 화면 고정이었다.
+2. 재질: 흐림(유리 느낌)은 떠 있는 위쪽 막대와 창 뒤 배경에만. 카드는 불투명. `prefers-reduced-transparency`면 흐림을 끈다.
+3. 강조는 한 곳: 흐름 그림 가운데 게시판(강조색 원 + 옅은 테). 나머지는 무채색, 상태 색은 배지와 노드 테두리에만.
+4. 구성 요소: 탭은 구획 조절(segmented control) 모양, 카드 모서리 14px·테두리 없음(밝은 화면은 옅은 그림자), 배지는 옅은 색 바탕 알약, 선택 줄은 강조색 옅은 바탕, 피드백은 왼쪽 띠 대신 옅은 색 상자, 창은 모서리 16px.
+5. 글자: 시스템 글꼴(외부 글꼴 없음), 제목 20px 굵게, 본문 15px, 보조 12~13px. 작업 세부의 묶음 제목은 작은 회색 글자로 낮췄다.
+6. 조작 요소 높이: 포인터 36px, 손가락(`pointer: coarse`) 44px. 목록 줄은 항상 44px 이상.
+7. 대비(계산값, 카드 바탕 기준): 밝은 화면 최소 5.07:1, 어두운 화면 최소 4.95:1 (흐린 글자, 선택 줄 위 흐린 글자, 상태 배지 5종). 기준 4.5:1.
+8. 근거: apple-design 스킬에 HIG 원문 쪽이 없는 판이라 원문 대조는 하지 않았고, 스킬의 `web-build.md`·`apple-style.css` 토큰을 따랐다.
+

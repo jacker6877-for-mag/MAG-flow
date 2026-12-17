@@ -16,7 +16,7 @@ fixed : interface.yaml의 외곽·조립 홀·고정 부품을 놓고 잠근다.
 좌표  : interface(Y 위 +, 원점 = PCB 좌하단) → KiCad (ORIGIN.x + x, ORIGIN.y − y). 회전은 둘 다 반시계.
         고정 부품의 위치 = 랜드 패턴(패드) 바깥 사각형 중심 (shared/contracts/interface.md).
 apply : placement.yaml(덩어리 = 기준 부품 + 상대 좌표, 낱개)의 좌표를 적용한다. 잠긴 부품은 옮기지 않는다.
-check : 배치 검사(겹침·외곽·고정 부품 대조 L1, 간격·place_near·회전·면 L2)와 연결선 지표.
+check : 배치 검사(겹침·외곽·고정 부품 대조·금지 영역 L1, 간격·place_near·블록 뭉침·회전·면 L2)와 연결선 지표.
         부품 간 0.5mm는 둘 다 큰 부품(패드 3개 이상·홀)이고 다른 블록일 때만, 나머지는 겹치지만 않으면 통과.
         --placement의 deviations에 사유가 적힌 L2 위반은 통과로 친다. 기준값은
         shared/pcb/place_limits.yaml. 통과하면 종료 코드 0, 아니면 1. --svg로 배치 그림(위반은 빨강).
@@ -426,7 +426,7 @@ def cap_value(text):
     return float(m.group(1)) * {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1}[m.group(2)] if m else None
 
 
-def run_check(outline, parts, blocks, iface_parts, lim, deviations=()):
+def run_check(outline, parts, blocks, iface_parts, lim, deviations=(), keepouts=()):
     """→ (items, summary). item = {id, level, target, value, limit, pass}. 통과한 것은 개수만 센다"""
     items, counts = [], {}
     why = {(d.get("id"), d.get("target")): d.get("reason") for d in deviations if d.get("reason")}
@@ -493,6 +493,24 @@ def run_check(outline, parts, blocks, iface_parts, lim, deviations=()):
         ok = d >= lim["edge_min"]
         add("PL-EDGE", "L2", r, d, lim["edge_min"], ok, **({"below_target": lim["edge_target"]} if ok and d < lim["edge_target"] else {}))
 
+    # 금지 영역(interface.yaml keepouts): 자유 부품의 courtyard가 닿으면 안 된다
+    for k in keepouts:
+        for r in live:
+            if r in free and k.get("layers") in ("all", "top" if parts[r]["top"] else "bottom"):
+                hit = any(poly_d(q, k["polygon"]) == 0 for q in parts[r]["polys"])
+                add("PL-KEEPOUT", "L1", f"{r}@{k.get('name')}", "영역 안" if hit else "밖", "밖", not hit)
+
+    # 블록 뭉침(PCB-S10): 가장 가까운 이웃 N개 중 같은 블록 부품이 하나도 없으면 떨어져 나온 것
+    def box_d(a, b):   # 바깥 사각형 사이 거리 (큰 부품 옆에 붙은 작은 부품을 가깝다고 보려고 중심이 아니라 테두리로 잰다)
+        A, B = boxes[a], boxes[b]
+        return math.hypot(max(A[0] - B[2], B[0] - A[2], 0), max(A[1] - B[3], B[1] - A[3], 0))
+    for r in live:
+        mates = [m for m in live if m != r and block_of.get(m) == block_of.get(r)]
+        if r in free and block_of.get(r) and mates:
+            near = sorted((m for m in live if m != r and not parts[m]["hole"]), key=lambda m: box_d(r, m))[:lim["block_neighbors"]]
+            add("PL-BLOCK", "L2", r, "이웃 " + ",".join(near), f"가까운 {lim['block_neighbors']}개 중 같은 블록({block_of[r]}) 하나 이상",
+                any(block_of.get(m) == block_of[r] for m in near))
+
     for r in live:
         if r in free:
             p = parts[r]
@@ -545,14 +563,15 @@ def cmd_check(pcb, argv):
     opt = lambda k: argv[argv.index(k) + 1] if k in argv else None
     lim = yaml.safe_load(Path(opt("--limits") or LIMITS).read_text(encoding="utf-8"))
     blocks = (yaml.safe_load(Path(opt("--blocks")).read_text(encoding="utf-8")) or {}).get("blocks", []) if opt("--blocks") else []
-    iface = []
+    iface, keep = [], []
     if opt("--interface"):
         spec = yaml.safe_load(Path(opt("--interface")).read_text(encoding="utf-8"))
         bd = next(b for b in spec["boards"] if b["id"] == (opt("--board") or "main"))
         iface = [p for p in bd.get("fixed_parts") or [] if p.get("side", "top") == "top"]
+        keep = bd.get("keepouts") or []
     outline, parts = snapshot(pcbnew.LoadBoard(pcb))
     dev = (yaml.safe_load(Path(opt("--placement")).read_text(encoding="utf-8")) or {}).get("deviations") or [] if opt("--placement") else []
-    items, summary, flat = run_check(outline, parts, blocks, iface, lim, dev)
+    items, summary, flat = run_check(outline, parts, blocks, iface, lim, dev, keep)
     result = {"summary": summary, "limits": lim, "items": items}
     if opt("-o"):
         Path(opt("-o")).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -123,6 +123,13 @@ class PcbPlaceTest(unittest.TestCase):
         res = json.loads((d / "c.json").read_text(encoding="utf-8"))
         self.assertEqual((code, [i["id"] for i in res["items"] if not i["pass"]]), (1, ["PL-NEAR"]), res["items"])
 
+        # 금지 영역 안의 자유 부품은 L1
+        self.iface.write_text(fixed + "  keepouts: [{name: k, polygon: [[8,7],[12,7],[12,9],[8,9]], layers: top}]\n", encoding="utf-8")
+        code, _ = chk()
+        res = json.loads((d / "c.json").read_text(encoding="utf-8"))
+        self.assertEqual((code, [i["target"] for i in res["items"] if not i["pass"]]), (1, ["C1@k"]), res["items"])
+        self.iface.write_text(fixed, encoding="utf-8")
+
         # 사유를 적은 L2 위반은 통과. 기준 부품이 잠겨 있으면 그 자리(10, 5, 90도)를 덩어리 기준으로 쓴다
         plan.write_text("groups: [{name: g, anchor: R1, parts: {C1: {dx: 3.0, dy: 0}}}]\n"
                         "deviations: [{id: PL-NEAR, target: C1→R1.1, reason: 시험}]", encoding="utf-8")

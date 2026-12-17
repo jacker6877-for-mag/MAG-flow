@@ -42,9 +42,9 @@ tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(
    - `python scripts/pcb_place.py apply <K>/agent/placement.yaml <B>`
    - `python scripts/pcb_place.py check <B> --blocks <K>/agent/blocks.yaml --interface <P>/01-Case/03-PCB/interface.yaml --placement <K>/agent/placement.yaml -o <T>/check.json --svg <T>/placement.svg`
    - 종료 0 = 통과. 위반은 오류 출력과 `<T>/check.json`의 `items`에 `{id, level, target, value, limit}`로 나온다.
-   - **L1**(`PL-UNPLACED`·`PL-OVERLAP`·`PL-OUTSIDE`·`PL-FIXED`)은 모두 고친다. L1이 남으면 `done`을 내지 않는다.
-   - **L2**(`PL-GAP`·`PL-EDGE`·`PL-NEAR`·`PL-DECAP`·`PL-ROT`·`PL-SIDE`)는 고치는 것이 먼저다. 고칠 수 없을 때만 `placement.yaml`의 `deviations`에 `{id, target, reason}`을 적는다(`target`은 check가 낸 글자 그대로). 기구 고정 부품끼리의 `PL-NEAR`는 옮길 수 없으므로 사유에 "기구 고정"이라 적고 `checks[]`에도 싣는다.
-   - 통과한 뒤 `kicad-cli pcb render --side top --width 1800 --height 1200 -o <T>/placement.png <B>`를 Read로 보고, 블록이 흩어졌거나 다른 블록 사이에 낀 부품이 있으면 고쳐 다시 돌린다(이것은 검사가 아직 못 잡는다).
+   - **L1**(`PL-UNPLACED`·`PL-OVERLAP`·`PL-OUTSIDE`·`PL-FIXED`·`PL-KEEPOUT`)은 모두 고친다. L1이 남으면 `done`을 내지 않는다.
+   - **L2**(`PL-GAP`·`PL-EDGE`·`PL-NEAR`·`PL-DECAP`·`PL-BLOCK`·`PL-ROT`·`PL-SIDE`)는 고치는 것이 먼저다. 고칠 수 없을 때만 `placement.yaml`의 `deviations`에 `{id, target, reason}`을 적는다(`target`은 check가 낸 글자 그대로). 기구 고정 부품끼리의 `PL-NEAR`는 옮길 수 없으므로 사유에 "기구 고정"이라 적고 `checks[]`에도 싣는다.
+   - 통과한 뒤 `kicad-cli pcb render --side top --width 1800 --height 1200 -o <T>/placement.png <B>`를 Read로 보고, 검사가 못 잡는 문제(덩어리 방향이 신호 흐름과 어긋남, 전원 경로가 돌아감, 부품 번호 글자 겹침)가 있으면 고쳐 다시 돌리거나 `checks[]`에 적는다. `PL-BLOCK`은 `place_near` 때문에 다른 블록 IC 옆에 둔 부품이면 그 사유를 적는다.
 6. **안 들어가면**: 8회 안에 L1을 0으로 못 만들거나 자리가 모자라면 간격을 줄여 끼워 넣지 않는다. 카드 A를 낸다.
 7. **산출물**:
    - 핀맵 `python scripts/pcb_place.py pinmap <입력 netlist 경로> <MCU 부품 번호> -o <K>/agent/pinmap.yaml` (판 1은 회로도의 핀 배정을 그대로 낸다. 재배정 제안은 하지 않는다).

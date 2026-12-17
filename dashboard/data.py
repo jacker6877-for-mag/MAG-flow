@@ -216,8 +216,46 @@ def request_detail(root, project, rid):
         return None
     if req:
         req = {k: v for k, v in req.items() if k not in ("launch", "session_id")}
+    for a in (results[-1].get("artifacts") or []) if results else []:  # 마지막 결과물 중 화면에서 볼 수 있는 것 표시
+        if isinstance(a, dict):
+            f = _art_file(root, project, a.get("path"))
+            a["view"] = VIEWABLE[f.suffix.lower()][0] if f else None
     return {"request": req, "results": results,
             "events": [e for e in events if e["req_id"] == rid]}
+
+
+# 화면에서 바로 볼 수 있는 산출물: 확장자 → (보는 방식, Content-Type)
+VIEWABLE = {".png": ("img", "image/png"), ".jpg": ("img", "image/jpeg"), ".jpeg": ("img", "image/jpeg"),
+            ".svg": ("img", "image/svg+xml"), ".html": ("frame", "text/html; charset=utf-8"),
+            ".pdf": ("pdf", "application/pdf")}
+VIEWABLE.update({e: ("frame", "text/plain; charset=utf-8")
+                 for e in (".yaml", ".yml", ".json", ".md", ".txt", ".csv", ".xml", ".py", ".rpt", ".cir")})
+ART_MAX = 20 * 1024 * 1024
+
+
+def _art_file(root, project, path):
+    """산출물 경로(프로젝트 기준 또는 저장소 기준) → 프로젝트 폴더 안에 있고 볼 수 있는 파일. 아니면 None."""
+    pdir = (Path(root) / "projects" / project).resolve()
+    for base in (pdir, Path(root).resolve()):
+        try:
+            f = (base / str(path)).resolve()
+            if (f.is_relative_to(pdir) and f.suffix.lower() in VIEWABLE and f.is_file()
+                    and f.stat().st_size <= ART_MAX):
+                return f
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def artifact(root, project, rid, n):
+    """마지막 결과의 n번째 산출물 → (본문, Content-Type). 볼 수 없으면 None. rid는 ID_RE로 검사한 값이어야 한다.
+    결과 JSON에 적힌 경로만 열기 때문에 임의 경로를 받지 않는다."""
+    d = request_detail(root, project, rid)
+    arts = d["results"][-1].get("artifacts") if d and d["results"] else None
+    if not isinstance(arts, list) or not 0 <= n < len(arts) or not isinstance(arts[n], dict):
+        return None
+    f = _art_file(root, project, arts[n].get("path"))
+    return (read_bytes(f), VIEWABLE[f.suffix.lower()][1]) if f else None
 
 
 def agent_detail(repo, ref, name, reg):

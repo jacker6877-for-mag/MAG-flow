@@ -107,6 +107,19 @@ class DataTest(unittest.TestCase):
         self.assertEqual(data.request_detail(self.root, "p1", "T-REQ-001")["request"], None)
         self.assertIsNone(data.request_detail(self.root, "p1", "R-404"))
 
+    def test_artifact_only_inside_project(self):
+        pdir = Path(self.root) / "projects" / "p1"
+        (pdir / "a.png").write_bytes(b"PNG")
+        (Path(self.root) / "secret.txt").write_text("x", "utf-8")
+        arts = [{"path": "a.png"}, {"path": "projects/p1/a.png"}, {"path": "../../secret.txt"},
+                {"path": str(Path(self.root) / "secret.txt")}, {"path": "a.step"}, "x"]
+        (pdir / "99-Agent" / "R-1.11.json").write_text(json.dumps({"summary": "s", "artifacts": arts}), "utf-8")
+        d = data.request_detail(self.root, "p1", "R-1")
+        self.assertEqual([a["view"] for a in d["results"][-1]["artifacts"][:5]], ["img", "img", None, None, None])
+        self.assertEqual(data.artifact(self.root, "p1", "R-1", 1), (b"PNG", "image/png"))
+        for n in (2, 3, 4, 5, 99):
+            self.assertIsNone(data.artifact(self.root, "p1", "R-1", n))
+
     def test_lanes(self):
         got = data.lanes([("M", ["C", "X"]), ("C", ["A"]), ("X", ["A"]), ("A", [])])
         self.assertEqual(got, {"M": 0, "C": 0, "X": 1, "A": 0})
@@ -259,7 +272,8 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/state?project=p1", headers={**ck, "If-None-Match": h["ETag"]})[0], 304)
         for bad in ("/api/state?project=..", "/api/state?project=nobus", "/api/state",
                     "/api/request?project=p1&id=../../x", "/api/request?project=p1&id=R-1/..",
-                    "/api/request?project=p1&id=R-1%0A", "/api/agent?name=x",
+                    "/api/request?project=p1&id=R-1%0A", "/api/artifact?project=p1&id=R-1&n=x",
+                    "/api/artifact?project=p1&id=../x&n=0", "/api/agent?name=x",
                     "/api/commit?h=--all", "/api/commit?h=HEAD", "/api/commit?h=abc"):
             self.assertEqual(self.call("GET", bad, headers=ck)[0], 400, bad)
         self.assertEqual(self.call("GET", "/api/request?project=p1&id=R-404", headers=ck)[0], 404)

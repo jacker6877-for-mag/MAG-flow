@@ -26,14 +26,14 @@
     <section aria-labelledby="h-flow">
       <div class="head"><h2 id="h-flow">데이터 흐름 <span class="muted">게시판을 거쳐 올린 쪽 → 담당</span></h2>
         <button id="flow-play" class="ghost small">흐름 멈춤</button></div>
-      <div class="card">
+      <div class="card flowcard">
         <div class="scroll"><div id="flow"></div></div>
+        <div id="donut" aria-label="에이전트별 토큰 사용 비중"></div>
         <p class="muted small legend-line"><span class="lg live"></span>진행 중인 요청 <span class="lg"></span>지금까지 오간 요청(쌍마다 점 하나) · 노드를 누르면 아래에 그 에이전트 작업</p>
-        <div id="pairs" class="pairs"></div>
       </div>
     </section>
     <section aria-labelledby="h-agents">
-      <h2 id="h-agents">에이전트 <span class="muted">누르면 아래에 작업 목록</span></h2>
+      <h2 id="h-agents">에이전트 <span class="muted">누르면 아래에 작업 세부 내용</span></h2>
       <div class="card"><div id="agents"></div></div>
     </section>
   </div>
@@ -44,16 +44,10 @@
       <div id="task" class="card task" aria-live="polite"></div>
     </div>
   </section>
-  <div class="split">
-    <section aria-labelledby="list-title">
-      <h2 id="list-title">최근 사건</h2>
-      <div class="card"><div id="list" class="rows"></div></div>
-    </section>
-    <section aria-labelledby="h-tok">
-      <h2 id="h-tok">토큰 사용량 <span class="muted">전체와 에이전트별 비중</span></h2>
-      <div id="donut" class="card donut-card"></div>
-    </section>
-  </div>
+  <section aria-labelledby="list-title">
+    <h2 id="list-title">최근 사건</h2>
+    <div class="card"><div id="list" class="rows"></div></div>
+  </section>
 </main>
 <main id="gitview" hidden>
   <section aria-labelledby="h-git">

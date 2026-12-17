@@ -151,6 +151,11 @@ def make_handler(cfg, auth):
             if not data.ID_RE.fullmatch(rid):
                 raise BadRequest
             return data.request_detail(root, p, rid)
+        if path == "/api/artifact":
+            p, rid, n = project(), arg("id"), arg("n")
+            if not data.ID_RE.fullmatch(rid) or not n.isdecimal() or len(n) > 4:
+                raise BadRequest
+            return data.artifact(root, p, rid, int(n))
         if path == "/api/agent":
             name = arg("name")
             if name not in data.NAMES:
@@ -236,6 +241,12 @@ def make_handler(cfg, auth):
                 return self.send(500, b"error")
             if out is None:
                 return self.send(404, b"not found")
+            if isinstance(out, tuple):  # 산출물 파일. 에이전트가 만든 것이라 스크립트·외부 요청을 막아서 보낸다
+                body, ctype = out
+                csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'"
+                return self.send(200, body, ctype, {
+                    "X-Frame-Options": "SAMEORIGIN",
+                    "Content-Security-Policy": csp if ctype == "application/pdf" else "sandbox; " + csp})
             body = json.dumps(out, ensure_ascii=False).encode("utf-8")
             etag = '"' + hashlib.sha1(body).hexdigest()[:16] + '"'
             if self.headers.get("If-None-Match") == etag:

@@ -28,7 +28,7 @@ const COLORS = ['#22C55E', '#38BDF8', '#F59E0B', '#A78BFA', '#F472B6', '#FB923C'
 const LIVE = ['open', 'claimed', 'running', 'waiting', 'needs_approval'];
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const S = { project: null, state: null, raw: {}, pair: null, agent: null, task: null, branch: '', paused: false };
+const S = { project: null, state: null, raw: {}, agent: null, task: null, branch: '', paused: false };
 
 const at = t => t ? String(t).slice(5, 16).replace('T', ' ') : '';
 const usd = n => '$' + Number(n || 0).toFixed(2);
@@ -52,28 +52,24 @@ async function load(key, path) {
   return JSON.parse(text);
 }
 
-const reqRow = r => h('button', { class: 'row', onclick: () => openReq(r.id) },
-  h('span', { class: 'mono' }, at(r.updated)), h('span', { class: 'mono' }, r.id), h('span', { class: 'hide-s' }, r.topic || ''),
-  badge('s-' + r.status, STATUS[r.status] || r.status), h('span', { class: 'txt' }, r.summary || r.goal));
 const tokLine = t => `입력 ${tok(t[0])} · 출력 ${tok(t[1])} · 캐시 쓰기 ${tok(t[2])} · 캐시 읽기 ${tok(t[3])}`;
 
 /* ── 에이전트 표 ─────────────────────────────────── */
-function pickAgent(k) {
-  S.agent = k; S.task = null;
+function pickAgent(k, task) {
+  S.agent = k; S.task = task || null;
   renderAgents(); renderFlow(); renderWork();
   $('work').scrollIntoView({ block: 'nearest' });
 }
 
+// 줄마다 이름·개발·동작, 그 아래에 작업 요약(진행 중이면 그 작업, 아니면 가장 최근 결과).
 function renderAgents() {
-  const live = k => S.state.requests.find(r => r.owner === k && LIVE.includes(r.status));  // 요청은 최신순이라 가장 최근 것
-  fill($('agents'),
-    h('div', { class: 'arow ahead', 'aria-hidden': 'true' }, ['개발', '동작', '에이전트', '진행 중인 작업'].map(x => h('span', null, x))),
-    S.state.agents.map(a => {
-      const w = live(a.key);
-      return h('button', { class: 'arow', 'aria-pressed': String(a.key === S.agent), onclick: () => pickAgent(a.key) },
-        badge(DEV[a.dev], a.dev), a.dev === '미개발' ? h('span', { class: 'muted' }, '—') : badge('s-' + a.run, RUN[a.run]),
-        h('span', { class: 'nm' }, a.name), h('span', { class: 'txt' }, w ? w.goal : ''));
-    }));
+  const live = k => S.state.requests.find(r => r.owner === k && LIVE.includes(r.status));  // 요청은 최신순
+  fill($('agents'), S.state.agents.map(a => {
+    const w = live(a.key);
+    return h('button', { class: 'arow', 'aria-pressed': String(a.key === S.agent), onclick: () => pickAgent(a.key, w ? w.id : a.last_id) },
+      h('span', { class: 'nm' }, a.name), badge(DEV[a.dev], a.dev), a.dev === '미개발' ? h('span') : badge('s-' + a.run, RUN[a.run]),
+      h('span', { class: 'txt' }, w ? '진행 중 · ' + w.goal : a.summary || (a.dev === '미개발' ? '아직 만들지 않은 에이전트입니다.' : '아직 결과가 없습니다.')));
+  }));
 }
 
 /* ── 에이전트 작업: 왼쪽 목록, 오른쪽 상세 ─────────── */
@@ -110,9 +106,18 @@ async function renderTask() {
     return { at: e.at, kind: m ? m[1] : (e.detail || STATUS[e.to_status] || ''), body: m && m[1] !== '재시도' ? m[2] : '' };
   });
   const ask = r && r.status === 'needs_approval' && r.card && typeof r.card.question === 'string' ? r.card.question : '';
-  const checks = last && Array.isArray(last.checks) ? last.checks : [], arts = last && Array.isArray(last.artifacts) ? last.artifacts : [];
+  const checks = last && Array.isArray(last.checks) ? last.checks : [];
+  const arts = (last && Array.isArray(last.artifacts) ? last.artifacts : []).map((x, n) => ({ ...x, n })).filter(x => x.path)
+    .sort((p, q) => !!q.view - !!p.view);  // 볼 수 있는 것 먼저
   const n = v => checks.filter(c => c.result === v).length;
+  const card = x => {
+    const kids = [h('strong', null, String(x.path).split(/[\\/]/).pop()), h('span', { class: 'muted small' }, (x.type || '파일') + (x.view ? ' · 누르면 보기' : ' · 미리보기 없음')),
+      x.summary ? h('span', { class: 'txt' }, x.summary) : null];
+    return x.view ? h('button', { class: 'art', title: x.path, onclick: () => openArt(id, x) }, kids) : h('div', { class: 'art off', title: x.path }, kids);
+  };
   fill(box,
+    h('h3', null, `최종 결과물 ${arts.length}개`),
+    arts.length ? h('div', { class: 'arts' }, arts.map(card)) : h('p', { class: 'muted' }, '결과물이 없습니다.'),
     h('h3', null, '작업명'),
     paras(r ? r.goal : id),
     h('p', { class: 'muted mono small' }, r ? `${id} · ${r.topic || ''} · 올린 쪽 ${nameOf(alias(r.from))} · ${at(r.created)} · 실행 ${r.runs || 0}회 · ${usd(cost)}` : id),
@@ -126,11 +131,6 @@ async function renderTask() {
 }
 
 /* ── 데이터 흐름: 스타 토폴로지 ─────────────────────── */
-function selectPair(p) {
-  S.pair = S.pair && p && S.pair.src === p.src && S.pair.dst === p.dst ? null : p;
-  renderFlow(); renderList();
-}
-
 function renderFlow() {
   const W = 720, H = 680, cx = W / 2, cy = H / 2, R1 = 178, R2 = 292, pos = { hub: [cx, cy] }, ang = {};
   SPOKES.forEach((k, i) => { ang[k] = -Math.PI / 2 + i * 2 * Math.PI / SPOKES.length; pos[k] = [cx + R1 * Math.cos(ang[k]), cy + R1 * Math.sin(ang[k])]; });
@@ -142,7 +142,6 @@ function renderFlow() {
   const inn = {}, out = {};
   for (const p of pairs) { out[p.src] = (out[p.src] || 0) + p.count; inn[p.dst] = (inn[p.dst] || 0) + p.count; }
   const agent = k => S.state.agents.find(a => a.key === k);
-  const isSel = p => S.pair && S.pair.src === p.src && S.pair.dst === p.dst;
 
   const svg = s('svg', { id: 'flow-svg', viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': '게시판을 가운데 둔 에이전트 요청 흐름' });
   for (const k of Object.keys(pos)) {
@@ -150,7 +149,6 @@ function renderFlow() {
     const to = pos[CHILD[k] || 'hub'], busy = inn[k] || out[k];
     svg.append(s('line', { class: 'spoke' + (busy ? ' on' : ''), x1: pos[k][0], y1: pos[k][1], x2: to[0], y2: to[1] }));
   }
-  if (S.pair && pos[S.pair.src] && pos[S.pair.dst]) svg.append(s('polyline', { class: 'route', points: route(S.pair).map(q => q.join(',')).join(' ') }));
   if (!REDUCED) {
     pairs.slice().sort((p, q) => q.live - p.live || q.count - p.count).slice(0, 16).forEach((p, i) => {
       const pts = route(p), d = 'M' + pts.map(q => q.join(' ')).join('L');
@@ -174,17 +172,9 @@ function renderFlow() {
   }
   fill($('flow'), svg);
   if (S.paused) svg.pauseAnimations();
-  fill($('pairs'), pairs.slice().sort((p, q) => q.count - p.count).map(p => h('button', { 'aria-pressed': String(!!isSel(p)), onclick: () => selectPair(p) },
-    `${nameOf(p.src)} → ${nameOf(p.dst)} ${p.count}` + (p.live ? ` (진행 ${p.live})` : ''))));
 }
 
 function renderList() {
-  if (S.pair) {
-    const rows = S.state.requests.filter(r => r.from === S.pair.src && r.owner === S.pair.dst);
-    $('list-title').textContent = `${nameOf(S.pair.src)} → ${nameOf(S.pair.dst)} 요청 ${rows.length}건`;
-    return fill($('list'), rows.map(reqRow));
-  }
-  $('list-title').textContent = '최근 사건';
   fill($('list'), S.state.events.length ? S.state.events.map(e => h('button', { class: 'row', onclick: () => openReq(e.id) },
     h('span', { class: 'mono' }, at(e.at)), h('span', { class: 'mono' }, e.id), h('span', { class: 'hide-s' }, e.topic || ''),
     badge('s-' + e.to, STATUS[e.to] || e.to), h('span', { class: 'txt' }, e.detail || (e.from ? `${STATUS[e.from] || e.from} → ${STATUS[e.to] || e.to}` : '새 요청'))))
@@ -206,11 +196,11 @@ function renderDonut(u) {
     acc += pct;
   });
   svg.append(s('text', { x: 21, y: 21, 'text-anchor': 'middle', class: 'big' }, tok(total)), s('text', { x: 21, y: 26, 'text-anchor': 'middle', class: 'small' }, '전체 토큰'));
+  $('donut').title = `${tokLine(u.tokens.total)}. 이 PC에 남아 있는 이 저장소 세션 기록 기준이며 Codex는 들어 있지 않습니다.`;
   fill($('donut'), svg,
-    h('table', { class: 't legend' }, items.map(([k, v], i) => h('tr', null,
-      h('td', null, s('svg', { width: 12, height: 12, 'aria-hidden': 'true' }, s('rect', { width: 12, height: 12, rx: 3, fill: COLORS[i % COLORS.length] }))),
-      h('td', null, nameOf(k)), h('td', { class: 'n mono' }, tok(v)), h('td', { class: 'n mono' }, (v / total * 100).toFixed(1) + '%')))),
-    h('p', { class: 'muted small' }, `${tokLine(u.tokens.total)}. 이 PC에 남아 있는 이 저장소 세션 기록 기준이며 Codex는 들어 있지 않습니다.`));
+    h('table', { class: 'legend' }, items.map(([k, v], i) => h('tr', null,
+      h('td', null, s('svg', { width: 9, height: 9, 'aria-hidden': 'true' }, s('rect', { width: 9, height: 9, rx: 2, fill: COLORS[i % COLORS.length] }))),
+      h('td', null, k === 'direct' ? '직접 작업' : nameOf(k)), h('td', { class: 'n mono' }, (v / total * 100).toFixed(1) + '%')))));
 }
 
 function renderUsage(u) {
@@ -303,6 +293,17 @@ async function openCommit(sha, branch) {
       h('ul', { class: 'plain mono' }, c.files.map(f => h('li', null, `+${f.add} −${f.del}  ${f.path}`)))) : null);
 }
 
+// 결과물 바로 보기: 그림은 그대로, 문서·글은 틀 안에서 연다.
+function openArt(id, x) {
+  const dlg = $('req'), src = `/api/artifact?project=${encodeURIComponent(S.project)}&id=${encodeURIComponent(id)}&n=${x.n}`;
+  fill(dlg, h('div', { class: 'dh' }, h('strong', { class: 'mono' }, x.path), h('button', { onclick: () => dlg.close() }, '닫기')),
+    h('div', { class: 'db' }, x.summary ? h('p', { class: 'muted small' }, x.summary) : null,
+      x.view === 'img' ? h('img', { class: 'artview', src, alt: x.summary || x.path })
+        // 틀에 sandbox 속성을 달면 로그인 쿠키(SameSite=Strict)가 안 실려 빈 화면이 된다. 가두는 것은 서버 응답의 CSP sandbox가 한다.
+        : h('iframe', { class: 'artview', src, title: x.path })));
+  if (!dlg.open) dlg.showModal();
+}
+
 /* ── 요청 상세 ─────────────────────────────────────── */
 const json = v => h('pre', { class: 'pre' }, JSON.stringify(v, null, 1));
 const CHECK = { pass: 'pass', fail: 'fail', warn: 'warnc', warning: 'warnc' };
@@ -372,7 +373,7 @@ async function start() {
   S.project = localStorage.getItem('project');
   if (!p.projects.includes(S.project)) S.project = p.default;
   fill($('project'), p.projects.map(n => h('option', { value: n, selected: n === S.project }, n)));
-  $('project').addEventListener('change', e => { S.project = e.target.value; localStorage.setItem('project', S.project); S.raw = {}; S.pair = null; tick = 0; refresh(); });
+  $('project').addEventListener('change', e => { S.project = e.target.value; localStorage.setItem('project', S.project); S.raw = {}; tick = 0; refresh(); });
   $('usage-btn').addEventListener('click', () => { const u = $('usage'); u.hidden = !u.hidden; $('usage-btn').setAttribute('aria-expanded', String(!u.hidden)); });
   $('git-branch').addEventListener('change', e => { S.branch = e.target.value; if (S.git) renderGit(S.git); });
   if (REDUCED) $('flow-play').hidden = true;

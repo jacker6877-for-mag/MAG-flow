@@ -128,6 +128,47 @@ class DataTest(unittest.TestCase):
         self.assertEqual(u["cost"], {"today": 3.5, "week": 7.5, "total": 15.5})
         self.assertEqual(u["by_agent"][0], ["sch", 8.0])
         self.assertEqual(u["tokens"]["week"], [10, 5, 0, 100])  # 같은 응답 두 줄은 한 번만
+        self.assertEqual(u["tok_agents"], [["direct", 115]])
+
+    def test_tokens_per_agent_from_session_id(self):
+        home = self.root / "home"
+        d = home / "projects" / data.re.sub(r"[^A-Za-z0-9]", "-", str(self.root))
+        (d / "sid-1" / "subagents").mkdir(parents=True)
+        line = lambda mid, n: json.dumps({"timestamp": "2026-12-17T03:00:00Z", "requestId": mid,
+                                          "message": {"id": mid, "usage": {"input_tokens": n, "output_tokens": 1}}})
+        (d / "sid-1.jsonl").write_text(line("a", 10), "utf-8")
+        (d / "sid-1" / "subagents" / "agent-x.jsonl").write_text(line("b", 20), "utf-8")
+        (d / "chat.jsonl").write_text(line("c", 300), "utf-8")
+        p = self.root / "projects" / "p1" / "98-Bus" / "04-Closed" / "R-1.json"
+        r = json.loads(p.read_text("utf-8"))
+        r["session_id"] = "sid-1"
+        p.write_text(json.dumps(r), "utf-8")
+        idx = data.session_index(self.root, home)
+        self.assertEqual(len(idx["sid-1"]), 2)
+        agents = {a["key"]: a for a in data.state(self.root, "p1", REG, idx)["agents"]}
+        self.assertEqual(agents["parts"]["tok"], [30, 2, 0, 0])
+        u = data.usage(self.root, home, dt.date(2026, 12, 17), REG)
+        self.assertEqual(u["tok_agents"], [["parts", 32], ["direct", 301]])
+        self.assertEqual(sum(u["tokens"]["total"]), 333)
+
+    def test_commit_detail_leaves_out_handoff(self):
+        import subprocess
+        repo = self.root / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / "dashboard").mkdir()
+        (repo / "docs" / "HANDOFF.md").write_text("기록\n", "utf-8")
+        (repo / "dashboard" / "a.py").write_text("x = 1\ny = 2\n", "utf-8")
+        g = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                      capture_output=True, check=True)
+        g("init", "-q")
+        g("add", "-A")
+        g("commit", "-q", "-m", "제목 줄", "-m", "본문")
+        sha = data.git(repo, "rev-parse", "HEAD").strip()
+        c = data.commit_detail(repo, sha)
+        self.assertEqual((c["subject"], c["body"], c["handoff"]), ("제목 줄", "본문", True))
+        self.assertEqual(c["files"], [{"path": "dashboard/a.py", "add": 2, "del": 0}])
+        self.assertEqual(c["groups"], [{"dir": "dashboard", "files": 1, "add": 2, "del": 0}])
+        self.assertIsNone(data.commit_detail(repo, "0" * 40))
 
 
 class AuthTest(unittest.TestCase):
@@ -218,7 +259,8 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/state?project=p1", headers={**ck, "If-None-Match": h["ETag"]})[0], 304)
         for bad in ("/api/state?project=..", "/api/state?project=nobus", "/api/state",
                     "/api/request?project=p1&id=../../x", "/api/request?project=p1&id=R-1/..",
-                    "/api/request?project=p1&id=R-1%0A", "/api/agent?name=x"):
+                    "/api/request?project=p1&id=R-1%0A", "/api/agent?name=x",
+                    "/api/commit?h=--all", "/api/commit?h=HEAD", "/api/commit?h=abc"):
             self.assertEqual(self.call("GET", bad, headers=ck)[0], 400, bad)
         self.assertEqual(self.call("GET", "/api/request?project=p1&id=R-404", headers=ck)[0], 404)
         self.assertEqual(self.call("GET", "/server.py", headers=ck)[0], 404)

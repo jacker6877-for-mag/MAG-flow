@@ -24,23 +24,34 @@
 <main id="main">
   <section aria-labelledby="h-agents">
     <h2 id="h-agents">에이전트</h2>
-    <div id="agents" class="agents"></div>
+    <div id="agent-tabs" class="atabs" role="tablist" aria-label="에이전트"></div>
+    <div id="agent-panel" class="card apanel" role="tabpanel"></div>
   </section>
-  <section aria-labelledby="h-flow">
-    <h2 id="h-flow">데이터 흐름 <span class="muted">게시판 요청: 올린 쪽 → 담당</span></h2>
-    <div class="card">
-      <div class="scroll"><div id="flow"></div></div>
-      <div id="pairs" class="pairs"></div>
-      <h3 id="list-title">최근 사건</h3>
-      <div id="list" class="rows"></div>
+  <div class="split">
+    <section aria-labelledby="h-flow">
+      <div class="head"><h2 id="h-flow">데이터 흐름 <span class="muted">게시판을 거쳐 올린 쪽 → 담당</span></h2>
+        <button id="flow-play" class="ghost small">흐름 멈춤</button></div>
+      <div class="card">
+        <div class="scroll"><div id="flow"></div></div>
+        <p class="muted small legend-line"><span class="lg live"></span>진행 중인 요청 <span class="lg"></span>지금까지 오간 요청(쌍마다 점 하나) · 노드를 누르면 그 에이전트 요약</p>
+        <div id="pairs" class="pairs"></div>
+      </div>
+    </section>
+    <div>
+      <section aria-labelledby="h-tok">
+        <h2 id="h-tok">토큰 사용량 <span class="muted">전체와 에이전트별 비중</span></h2>
+        <div id="donut" class="card donut-card"></div>
+      </section>
+      <section aria-labelledby="list-title">
+        <h2 id="list-title">최근 사건</h2>
+        <div class="card"><div id="list" class="rows"></div></div>
+      </section>
     </div>
-  </section>
+  </div>
   <section aria-labelledby="h-git">
-    <h2 id="h-git">git 흐름 <span class="muted">왼쪽이 과거 · 가로줄 = 브랜치</span></h2>
-    <div class="card">
-      <div class="gitrow"><div id="git-lanes"></div><div class="scroll" id="git-scroll"><div id="git"></div></div></div>
-      <p id="git-info" class="muted" aria-live="polite">점을 누르면 커밋 정보가 나옵니다.</p>
-    </div>
+    <div class="head"><h2 id="h-git">git 흐름 <span class="muted">왼쪽 트리 · 오른쪽 날짜별 커밋 (누르면 상세)</span></h2>
+      <label class="sr" for="git-branch">가지 고르기</label><select id="git-branch"></select></div>
+    <div class="card gitbox"><div class="gitgrid"><div id="git-tree"></div><div id="git-rows"></div></div></div>
   </section>
 </main>
 <main id="detail" hidden></main>

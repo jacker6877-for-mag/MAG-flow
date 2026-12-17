@@ -15,13 +15,10 @@ AGENTS = [("requirements", "요구사항"), ("main", "메인"), ("parts", "부�
 NAMES = dict(AGENTS)
 ALIAS = {"sch-pcb": "sch"}  # 옛 이름
 BRANCH = {"sch": "sch-pcb-core", "sch-verify": "sch-pcb-core"}  # 나머지는 <에이전트>-core
-HANDOFF_WORDS = {"requirements": ["요구사항"], "main": ["메인 감독"], "parts": ["부품", "parts"],
-                 "mech": ["기구", "mech"], "sch": ["회로", "sch"], "sch-verify": ["검증", "sch-verify"],
-                 "pcb": ["PCB 에이전트", "pcb."], "pcb-verify": ["pcb-verify", "PCB 검증"],
-                 "bom": ["BOM"], "fw": ["펌웨어"]}
 FOLDERS = ("01-Open", "02-Claimed", "03-Waiting", "04-Closed")
 LIVE = {"open", "claimed", "running", "waiting", "needs_approval"}
 ID_RE = re.compile(r"[RT]-[A-Za-z0-9.\-]+")  # fullmatch로 쓴다
+SHA_RE = re.compile(r"[0-9a-f]{7,40}")
 
 if os.name == "nt":
     # 게시판(bus.py)이 요청 파일을 옮기는 순간에 우리가 열고 있어도 막지 않게 FILE_SHARE_DELETE로 연다.
@@ -134,7 +131,9 @@ def _run_state(mine):
     return "idle"
 
 
-def state(root, project, reg):
+def state(root, project, reg, sessions=None):
+    """sessions: session_index()의 결과. 주면 요청·에이전트마다 토큰 [입력, 출력, 캐시 쓰기, 캐시 읽기]를 붙인다."""
+    sessions, counted = sessions or {}, set()
     pdir = Path(root) / "projects" / project
     reqs, events = load_bus(pdir)
     cost, last = defaultdict(float), {}
@@ -146,12 +145,15 @@ def state(root, project, reg):
     for r in reqs:
         res = read_json(pdir / "99-Agent" / Path(str(r["result"])).name) if r.get("result") else None
         summary = (res.get("summary") if isinstance(res, dict) else None) or r.get("detail") or ""
+        sid = r.get("session_id")
+        tok = tokens_of(sessions.get(sid, [])) if sid and sid not in counted else [0, 0, 0, 0]
+        counted.add(sid)
         items.append({
             "id": r["req_id"], "topic": r.get("topic"), "from": alias(r.get("from") or "?"),
             "owner": _owner(r.get("topic"), reg["topics"]), "status": str(r.get("status") or "?"),
             "parent": r.get("parent"), "root": r.get("root"), "created": r.get("created"),
             "updated": last.get(r["req_id"]) or r.get("created"), "cost": round(cost[r["req_id"]], 2),
-            "runs": r.get("runs"), "goal": str(r.get("goal") or "")[:200], "summary": str(summary)[:300]})
+            "runs": r.get("runs"), "goal": str(r.get("goal") or "")[:200], "summary": str(summary)[:300], "tok": tok})
     items.sort(key=lambda i: i["updated"] or "", reverse=True)
 
     solo = []  # 게시판 요청에 속하지 않는 결과 (요구사항 인터뷰 등)
@@ -175,6 +177,7 @@ def state(root, project, reg):
             "run": _run_state(mine), "requests": len(mine),
             "live": sum(i["status"] in LIVE for i in mine),
             "cost": round(sum(i["cost"] for i in mine), 2),
+            "tok": [sum(i["tok"][n] for i in mine) for n in range(4)],
             "summary": latest["summary"] if latest else "",
             "last_id": latest["id"] if latest else None,
             "updated": mine[0]["updated"] if mine else None})
@@ -224,11 +227,8 @@ def agent_detail(repo, ref, name, reg):
     if not log:
         branch, log = None, git(repo, "log", *fmt, ref, "--", def_path(name))
     commits = [dict(zip(("h", "at", "s"), line.split("\x1f"))) for line in log.splitlines() if "\x1f" in line]
-    words = HANDOFF_WORDS.get(name, [])
-    notes = [line.strip()[:400] for line in git(repo, "show", f"{ref}:docs/HANDOFF.md").splitlines()
-             if line.strip() and any(w in line for w in words)][-30:]
     return {"key": name, "name": NAMES[name], "def": def_path(name), "has_def": bool(reg["defs"].get(name)),
-            "tools": reg["tools"].get(name, 0), "branch": branch, "commits": commits, "handoff": notes}
+            "tools": reg["tools"].get(name, 0), "branch": branch, "commits": commits}
 
 
 def lanes(commits):
@@ -271,6 +271,37 @@ def git_graph(repo, limit=300):
     return {"commits": commits, "lanes": max(lane.values(), default=-1) + 1}
 
 
+def commit_detail(repo, sha):
+    """sha는 호출 쪽에서 SHA_RE로 검사한 값. docs/HANDOFF.md는 뺀다(기록 문서가 아니라 작업 결과만 본다)."""
+    head = git(repo, "show", "-s", "--date=iso-strict", "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%s%x1f%b", sha)
+    f = head.rstrip("\n").split("\x1f")
+    if len(f) != 6:
+        return None
+    parents = f[1].split()
+    base = ["-c", "core.quotepath=off"]
+    stat = (git(repo, *base, "diff", "--numstat", parents[0], f[0]) if parents
+            else git(repo, *base, "show", "--numstat", "--format=", f[0]))
+    files, groups, handoff = [], {}, False
+    for line in stat.splitlines():
+        p = line.split("\t")
+        if len(p) != 3:
+            continue
+        if p[2] == "docs/HANDOFF.md":
+            handoff = True
+            continue
+        add, rem = (int(x) if x.isdigit() else 0 for x in p[:2])
+        files.append({"path": p[2], "add": add, "del": rem})
+        top = "/".join(p[2].split("/")[:2]) if p[2].startswith(("docs/", "shared/", ".claude/")) else p[2].split("/")[0]
+        g = groups.setdefault(top, {"dir": top, "files": 0, "add": 0, "del": 0})
+        g["files"] += 1
+        g["add"] += add
+        g["del"] += rem
+    return {"h": f[0], "parents": parents, "author": f[2], "at": f[3], "subject": f[4],
+            "body": "\n".join(x for x in f[5].splitlines() if not x.startswith("Co-Authored-By:")).strip()[:4000],
+            "files": files[:200], "file_count": len(files), "handoff": handoff,
+            "groups": sorted(groups.values(), key=lambda g: -(g["add"] + g["del"]))}
+
+
 _tok_cache = {}  # {경로: (mtime, size, {날짜: [입력, 출력, 캐시 쓰기, 캐시 읽기]})}
 
 
@@ -304,14 +335,47 @@ def _session_tokens(path):
     return _tok_cache[path][2]
 
 
-def usage(root, claude_home, today):
+def session_index(root, claude_home):
+    """{세션 ID: [기록 파일…]}. 하위 에이전트 기록(<세션>/subagents/*.jsonl)은 그 세션에 붙인다."""
+    prefix = re.sub(r"[^A-Za-z0-9]", "-", str(Path(root)))
+    idx = {}
+    try:
+        dirs = [d for d in (Path(claude_home) / "projects").iterdir() if d.name.startswith(prefix)]
+    except OSError:
+        return idx
+    for d in dirs:
+        for f in d.rglob("*.jsonl"):
+            parts = f.relative_to(d).parts
+            idx.setdefault(parts[0][:-6] if len(parts) == 1 else parts[0], []).append(f)
+    return idx
+
+
+def tokens_of(paths, days=None):
+    """기록 파일들의 토큰 합 [입력, 출력, 캐시 쓰기, 캐시 읽기]. days를 주면 그 날짜만."""
+    tot = [0, 0, 0, 0]
+    for p in paths:
+        try:
+            by_day = _session_tokens(p)
+        except OSError:
+            continue
+        for day, v in by_day.items():
+            if days is None or day in days:
+                for n in range(4):
+                    tot[n] += v[n]
+    return tot
+
+
+def usage(root, claude_home, today, reg=None):
     """게시판 비용(모든 프로젝트)과 이 저장소 세션의 토큰. today: datetime.date."""
     week = {(today - dt.timedelta(days=n)).isoformat() for n in range(7)}
     t = today.isoformat()
+    topics = (reg or {}).get("topics", {})
+    sessions = session_index(root, claude_home)
     cost = {"today": 0.0, "week": 0.0, "total": 0.0}
-    by_agent, by_day = defaultdict(float), defaultdict(float)
+    by_agent, by_day, tok_agent, counted = defaultdict(float), defaultdict(float), defaultdict(int), set()
     for p in projects(root):
-        for e in load_bus(Path(root) / "projects" / p)[1]:
+        reqs, events = load_bus(Path(root) / "projects" / p)
+        for e in events:
             c = e.get("cost_usd")
             if not isinstance(c, (int, float)):
                 continue
@@ -323,28 +387,17 @@ def usage(root, claude_home, today):
                 by_day[day] += c
             if day == t:
                 cost["today"] += c
-    tok = {"today": [0, 0, 0, 0], "week": [0, 0, 0, 0]}
-    prefix = re.sub(r"[^A-Za-z0-9]", "-", str(Path(root)))
-    cutoff = dt.datetime.combine(today - dt.timedelta(days=7), dt.time()).timestamp()
-    try:
-        dirs = [d for d in (Path(claude_home) / "projects").iterdir() if d.name.startswith(prefix)]
-    except OSError:
-        dirs = []
-    for d in dirs:
-        for f in d.rglob("*.jsonl"):  # 하위 에이전트 기록(<세션>/subagents/)까지
-            try:
-                if f.stat().st_mtime < cutoff:
-                    continue
-                days = _session_tokens(f)
-            except OSError:
-                continue
-            for day, v in days.items():
-                for n in range(4):
-                    if day in week:
-                        tok["week"][n] += v[n]
-                    if day == t:
-                        tok["today"][n] += v[n]
+        for r in reqs:
+            sid = r.get("session_id")
+            if sid and sid not in counted:
+                counted.add(sid)
+                tok_agent[_owner(r.get("topic"), topics)] += sum(tokens_of(sessions.get(sid, [])))
+    every = [f for fs in sessions.values() for f in fs]
+    total = tokens_of(every)
+    agents = sorted(([k, v] for k, v in tok_agent.items() if v), key=lambda x: -x[1])
+    direct = sum(total) - sum(v for _, v in agents)  # 게시판 요청이 아닌 대화 세션
     return {"cost": {k: round(v, 2) for k, v in cost.items()},
             "by_agent": sorted(([k, round(v, 2)] for k, v in by_agent.items()), key=lambda x: -x[1]),
             "by_day": sorted([k, round(v, 2)] for k, v in by_day.items()),
-            "tokens": tok}
+            "tokens": {"today": tokens_of(every, {t}), "week": tokens_of(every, week), "total": total},
+            "tok_agents": agents + ([["direct", direct]] if direct > 0 else [])}

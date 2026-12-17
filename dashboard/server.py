@@ -121,6 +121,9 @@ def make_handler(cfg, auth):
     def reg():
         return cached("reg", 60, lambda: data.registry(repo, ref))
 
+    def sessions():
+        return cached("sessions", 60, lambda: data.session_index(root, Path.home() / ".claude"))
+
     def api(path, q):
         def arg(k):
             return q.get(k, [""])[0]
@@ -142,7 +145,7 @@ def make_handler(cfg, auth):
             return {"projects": names, "default": max(names, key=mtime, default=None)}
         if path == "/api/state":
             p = project()
-            return cached(("state", p), 5, lambda: data.state(root, p, reg()))
+            return cached(("state", p), 5, lambda: data.state(root, p, reg(), sessions()))
         if path == "/api/request":
             p, rid = project(), arg("id")
             if not data.ID_RE.fullmatch(rid):
@@ -153,10 +156,15 @@ def make_handler(cfg, auth):
             if name not in data.NAMES:
                 raise BadRequest
             return cached(("agent", name), 30, lambda: data.agent_detail(repo, ref, name, reg()))
+        if path == "/api/commit":
+            sha = arg("h")
+            if not data.SHA_RE.fullmatch(sha):
+                raise BadRequest
+            return cached(("commit", sha), 600, lambda: data.commit_detail(repo, sha))
         if path == "/api/git":
             return cached("git", 30, lambda: data.git_graph(repo))
         if path == "/api/usage":
-            return cached("usage", 60, lambda: data.usage(root, Path.home() / ".claude", dt.date.today()))
+            return cached("usage", 60, lambda: data.usage(root, Path.home() / ".claude", dt.date.today(), reg()))
         return None
 
     class Handler(BaseHTTPRequestHandler):

@@ -1,31 +1,20 @@
 /* 디자인: Apple HIG 방식 (apple-design) + 밀도 있는 대시보드 (ui-ux-pro-max).
-   - 색은 뜻에 따른 이름으로만 쓴다. 밝은·어두운 화면은 시스템 설정을 따른다(앱 안 전환 단추 없음).
+   - 색은 뜻에 따른 이름으로만 쓴다. 어두운 화면 고정 (사용자 결정 2026-12-18).
    - 유리 느낌(흐림)은 떠 있는 위쪽 막대와 창 뒤 배경에만 쓴다. 내용(카드)에는 쓰지 않는다.
    - 강조는 한 곳: 흐름 그림 가운데의 게시판. 나머지는 조용하게 둔다. */
 :root {
-  color-scheme: light dark;
-  --bg: #f2f2f7; --card: #fff; --raised: #f2f2f7; --seg: #fff;
-  --fill: rgba(120, 120, 128, .12); --fill-2: rgba(120, 120, 128, .2);
-  --fg: #000; --muted: rgba(60, 60, 67, .8); --sep: rgba(60, 60, 67, .2);
-  --accent: #0071ec; --accent-text: #0062ce;
-  --ok: #196c2e; --warn: #a04600; --info: #00678f; --danger: #c00012;
-  --bar: rgba(249, 249, 251, .76);
-  --shadow: 0 0 0 .5px rgba(0, 0, 0, .06), 0 1px 2px rgba(0, 0, 0, .04), 0 6px 20px rgba(0, 0, 0, .05);
+  color-scheme: dark;
+  --bg: #000; --card: #1c1c1e; --raised: #2c2c2e; --seg: #636366;
+  --fill: rgba(120, 120, 128, .24); --fill-2: rgba(120, 120, 128, .36);
+  --fg: #fff; --muted: rgba(235, 235, 245, .6); --sep: rgba(84, 84, 88, .65);
+  --accent: #0974df; --accent-text: #3f9eff;
+  --ok: #30d158; --warn: #ff9f0a; --info: #64d2ff; --danger: #ff6961;
+  --bar: rgba(22, 22, 24, .72);
+  --shadow: none;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
   --r-sm: 8px; --r-md: 10px; --r-lg: 14px;
   --ctl: 36px;  /* 조작 요소 높이: 포인터 기준. 손가락이면 아래에서 44px */
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000; --card: #1c1c1e; --raised: #2c2c2e; --seg: #636366;
-    --fill: rgba(120, 120, 128, .24); --fill-2: rgba(120, 120, 128, .36);
-    --fg: #fff; --muted: rgba(235, 235, 245, .6); --sep: rgba(84, 84, 88, .65);
-    --accent: #0974df; --accent-text: #3f9eff;
-    --ok: #30d158; --warn: #ff9f0a; --info: #64d2ff; --danger: #ff6961;
-    --bar: rgba(22, 22, 24, .72);
-    --shadow: none;
-  }
 }
 @media (pointer: coarse) { :root { --ctl: 44px; } }
 

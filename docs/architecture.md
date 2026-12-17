@@ -19,7 +19,7 @@
 | 실행 환경 (v0.4) | **Claude Code CLI** 사용, Claude Agent SDK 사용 안 함. 로컬 PC(Windows)에서 실행 |
 | 대시보드 (v0.4) | 로컬 PC를 서버로 한 웹 대시보드. 백엔드가 `claude -p`(헤드리스) 실행, 에이전트 결과 JSON 읽어 표시 |
 | 승인 처리 (v0.4) | Task 경계에서 처리: `needs_approval`로 종료 → 대시보드 선택 카드 → `--resume`으로 재개 |
-| 외부 접속 (v0.4) | 포트 직접 개방 금지, **VPN(Synology VPN/Tailscale/WireGuard)** 경유. 대시보드에 자유 입력 명령창 없음 |
+| 외부 접속 (v0.4 → 2026-12-17 변경) | 대시보드 포트 1개(8443)만 개방, **HTTPS(자체 서명) + 로그인**. 대시보드는 읽기 전용이고 자유 입력 명령창 없음. (이전: 포트 개방 금지, VPN 경유) 설계 `docs/superpowers/specs/2026-12-17-dashboard-design.md` |
 | 요구사항 인터뷰 UI (v0.4) | 1단계는 Claude Code의 선택형 질문(AskUserQuestion, 복수 선택)으로 구현 → 이후 대시보드 카드로 이전 |
 | 에이전트 간 통신 (v0.5) | 서브에이전트는 메인을 거치지 않고 **게시판**(`projects/<p>/98-Bus/`, `scripts/bus.py`)으로 요청을 주고받음. 메인은 최초 분할·감시·종합만 함. 상세: `shared/bus/bus.md`, 설계 `docs/superpowers/specs/2026-11-29-agent-bus-design.md` |
 | 미정 | 부품 자동 대체 범위, 형상관리 하네스화 |

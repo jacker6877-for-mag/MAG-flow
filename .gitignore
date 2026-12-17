@@ -16,3 +16,8 @@ shared/spice/*/*
 !shared/spice/*/ds/
 # 심볼 비교 그림: 데이터시트 그림·표가 들어 있음
 shared/kicad/symbol_check/
+
+# 대시보드 (로컬 설정·인증서·접속 기록)
+dashboard/config.local.json
+dashboard/*.pem
+dashboard/access.log*

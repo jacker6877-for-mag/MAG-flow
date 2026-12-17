@@ -14,7 +14,7 @@
 - 요구사항 에이전트 → 메인 감독 에이전트 → 서브에이전트(기구 / 회로·PCB / 부품 검증·시뮬레이션 / BOM / 펌웨어)
 - 서브에이전트는 게시판(`projects/<p>/98-Bus/`, `scripts/bus.py`, 설명 `shared/bus/bus.md`)으로 요청을 주고받는다. 메인은 최초 분할·감시·종합만 한다.
 - 실행 환경: Claude Code CLI (로컬 Windows PC). Claude Agent SDK는 쓰지 않는다.
-- 대시보드(추후): 로컬 웹 서버가 `claude -p`를 실행하고 결과 JSON을 읽어 표시. 외부 접속은 VPN 경유.
+- 대시보드(`dashboard/`, 사용법 `dashboard/README.md`): 로컬 웹 서버가 게시판·결과 JSON·git을 읽어 표시하는 읽기 전용 화면. 외부 접속은 포트 8443 하나, HTTPS(자체 서명) + 로그인 (사용자 결정 2026-12-17).
 
 ## 규칙 우선순위 (반드시 지킴)
 1. **L1 Hard** — DFM(JLCPCB 공정 능력), 데이터시트 절대 최대 정격, ERC/DRC. 위반 시 수정 필수.

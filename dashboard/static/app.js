@@ -44,6 +44,7 @@ const nameOf = k => (S.state && (S.state.agents.find(a => a.key === k) || {}).na
 async function api(path) {
   const r = await fetch(path, { credentials: 'same-origin' });
   if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
+  if (r.status === 429) { location.href = '/login?e=3'; throw new Error('busy'); }  // 동시에 보는 IP 수 초과
   if (!r.ok) throw new Error(path + ' ' + r.status);
   return r.text();
 }

@@ -30,6 +30,17 @@ class T(unittest.TestCase):
         self.assertNotIn("붙여야 함", h)     # place_near는 PCB 에이전트용
         self.assertLess(h.index("LDO"), h.index("300mA 필요"))  # 근거는 부품 행 아래
 
+    def test_checks(self):
+        checks = [{"id": "V1", "block": "ldo", "target": "C10 정격", "result": "pass", "expected": "6.3V", "actual": "10V"},
+                  {"id": "V2", "block": "ldo", "target": "레일 전류", "result": "unknown", "need": "측정"},
+                  {"id": "V3", "block": "other", "target": "U1", "result": "pass"}]
+        by, common = sch_report.group_checks(BLOCK, checks)
+        self.assertEqual(([c["id"] for c in by["C10"]], [c["id"] for c in common]), (["V1"], ["V2"]))
+        h = sch_report.render([BLOCK], checks=checks, codex={"V1": {"id": "V1", "agree": "disagree", "note": "p.7은 16V"}})
+        for s in ("검증 통과", "Codex 불일치", "p.7은 16V", "검증 판정 불가", "통과 2, 실패 0, 판정 불가 1", "불일치 1", "확인 못 함 2"):
+            self.assertIn(s, h)
+        self.assertNotIn("V3</b>", h)
+
     def test_block_image(self):
         import pymupdf
         doc = pymupdf.open()

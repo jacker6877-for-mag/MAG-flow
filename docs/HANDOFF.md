@@ -206,7 +206,7 @@
    - **구조 결정(사용자 2026-12-15): 회로·PCB를 4개 에이전트로 나눈다** — 회로도 / 회로 검증 / PCB 아트워크 / PCB ERC·DFM 검증. 교차 수정이 있다: PCB에서 배선을 최적화하다가 MCU 핀 배정을 바꾸면 회로도를 다시 고친다. 사용자 스타일은 배선 우선(관련 부품이 놓인 방향의 MCU 핀에 넷을 배정), Node ver2.0을 참고. 풀어야 할 것: 회로도 에이전트와 PCB 에이전트가 같은 KiCad 프로젝트를 동시에 건드리지 않게 하는 방법(제안은 이 날 세션 보고 참고: 게시판 `groups.kicad` 동시 실행 1개 유지 + 핀 교체는 PCB가 `sch.revise` 요청으로만). 설계 인터뷰부터 다시 시작(1차-B 계획의 뼈대)
    - 넘긴 것: `ldo_rail` 부품 값의 데이터시트 근거·비드 품번, MCP 도구 수 줄이기, `sch_check`가 YAML·옵션 오류로 끝나면 이전 결과 파일이 남음, 연습 폴더 `projects/sch-smoke`·`SPIKE-sch-ldo` 정리
    - 아직 안 한 것: 1차-B(보고서 `sch_report.py`, Codex 검토 `codex.sch_review`, `parts_needed` 일괄 승인), 1차-C(배치 `place_check.py`, `pcb.place`, PCB STEP → `mech.fit`)
-1-3. **모니터링 대시보드 — 구현 완료, PR 올림, 외부 개방 전 (2026-12-17, 브랜치 `dashboard-core`)** (설계 `docs/superpowers/specs/2026-12-17-dashboard-design.md` — 화면은 14장이 최신, 계획 `docs/superpowers/plans/2026-12-17-dashboard.md`, 사용법 `dashboard/README.md`)
+1-3. **모니터링 대시보드 — 구현 완료, master 병합(PR #7), 외부 개방 전 (2026-12-17, 브랜치 `dashboard-core`)** (설계 `docs/superpowers/specs/2026-12-17-dashboard-design.md` — 화면은 14장이 최신, 계획 `docs/superpowers/plans/2026-12-17-dashboard.md`, 사용법 `dashboard/README.md`)
    - 구성: `dashboard/`(표준 라이브러리 HTTPS 서버 `server.py`, 읽기 함수 `data.py`, 화면 `static/`, 시험 `test_dashboard.py` 21개 OK). 읽기 전용, 포트 8443, 자체 서명 HTTPS + 로그인.
    - 지금 화면(사용자 피드백 3차까지 반영): **전체 탭** = 데이터 흐름(게시판 중심 스타 토폴로지, 검증 에이전트는 하위 노드, 흐름 애니메이션, 카드 오른쪽 위에 에이전트별 토큰 원형 그래프) + 옆에 에이전트 목록(이름·개발·동작, 아래 작업 요약) → 누르면 아래에 작업 목록(왼쪽, 최신순)과 작업 세부(오른쪽: 최종 결과물 카드 → 작업명 → 나의 피드백 → 에이전트 작업 내용) + 최근 사건. **git 탭** = 세로 트리 + 날짜별 커밋, 커밋 상세(HANDOFF 변경 제외). 위쪽에 사용량 작은 뷰.
    - 결과물 보기: `/api/artifact`가 마지막 결과에 적힌 산출물 중 프로젝트 폴더 안의 그림·HTML·PDF·글 파일(20MB 이하)만, 스크립트를 막아(CSP sandbox) 보낸다.
@@ -214,7 +214,7 @@
    - 정한 것: `projects/`는 주 체크아웃 폴더에서·에이전트 정의는 git `origin/master`에서 읽음, 게시판 파일은 `FILE_SHARE_DELETE`로 열어 `bus.py`의 파일 이동을 막지 않음. "나의 피드백"은 사건 기록의 `agent: user` 줄.
    - 확인 안 한 것: 외부망 접속, 화면 변경 뒤 HTTPS 모드 화면, PDF 결과물 열기, 진행 중인 요청이 있을 때의 목록 표시, 휴대폰 실물.
    - **사용자가 할 일**: ① `python dashboard/server.py --setup`(계정·비밀번호) ② `python dashboard/server.py` ③ 공유기 포트포워딩 외부 8443/TCP → 이 PC 8443, 윈도우 방화벽 8443 허용 ④ `https://jacker1418.iptime.org:8443` 접속 확인.
-   - 다음: PR 검토·master 병합(사용자 확인 뒤. 주 체크아웃은 `mech-core`라 병합 전에는 이 워크트리에서 띄워야 함), 자동 실행 등록(README의 schtasks). 남은 것: 요금제 한도 표시 없음, 화면에서 안 쓰는 `/api/agent`가 서버에 남아 있음, `CLAUDE.md` 구조 절의 대시보드 줄("추후·VPN 경유")이 옛 내용.
+   - 다음: 사용자 화면 확인과 포트포워딩, 자동 실행 등록(README의 schtasks). 주 체크아웃이 `mech-core`면 master를 받은 체크아웃이나 이 워크트리에서 띄운다. 남은 것: 요금제 한도 표시 없음, 화면에서 안 쓰는 `/api/agent`가 서버에 남아 있음.
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

@@ -217,7 +217,7 @@ async function openReq(id) {
   let d;
   try { d = JSON.parse(await api(`/api/request?project=${encodeURIComponent(S.project)}&id=${encodeURIComponent(id)}`)); }
   catch (e) { return fill(dlg.querySelector('.db'), h('p', { class: 'fail' }, '불러오지 못했습니다.')); }
-  const r = d.request, cost = d.events.reduce((n, e) => n + (e.cost_usd || 0), 0);
+  const r = d.request, cost = d.events.reduce((n, e) => n + (typeof e.cost_usd === 'number' ? e.cost_usd : 0), 0);
   fill(dlg.querySelector('.db'),
     r ? h('dl', { class: 'kv' },
       h('dt', null, '주제'), h('dd', { class: 'mono' }, r.topic || ''),
@@ -231,7 +231,7 @@ async function openReq(id) {
     r && r.card && LIVE.includes(r.status) ? h('section', null, h('h3', null, '승인 대기 질문 (읽기 전용)'), json(r.card)) : null,
     d.results.length ? d.results.slice().reverse().map(resultBlock) : h('p', { class: 'muted' }, '결과 파일이 없습니다.'),
     d.events.length ? h('details', null, h('summary', null, `사건 이력 ${d.events.length}건`),
-      h('ul', { class: 'plain' }, d.events.map(e => h('li', null, h('span', { class: 'mono muted' }, at(e.at) + ' '), e.from_status ? `${STATUS[e.from_status] || e.from_status} → ${STATUS[e.to_status] || e.to_status}` : '새 요청', e.cost_usd ? ` · ${usd(e.cost_usd)}` : '')))) : null);
+      h('ul', { class: 'plain' }, d.events.map(e => h('li', null, h('span', { class: 'mono muted' }, at(e.at) + ' '), e.from_status ? `${STATUS[e.from_status] || e.from_status} → ${STATUS[e.to_status] || e.to_status}` : '새 요청', typeof e.cost_usd === 'number' ? ` · ${usd(e.cost_usd)}` : '')))) : null);
 }
 
 /* ── 갱신·이동 ─────────────────────────────────────── */

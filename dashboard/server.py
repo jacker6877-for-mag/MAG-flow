@@ -11,6 +11,7 @@ import hmac
 import json
 import secrets
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -28,7 +29,9 @@ ITER = 200_000
 SESSION_S = 12 * 3600
 LOCK_S = 15 * 60
 MAX_FAILS = 5
-GLOBAL_FAILS_PER_MIN = 20
+REQUEST_S = 30     # 연결 하나가 쓸 수 있는 전체 시간
+MAX_CONN = 64      # 동시에 처리하는 연결
+MAX_CONN_IP = 8    # 같은 IP의 동시 연결
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
@@ -56,23 +59,29 @@ def verify_password(pw, stored):
 class Auth:
     def __init__(self, user, stored):
         self.user, self.stored = user, stored
-        self.sessions, self.fails, self.lock = {}, {}, threading.Lock()
+        self.sessions, self.fails = {}, {}
+        self.lock, self.hash_lock = threading.Lock(), threading.Lock()
+
+    def _recent(self, ip, now):
+        return [t for t in self.fails.get(ip, []) if now - t < LOCK_S]
 
     def locked(self, ip, now):
         with self.lock:
-            mine = sum(now - t < LOCK_S for t in self.fails.get(ip, []))
-            everyone = sum(now - t < 60 for ts in self.fails.values() for t in ts)
-        return mine >= MAX_FAILS or everyone >= GLOBAL_FAILS_PER_MIN
+            return len(self._recent(ip, now)) >= MAX_FAILS
 
     def login(self, ip, user, pw, now):
-        if self.locked(ip, now):  # 잠긴 동안은 해시 계산도 하지 않는다
-            return None
-        ok = hmac.compare_digest(user.encode(), self.user.encode()) & verify_password(pw, self.stored)
+        with self.lock:
+            mine = self._recent(ip, now)
+            if len(mine) >= MAX_FAILS:  # 잠긴 동안은 해시 계산도 하지 않는다
+                return None
+            if len(self.fails) > 1000:
+                self.fails = {k: v for k, v in self.fails.items() if now - v[-1] < LOCK_S}
+            # 해시 계산 전에 먼저 적는다: 한꺼번에 보낸 시도도 모두 세어 잠금을 못 넘게 한다. 성공하면 지운다.
+            self.fails[ip] = mine + [now]
+        with self.hash_lock:  # 해시 계산은 한 번에 하나 → 로그인 폭주가 CPU를 코어 하나 넘게 쓰지 못한다
+            ok = hmac.compare_digest(user.encode(), self.user.encode()) & verify_password(pw, self.stored)
         with self.lock:
             if not ok:
-                if len(self.fails) > 1000:
-                    self.fails = {k: v for k, v in self.fails.items() if now - v[-1] < LOCK_S}
-                self.fails.setdefault(ip, []).append(now)
                 return None
             self.fails.pop(ip, None)
             self.sessions = {k: v for k, v in self.sessions.items() if v > now}
@@ -136,7 +145,7 @@ def make_handler(cfg, auth):
             return cached(("state", p), 5, lambda: data.state(root, p, reg()))
         if path == "/api/request":
             p, rid = project(), arg("id")
-            if not data.ID_RE.match(rid):
+            if not data.ID_RE.fullmatch(rid):
                 raise BadRequest
             return data.request_detail(root, p, rid)
         if path == "/api/agent":
@@ -151,7 +160,27 @@ def make_handler(cfg, auth):
         return None
 
     class Handler(BaseHTTPRequestHandler):
-        timeout = 30  # 말 없는 연결(포트 스캐너)이 스레드를 붙잡지 못하게
+        timeout = 10  # recv 한 번의 시간 제한
+
+        def setup(self):
+            super().setup()
+            # recv 시간 제한만으로는 1바이트씩 천천히 보내는 연결을 못 끊는다 → 연결 전체에 시간 제한
+            self.killer = threading.Timer(REQUEST_S, self.kill)
+            self.killer.daemon = True
+            self.killer.start()
+
+        def kill(self):
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        def finish(self):
+            self.killer.cancel()
+            try:
+                super().finish()
+            except OSError:
+                pass
         server_version, sys_version = "dashboard", ""
 
         def log_message(self, *a):
@@ -244,15 +273,47 @@ _log_lock = threading.Lock()
 
 
 def log(msg):
-    with _log_lock, open(HERE / "access.log", "a", encoding="utf-8") as f:
-        f.write(f"{dt.datetime.now().isoformat(timespec='seconds')} {msg}\n")
+    path = HERE / "access.log"
+    with _log_lock:
+        try:
+            if path.stat().st_size > 1_000_000:  # 로그인 시도로 디스크를 채우지 못하게 1MB에서 한 번 돌린다
+                path.replace(HERE / "access.log.1")
+        except OSError:
+            pass
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{dt.datetime.now().isoformat(timespec='seconds')} {msg}\n")
 
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.conns, self.conn_lock = {}, threading.Lock()
+
     def handle_error(self, request, client_address):
         pass  # 끊긴 연결·TLS 실패는 흔하다. 기록하지 않는다.
+
+    def process_request(self, request, client_address):
+        ip = client_address[0]
+        with self.conn_lock:
+            full = sum(self.conns.values()) >= MAX_CONN or self.conns.get(ip, 0) >= MAX_CONN_IP
+            if not full:
+                self.conns[ip] = self.conns.get(ip, 0) + 1
+        if full:  # 스레드를 만들지 않고 바로 끊는다
+            return self.shutdown_request(request)
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self.conn_lock:
+                n = self.conns.get(client_address[0], 1) - 1
+                if n > 0:
+                    self.conns[client_address[0]] = n
+                else:
+                    self.conns.pop(client_address[0], None)
 
 
 def find_openssl():

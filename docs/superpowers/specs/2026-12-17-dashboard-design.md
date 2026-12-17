@@ -58,7 +58,8 @@ dashboard/
 ## 6. 보안
 - 비밀번호: PBKDF2-SHA256(20만 회, 무작위 salt), `hmac.compare_digest`로 비교.
 - 세션: `secrets.token_urlsafe(32)`를 서버 메모리에 보관, 쿠키 `HttpOnly; Secure; SameSite=Strict`, 12시간 뒤 만료. 서버를 다시 켜면 다시 로그인.
-- 로그인 시도 제한: IP마다 5회 실패 → 15분 잠금. 전체 실패가 분당 20회를 넘으면 모든 로그인 1분 지연. 실패는 `dashboard/access.log`(git 제외)에 기록.
+- 로그인 시도 제한: IP마다 5회 실패 → 15분 잠금(시도를 해시 계산 전에 세므로 동시에 보내도 못 넘는다). 해시 계산은 한 번에 하나만 돈다. 전체 실패 수로 모든 로그인을 막는 규칙은 뺐다(공격자가 주인을 잠글 수 있어서, 보안 검토 2026-12-17). 실패는 `dashboard/access.log`(git 제외, 1MB에서 돌림)에 기록.
+- 연결 제한: 동시 64개·같은 IP 8개, 연결 하나의 전체 시간 30초.
 - 로그인 전에는 `login.html`과 그 CSS만 준다. 그 밖의 모든 경로·API는 세션이 없으면 302/401.
 - 요청은 `GET`과 `POST /login`, `POST /logout`뿐. 로그인 POST는 `Origin` 머리글이 자기 주소인지 확인.
 - 입력 검증: `project`는 `projects/` 폴더 목록에 있는 이름만, 요청 ID는 `^[RT]-[A-Za-z0-9.\-]+$`. 경로를 사용자 입력으로 조립하지 않는다. 정적 파일은 `static/` 안의 고정 목록만.

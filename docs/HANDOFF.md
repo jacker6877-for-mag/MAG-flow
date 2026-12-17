@@ -208,6 +208,7 @@
    - 아직 안 한 것: 1차-B(보고서 `sch_report.py`, Codex 검토 `codex.sch_review`, `parts_needed` 일괄 승인), 1차-C(배치 `place_check.py`, `pcb.place`, PCB STEP → `mech.fit`)
 1-3. **모니터링 대시보드 — 구현 완료, 외부 개방 전 (2026-12-17, 브랜치 `dashboard-core`)** (설계 `docs/superpowers/specs/2026-12-17-dashboard-design.md`, 계획 `docs/superpowers/plans/2026-12-17-dashboard.md`, 사용법 `dashboard/README.md`)
    - 한 일: `dashboard/`(표준 라이브러리 HTTPS 서버 `server.py`, 읽기 함수 `data.py`, 화면 `static/`, 시험 16개 OK). 메인 탭 = 에이전트 카드 10개(개발 상태·동작 상태·최근 요약·비용) + 데이터 흐름(요청을 올린 쪽 → 담당, 쌍을 누르면 그 요청 목록) + git 흐름(브랜치 가로줄) + 사용량 작은 뷰. 세부 탭 = 에이전트별 개발 상황(정의 파일·브랜치 커밋·HANDOFF 관련 줄)·요청 목록·요청 상세(결과 요약·검사·산출물 경로·사건 이력).
+   - 보안 독립 검토(opus) 지적 10건 반영: 동시 로그인으로 잠금 넘기(시도를 해시 전에 셈, 해시 직렬화), 느린 연결·연결 수 제한(동시 64·IP당 8·연결당 30초), 접속 기록 1MB 돌림, 전체 잠금 규칙 삭제(주인 잠금 방지), 토큰 합계에 하위 에이전트 기록 포함, 그 밖 작은 것 5건. 시험 18개 OK, HTTPS에서 직접 확인.
    - 확인: interview-test 실제 데이터로 데스크톱·375px 화면, HTTPS에서 로그인 없는 접근 401/302, TLS 1.1 거부, 악수 안 하는 연결이 있어도 응답.
    - 정한 것: 읽기 전용(승인 답·실행·파일 내려받기 없음), `projects/`는 주 체크아웃 폴더에서·정의와 HANDOFF는 git `origin/master`에서 읽음, 게시판 파일은 `FILE_SHARE_DELETE`로 열어 `bus.py`의 파일 이동을 막지 않음.
    - **사용자가 할 일**: ① `python dashboard/server.py --setup`(계정·비밀번호. 인증서는 이 워크트리 `dashboard/`에 이미 만들어 둠 — 다른 체크아웃에서 띄우면 다시 만들어짐) ② `python dashboard/server.py` ③ 공유기 포트포워딩 외부 8443/TCP → 이 PC 8443, 윈도우 방화벽 8443 허용 ④ `https://jacker1418.iptime.org:8443` 접속 확인.

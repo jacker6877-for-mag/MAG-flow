@@ -85,6 +85,11 @@ class DataTest(unittest.TestCase):
         self.assertEqual(self.agents["parts"]["cost"], 7.5)
         self.assertEqual(self.agents["parts"]["summary"], "둘째 실행")  # 요청 파일의 result가 가리키는 것
 
+    def test_odd_status_does_not_break_state(self):
+        p = self.root / "projects" / "p1" / "98-Bus" / "04-Closed" / "R-7.json"
+        p.write_text(json.dumps({"req_id": "R-7", "topic": "parts.select", "from": "main", "status": {"x": 1}}), "utf-8")
+        self.assertEqual(len(data.state(self.root, "p1", REG)["requests"]), 6)
+
     def test_pairs(self):
         pairs = {(p["src"], p["dst"]): p for p in self.s["pairs"]}
         self.assertEqual(pairs[("mech", "parts")]["count"], 2)
@@ -146,6 +151,21 @@ class AuthTest(unittest.TestCase):
         self.assertFalse(a.check(None, 0))
         self.assertIsNone(a.login("3.3.3.3", "other", "pw-pw-pw-pw-", 5000))
 
+    def test_parallel_guesses_cannot_pass_lockout(self):
+        a = server.Auth("u", server.hash_password("pw-pw-pw-pw-"))
+        calls, real = [], server.verify_password
+        server.verify_password = lambda pw, stored: calls.append(pw) or real(pw, stored)
+        try:
+            ts = [threading.Thread(target=a.login, args=("9.9.9.9", "u", "bad", 1000)) for _ in range(40)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+        finally:
+            server.verify_password = real
+        self.assertEqual(len(calls), server.MAX_FAILS)
+        self.assertTrue(a.locked("9.9.9.9", 1000))
+
 
 class HttpTest(unittest.TestCase):
     @classmethod
@@ -197,7 +217,8 @@ class HttpTest(unittest.TestCase):
         self.assertIn("default-src 'self'", h["Content-Security-Policy"])
         self.assertEqual(self.call("GET", "/api/state?project=p1", headers={**ck, "If-None-Match": h["ETag"]})[0], 304)
         for bad in ("/api/state?project=..", "/api/state?project=nobus", "/api/state",
-                    "/api/request?project=p1&id=../../x", "/api/request?project=p1&id=R-1/..", "/api/agent?name=x"):
+                    "/api/request?project=p1&id=../../x", "/api/request?project=p1&id=R-1/..",
+                    "/api/request?project=p1&id=R-1%0A", "/api/agent?name=x"):
             self.assertEqual(self.call("GET", bad, headers=ck)[0], 400, bad)
         self.assertEqual(self.call("GET", "/api/request?project=p1&id=R-404", headers=ck)[0], 404)
         self.assertEqual(self.call("GET", "/server.py", headers=ck)[0], 404)

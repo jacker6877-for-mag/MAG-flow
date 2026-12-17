@@ -20,4 +20,4 @@ shared/kicad/symbol_check/
 # 대시보드 (로컬 설정·인증서·접속 기록)
 dashboard/config.local.json
 dashboard/*.pem
-dashboard/access.log
+dashboard/access.log*

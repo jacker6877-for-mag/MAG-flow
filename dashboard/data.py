@@ -21,7 +21,7 @@ HANDOFF_WORDS = {"requirements": ["요구사항"], "main": ["메인 감독"], "p
                  "bom": ["BOM"], "fw": ["펌웨어"]}
 FOLDERS = ("01-Open", "02-Claimed", "03-Waiting", "04-Closed")
 LIVE = {"open", "claimed", "running", "waiting", "needs_approval"}
-ID_RE = re.compile(r"^[RT]-[A-Za-z0-9.\-]+$")
+ID_RE = re.compile(r"[RT]-[A-Za-z0-9.\-]+")  # fullmatch로 쓴다
 
 if os.name == "nt":
     # 게시판(bus.py)이 요청 파일을 옮기는 순간에 우리가 열고 있어도 막지 않게 FILE_SHARE_DELETE로 연다.
@@ -148,7 +148,7 @@ def state(root, project, reg):
         summary = (res.get("summary") if isinstance(res, dict) else None) or r.get("detail") or ""
         items.append({
             "id": r["req_id"], "topic": r.get("topic"), "from": alias(r.get("from") or "?"),
-            "owner": _owner(r.get("topic"), reg["topics"]), "status": r.get("status") or "?",
+            "owner": _owner(r.get("topic"), reg["topics"]), "status": str(r.get("status") or "?"),
             "parent": r.get("parent"), "root": r.get("root"), "created": r.get("created"),
             "updated": last.get(r["req_id"]) or r.get("created"), "cost": round(cost[r["req_id"]], 2),
             "runs": r.get("runs"), "goal": str(r.get("goal") or "")[:200], "summary": str(summary)[:300]})
@@ -159,8 +159,9 @@ def state(root, project, reg):
         if not p.name.startswith("R-"):
             j = read_json(p)
             if isinstance(j, dict):
-                solo.append({"id": p.stem, "agent": alias(str(j.get("agent"))), "status": j.get("status"),
-                             "created": j.get("created"), "summary": str(j.get("summary") or "")[:300]})
+                solo.append({"id": p.stem, "agent": alias(str(j.get("agent"))), "status": str(j.get("status") or ""),
+                             "created": str(j.get("created") or ""), "summary": str(j.get("summary") or "")[:300]})
+    solo.sort(key=lambda x: x["created"])
 
     agents = []
     for key, name in AGENTS:
@@ -288,9 +289,10 @@ def _session_tokens(path):
                 msg = j["message"]
                 u = msg["usage"]
                 key = (msg.get("id"), j.get("requestId"))
-                if key in seen:  # 같은 응답이 여러 줄로 기록된다
-                    continue
-                seen.add(key)
+                if key != (None, None):
+                    if key in seen:  # 같은 응답이 여러 줄로 기록된다
+                        continue
+                    seen.add(key)
                 day = dt.datetime.fromisoformat(j["timestamp"].replace("Z", "+00:00")).astimezone().date().isoformat()
                 d = days[day]
                 for n, k in enumerate(("input_tokens", "output_tokens", "cache_creation_input_tokens",
@@ -329,7 +331,7 @@ def usage(root, claude_home, today):
     except OSError:
         dirs = []
     for d in dirs:
-        for f in d.glob("*.jsonl"):
+        for f in d.rglob("*.jsonl"):  # 하위 에이전트 기록(<세션>/subagents/)까지
             try:
                 if f.stat().st_mtime < cutoff:
                     continue

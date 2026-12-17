@@ -100,4 +100,4 @@ python scripts/bus.py run  --project <p> --agents sch,parts
 - 왕복 1회 = 같은 root 아래 물린 쌍의 두 에이전트 사이(방향 무관) 요청 1건. 4번째는 만들지 않고 요청자를 `needs_approval`("왕복 3회 초과, 충돌 우선순위로 판단 필요")로 바꾼다. 카드의 "계속"은 한도를 풀지 않는다 — 요청자만 재개되고, 그 요청자가 같은 하위 요청을 또 올리면 같은 카드가 다시 뜬다(2026-12-16 헛돌기 1회). 한 번 더 왕복시키려면 메인이 `--from main` 독립 요청으로 따로 올린다.
 - claim은 `O_CREAT|O_EXCL`로만 한다. rename은 이 PC에서 300건 중 약 200건이 중복 성공해 쓰지 않는다.
 - 결과 JSON 검증: JSON 객체 + 필수 필드(task_id, agent, status, summary, created) + status가 스키마 enum 안. 아니면 `failed`.
-- **재시도 (`bus.py retry <req_id>`):** failed·blocked로 닫힌 요청을 사용자 결정으로 (blocked는 Fusion 멈춤·권한 막힘을 해소한 뒤, 2026-12-10) 같은 세션 재개(시도 횟수 0). 지시문에 "사용자 재시도: 이전 결과가 게시판 검사에서 거부됨 — <사유>".
+- **재시도 (`bus.py retry <req_id>`):** failed·blocked로 닫힌 요청을 사용자 결정으로 (blocked는 Fusion 멈춤·권한 막힘을 해소한 뒤, 2026-12-10) 같은 세션 재개(시도 횟수 0). 지시문에 "사용자 재시도: 이전 결과가 게시판 검사에서 거부됨 — <사유>". 새 지시를 주려면 `retry <req_id> --note "<지시>"` — '사용자 수정 요청'으로 재개된다(2026-12-17). `note`는 실행 중인 요청에는 못 남긴다(끝나면 지워지므로).

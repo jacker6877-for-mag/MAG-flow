@@ -1065,19 +1065,24 @@ def note(project, req_id, text) -> dict:
         req = bus_core.load(project, req_id)
         if bus_core.is_closed(req):
             raise ValueError(f"닫힌 요청: {req_id} ({req['status']})")
+        if req["status"] == "running":  # 실행이 끝나면 answer_note가 지워져 메모가 사라진다 (2026-12-17)
+            raise ValueError(f"실행 중인 요청: {req_id} — 끝난 뒤 retry --note 로 지시한다")
         req["answer_note"] = "; ".join(x for x in (req.get("answer_note"), (text or "").strip()) if x) or None
         bus_core.save(project, req)
         return req
 
 
-def retry(project, req_id) -> dict:
-    """failed·blocked로 닫힌 요청을 같은 세션 재개로 다시 연다(사용자 결정). 거부·막힌 사유를 지시문에 넣고 시도 횟수를 0으로."""
+def retry(project, req_id, note: str | None = None) -> dict:
+    """failed·blocked로 닫힌 요청을 같은 세션 재개로 다시 연다(사용자 결정). 거부·막힌 사유를 지시문에 넣고 시도 횟수를 0으로.
+    note가 있으면 새 지시로 보고 '사용자 수정 요청'(revise) 지시문으로 재개한다 (2026-12-17)."""
     with bus_core.state_lock(project):
         req = bus_core.load(project, req_id)
         if req["status"] not in ("failed", "blocked") or not req.get("session_id"):
             raise ValueError(f"재시도할 수 있는 failed·blocked 요청이 아님(세션 필요): {req_id} ({req['status']})")
         req["attempt"], req["answers"], req["resume_kind"] = 0, None, "retry"
         req["answer_note"], req["card"] = req.get("detail") or "", None
+        if (note or "").strip():
+            req["resume_kind"], req["answer_note"] = "revise", note.strip()
         bus_core.transition(project, req, "open", "user", f"사용자 재시도: {req['answer_note']}")
         return req
 

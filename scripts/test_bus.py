@@ -2432,6 +2432,17 @@ class ReviseTest(BusTestBase):
         self.assertEqual((got["status"], got["session_id"]), ("done", sid))
         self.assertTrue([m for m in self.messages() if "사용자 재시도" in m])
 
+    def test_retry_note_resumes_as_revise(self):  # 2026-12-17: 닫힌 요청에 새 지시를 실어 재개
+        blocked = {"status": "blocked", "missing": [{"kind": "goal", "why": "검증 대기"}]}
+        self.script({"parts.verify": [blocked, {"status": "done"}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        got = self.flow.retry(self.p, req["req_id"], "EN을 GPIO로 분리")
+        self.assertEqual((got["status"], got["resume_kind"]), ("open", "revise"))
+        self.run_idle()
+        self.assertEqual(self.get(req)["status"], "done")
+        self.assertTrue([m for m in self.messages() if "사용자 수정 요청: EN을 GPIO로 분리" in m])
+
     def test_note_reaches_children_resume(self):  # 2026-12-08: 하위 결과로 재개할 때도 사용자 메모가 지시문에 실린다
         req = self.post("parts.verify", [self.SPEC])
         self.flow.note(self.p, req["req_id"], "원본 파일은 _vendor/에 있음")

@@ -18,7 +18,7 @@
 ```
 
 - 서브에이전트는 메인을 거치지 않고 **게시판**으로 서로 요청을 주고받는다. 메인은 중계하지 않는다.
-- 각 에이전트의 결과는 공통 JSON(`schemas/agent-result.schema.json`)으로 `projects/<p>/99-Agent/<task_id>.json`에 저장한다. 대시보드(추후)가 이것을 읽는다.
+- 각 에이전트의 결과는 공통 JSON(`schemas/agent-result.schema.json`)으로 `projects/<p>/99-Agent/<task_id>.json`에 저장한다. 모니터링 대시보드(`dashboard/`, 사용법 `dashboard/README.md`)가 이것을 읽는다.
 
 ## 규칙 우선순위
 

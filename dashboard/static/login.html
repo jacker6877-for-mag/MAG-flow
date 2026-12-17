@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>로그인 · HW Agent 모니터</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="login">
+<main>
+  <form method="post" action="/login" class="card login-box">
+    <h1>HW Agent 모니터</h1>
+    <p class="error" role="alert"><!--MSG--></p>
+    <label for="user">사용자 이름</label>
+    <input id="user" name="user" autocomplete="username" required autofocus>
+    <label for="password">비밀번호</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button class="primary">로그인</button>
+  </form>
+</main>
+</body>
+</html>

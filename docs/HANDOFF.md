@@ -16,7 +16,7 @@
 - PCB: GND Pour Outline 이격 **0.3mm 이상**. 규칙 6번(종단 Top/횡단 Bottom) 우선 → 1번(레이어 변경 최소화).
 - 서브에이전트 출력: md 필수 아님. 대시보드가 현황·결과물·검증 데이터를 보여줄 수 있으면 됨 → 공통 JSON(`schemas/agent-result.schema.json`).
 - 실행 환경: Claude Code CLI. **Claude Agent SDK 미사용.**
-- 대시보드: 로컬 PC를 서버로 사용, 외부 접속은 DDNS가 있으나 **VPN 경유** 권장(포트 직접 개방 금지). 자유 입력 명령창 없음.
+- 대시보드: 로컬 PC를 서버로 사용, 외부 접속은 DDNS + **포트 8443 하나 개방, HTTPS(자체 서명) + 로그인**(사용자 결정 2026-12-17, 이전의 'VPN 경유·포트 개방 금지'를 바꿈). 읽기 전용, 자유 입력 명령창 없음.
 - 승인: Task 경계에서 `needs_approval`로 종료 → 사용자 선택 → `--resume`으로 재개.
 
 ## 3. 미정 항목
@@ -206,6 +206,12 @@
    - **구조 결정(사용자 2026-12-15): 회로·PCB를 4개 에이전트로 나눈다** — 회로도 / 회로 검증 / PCB 아트워크 / PCB ERC·DFM 검증. 교차 수정이 있다: PCB에서 배선을 최적화하다가 MCU 핀 배정을 바꾸면 회로도를 다시 고친다. 사용자 스타일은 배선 우선(관련 부품이 놓인 방향의 MCU 핀에 넷을 배정), Node ver2.0을 참고. 풀어야 할 것: 회로도 에이전트와 PCB 에이전트가 같은 KiCad 프로젝트를 동시에 건드리지 않게 하는 방법(제안은 이 날 세션 보고 참고: 게시판 `groups.kicad` 동시 실행 1개 유지 + 핀 교체는 PCB가 `sch.revise` 요청으로만). 설계 인터뷰부터 다시 시작(1차-B 계획의 뼈대)
    - 넘긴 것: `ldo_rail` 부품 값의 데이터시트 근거·비드 품번, MCP 도구 수 줄이기, `sch_check`가 YAML·옵션 오류로 끝나면 이전 결과 파일이 남음, 연습 폴더 `projects/sch-smoke`·`SPIKE-sch-ldo` 정리
    - 아직 안 한 것: 1차-B(보고서 `sch_report.py`, Codex 검토 `codex.sch_review`, `parts_needed` 일괄 승인), 1차-C(배치 `place_check.py`, `pcb.place`, PCB STEP → `mech.fit`)
+1-3. **모니터링 대시보드 — 구현 완료, 외부 개방 전 (2026-12-17, 브랜치 `dashboard-core`)** (설계 `docs/superpowers/specs/2026-12-17-dashboard-design.md`, 계획 `docs/superpowers/plans/2026-12-17-dashboard.md`, 사용법 `dashboard/README.md`)
+   - 한 일: `dashboard/`(표준 라이브러리 HTTPS 서버 `server.py`, 읽기 함수 `data.py`, 화면 `static/`, 시험 16개 OK). 메인 탭 = 에이전트 카드 10개(개발 상태·동작 상태·최근 요약·비용) + 데이터 흐름(요청을 올린 쪽 → 담당, 쌍을 누르면 그 요청 목록) + git 흐름(브랜치 가로줄) + 사용량 작은 뷰. 세부 탭 = 에이전트별 개발 상황(정의 파일·브랜치 커밋·HANDOFF 관련 줄)·요청 목록·요청 상세(결과 요약·검사·산출물 경로·사건 이력).
+   - 확인: interview-test 실제 데이터로 데스크톱·375px 화면, HTTPS에서 로그인 없는 접근 401/302, TLS 1.1 거부, 악수 안 하는 연결이 있어도 응답.
+   - 정한 것: 읽기 전용(승인 답·실행·파일 내려받기 없음), `projects/`는 주 체크아웃 폴더에서·정의와 HANDOFF는 git `origin/master`에서 읽음, 게시판 파일은 `FILE_SHARE_DELETE`로 열어 `bus.py`의 파일 이동을 막지 않음.
+   - **사용자가 할 일**: ① `python dashboard/server.py --setup`(계정·비밀번호. 인증서는 이 워크트리 `dashboard/`에 이미 만들어 둠 — 다른 체크아웃에서 띄우면 다시 만들어짐) ② `python dashboard/server.py` ③ 공유기 포트포워딩 외부 8443/TCP → 이 PC 8443, 윈도우 방화벽 8443 허용 ④ `https://jacker1418.iptime.org:8443` 접속 확인.
+   - 남음: `dashboard-core` → master 병합은 사용자 확인 뒤(주 체크아웃은 `mech-core`라 병합 전에는 이 워크트리에서 띄워야 함), 자동 실행 등록(README의 schtasks), 요금제 한도 표시는 없음, HANDOFF 관련 줄 고르기가 낱말 일치라 거칠다.
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

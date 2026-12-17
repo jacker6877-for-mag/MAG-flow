@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>HW Agent 모니터</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>HW Agent</h1>
+  <label class="sr" for="project">프로젝트</label>
+  <select id="project"></select>
+  <button id="usage-btn" class="chip" aria-expanded="false" aria-controls="usage">사용량</button>
+  <span id="updated" class="muted" aria-live="polite"></span>
+  <form method="post" action="/logout"><button class="ghost">로그아웃</button></form>
+</header>
+<section id="usage" class="card usage" hidden aria-label="Claude Code 사용량"></section>
+<nav class="tabs" aria-label="화면">
+  <a href="#/" id="tab-main">전체</a>
+  <a href="#/agent" id="tab-agent">에이전트 세부</a>
+</nav>
+<main id="main">
+  <section aria-labelledby="h-agents">
+    <h2 id="h-agents">에이전트</h2>
+    <div id="agents" class="agents"></div>
+  </section>
+  <section aria-labelledby="h-flow">
+    <h2 id="h-flow">데이터 흐름 <span class="muted">게시판 요청: 올린 쪽 → 담당</span></h2>
+    <div class="card">
+      <div class="scroll"><div id="flow"></div></div>
+      <div id="pairs" class="pairs"></div>
+      <h3 id="list-title">최근 사건</h3>
+      <div id="list" class="rows"></div>
+    </div>
+  </section>
+  <section aria-labelledby="h-git">
+    <h2 id="h-git">git 흐름 <span class="muted">왼쪽이 과거 · 가로줄 = 브랜치</span></h2>
+    <div class="card">
+      <div class="gitrow"><div id="git-lanes"></div><div class="scroll" id="git-scroll"><div id="git"></div></div></div>
+      <p id="git-info" class="muted" aria-live="polite">점을 누르면 커밋 정보가 나옵니다.</p>
+    </div>
+  </section>
+</main>
+<main id="detail" hidden></main>
+<dialog id="req" aria-label="요청 상세"></dialog>
+<script src="/app.js"></script>
+</body>
+</html>

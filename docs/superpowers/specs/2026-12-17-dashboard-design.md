@@ -78,7 +78,7 @@ dashboard/
 | 사용량 | 모든 프로젝트 `events.jsonl`의 `cost_usd`, `~/.claude/projects/**/*.jsonl`의 `usage` | 게시판 비용: 오늘·7일·누계, 에이전트별. 토큰: 오늘·7일 입력/출력/캐시 합 |
 
 독립 검토 뒤 실제 데이터로 확정한 것 (내 판단)
-- **읽는 곳 두 군데**: 주 체크아웃은 다른 브랜치(지금 `mech-core`, master보다 뒤)일 수 있다. 그래서 `projects/`만 주 체크아웃 폴더에서 읽고, 에이전트 정의·`shared/bus/*.yaml`·`docs/HANDOFF.md`는 `git show master:<경로>`(설정 `ref`, 기본 `master`)로 읽는다.
+- **읽는 곳 두 군데**: 주 체크아웃은 다른 브랜치(지금 `mech-core`, master보다 뒤)일 수 있다. 그래서 `projects/`만 주 체크아웃 폴더에서 읽고, 에이전트 정의·`shared/bus/*.yaml`·`docs/HANDOFF.md`는 `git show <ref>:<경로>`(설정 `ref`, 기본 `origin/master` — PR 병합이 GitHub에서 이뤄져 로컬 master가 뒤처지기 때문)로 읽는다.
 - **카드 키와 표시 이름**: `requirements`(요구사항, 정의 = `.claude/skills/requirements-interview/SKILL.md`) · `main`(메인, 정의 없음) · `parts`(부품) · `mech`(기구) · `sch`(회로) · `sch-verify`(회로 검증) · `pcb`(PCB) · `pcb-verify`(PCB 검증) · `bom` · `fw`(펌웨어). 옛 이름 `sch-pcb`는 `sch`로 합쳐 센다. `codex`·`user`·`main`은 흐름 그림의 마디로 나온다. 사건의 `agent: bus`는 실행기라 마디가 아니다.
 - **개발 상태**: done 요청(또는 요구사항은 `99-Agent`의 `agent: requirements` 결과)이 하나라도 있으면 **실사용**, 없고 정의 파일이 있으면 **개발 중**, 둘 다 없으면 **미개발**. 실적이 정의 파일보다 우선.
 - **동작 상태**(그 에이전트가 담당인 요청 중 가장 급한 것 하나): `running`·`claimed` → 실행 중 / `needs_approval` → 승인 대기 / `waiting`(하위 요청 기다림)·`open` → 대기 / 가장 최근에 닫힌 요청이 `blocked`·`failed`·`unhandled` → 막힘(경고 표시) / 그 밖 → 한가함. 지금 상태는 요청 파일이 놓인 폴더와 파일의 `status`로 본다.
@@ -94,7 +94,7 @@ dashboard/
 API (모두 로그인 필요, JSON)
 - `GET /api/projects` — 프로젝트 이름 목록(게시판이 있는 것만)
 - `GET /api/state?project=<p>` — 에이전트 카드, 흐름(쌍·최근 사건), 요청 목록(goal 앞 200자)
-- `GET /api/agent?project=<p>&name=<a>` — 개발 이력, 그 에이전트의 요청 전부
+- `GET /api/agent?name=<a>` — 개발 이력(요청 목록은 `state`에 이미 있어 화면에서 거른다)
 - `GET /api/request?project=<p>&id=<req>` — 요청 전문, 사건 이력, 결과 JSON
 - `GET /api/git` — 커밋·브랜치
 - `GET /api/usage`

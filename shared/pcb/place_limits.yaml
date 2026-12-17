@@ -1,6 +1,7 @@
 # PCB 배치 검사 기준값 (scripts/pcb_place.py check가 읽는다). 단위 mm, 도.
 # 설계: docs/superpowers/specs/2026-12-17-pcb-agent-design.md 4장. 사용자 피드백은 이 파일만 고친다.
-gap_min: 0.5          # 부품 간 courtyard 간격 바닥 — MECH-S46 (part_spacing.py와 같은 값)
+gap_min: 0.5          # 큰 부품끼리(다른 블록) courtyard 간격 바닥 — MECH-S46 (part_spacing.py와 같은 값)
+small_max_pads: 2     # 패드가 이 수 이하면 작은 부품. 작은 부품이 끼거나 같은 블록 안이면 겹치지만 않으면 통과 (사용자 2026-12-17)
 gap_target: 1.0       # 가능하면 — MECH-S46
 edge_min: 0.5         # 부품–PCB 외곽 바닥 — MECH-S46
 edge_target: 1.0      # 가능하면 — MECH-S46

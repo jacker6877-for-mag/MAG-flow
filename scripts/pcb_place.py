@@ -5,7 +5,9 @@
 
   python scripts/pcb_place.py apply <placement.yaml> <board.kicad_pcb>
   python scripts/pcb_place.py check <board.kicad_pcb> [--blocks blocks.yaml] [--interface interface.yaml]
-                                    [--board main] [--limits <yaml>] [-o place_check.json] [--svg 배치.svg]
+                                    [--placement placement.yaml] [--board main] [--limits <yaml>]
+                                    [-o place_check.json] [--svg 배치.svg]
+  python scripts/pcb_place.py pinmap <netlist.xml> <MCU 부품 번호> -o <pinmap.yaml>
 
 load  : 넷리스트(kicad-cli sch export netlist --format kicadxml)의 풋프린트·넷을 PCB에 올린다.
         이미 있는 부품은 자리를 지키고 넷만 갱신한다. 새 부품은 보드 오른쪽에 줄지어 놓는다.
@@ -14,7 +16,9 @@ fixed : interface.yaml의 외곽·조립 홀·고정 부품을 놓고 잠근다.
 좌표  : interface(Y 위 +, 원점 = PCB 좌하단) → KiCad (ORIGIN.x + x, ORIGIN.y − y). 회전은 둘 다 반시계.
         고정 부품의 위치 = 랜드 패턴(패드) 바깥 사각형 중심 (shared/contracts/interface.md).
 apply : placement.yaml(덩어리 = 기준 부품 + 상대 좌표, 낱개)의 좌표를 적용한다. 잠긴 부품은 옮기지 않는다.
-check : 배치 검사(겹침·외곽·고정 부품 대조 L1, 간격·place_near·회전·면 L2)와 연결선 지표. 기준값은
+check : 배치 검사(겹침·외곽·고정 부품 대조 L1, 간격·place_near·회전·면 L2)와 연결선 지표.
+        부품 간 0.5mm는 둘 다 큰 부품(패드 3개 이상·홀)이고 다른 블록일 때만, 나머지는 겹치지만 않으면 통과.
+        --placement의 deviations에 사유가 적힌 L2 위반은 통과로 친다. 기준값은
         shared/pcb/place_limits.yaml. 통과하면 종료 코드 0, 아니면 1. --svg로 배치 그림(위반은 빨강).
 결과는 JSON으로 출력한다. 잠금 파일(~*.lck)이 있으면 쓰지 않고 종료 코드 2.
 """
@@ -275,25 +279,44 @@ def cmd_fixed(interface, pcb, board_id="main", ref_map=None):
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 
+def cmd_pinmap(netlist, ref, out):
+    """넷리스트에서 부품 하나의 핀 → 넷 목록 (지금 회로도의 핀 배정)"""
+    pins = []
+    for n in ET.parse(netlist).getroot().iter("net"):
+        for node in n.iter("node"):
+            if node.get("ref") == ref and not n.get("name").startswith("unconnected-"):
+                pins.append({"pin": node.get("pin"), "name": node.get("pinfunction") or "", "net": n.get("name")})
+    if not pins:
+        raise SystemExit(f"넷리스트에 {ref} 없음")
+    pins.sort(key=lambda p: (len(p["pin"]), p["pin"]))
+    Path(out).write_text(yaml.safe_dump({"ref": ref, "source": Path(netlist).name, "pins": pins}, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    print(json.dumps({"ref": ref, "pins": len(pins), "out": str(out)}, ensure_ascii=False))
+
+
 # ---------- apply ----------
 
 def cmd_apply(placement, pcb):
     """placement.yaml → PCB. 좌표는 interface mm, 부품 위치 = 패드 바깥 사각형 중심.
     groups: [{name, anchor: U5, x, y, rot, parts: {C1: {dx, dy, rot}}}]  덩어리: 기준 부품 + 상대 좌표(덩어리 rot 0일 때)
     parts:  {R9: {x, y, rot}}                                            낱개
-    잠긴(기구 고정) 부품은 옮기지 않고 locked로 알린다."""
+    deviations: [{id, target, reason}]                                   일부러 어긴 L2 (check --placement가 읽는다)
+    잠긴(기구 고정) 부품은 옮기지 않고 locked로 알린다. 단, 덩어리의 기준 부품이 잠겨 있으면 그 자리를 기준으로 쓴다."""
     check_lock(pcb)
     plan = yaml.safe_load(Path(placement).read_text(encoding="utf-8")) or {}
+    board = pcbnew.LoadBoard(pcb)
+    fps = {f.GetReference(): f for f in board.GetFootprints()}
     want = {r: (v["x"], v["y"], v.get("rot", 0)) for r, v in (plan.get("parts") or {}).items()}
     for g in plan.get("groups") or []:
-        gx, gy, gr = g["x"], g["y"], g.get("rot", 0)
+        anchor = fps.get(g["anchor"])
+        if anchor is not None and anchor.IsLocked():   # 기구 고정 부품이 기준: 그 자리·회전을 그대로 쓴다
+            (gx, gy), gr = land_xy(anchor), anchor.GetOrientationDegrees()
+        else:
+            gx, gy, gr = g["x"], g["y"], g.get("rot", 0)
+            want[g["anchor"]] = (gx, gy, gr)
         a = math.radians(gr)
-        want[g["anchor"]] = (gx, gy, gr)
         for r, v in (g.get("parts") or {}).items():
             want[r] = (gx + v["dx"] * math.cos(a) - v["dy"] * math.sin(a),
                        gy + v["dx"] * math.sin(a) + v["dy"] * math.cos(a), (gr + v.get("rot", 0)) % 360)
-    board = pcbnew.LoadBoard(pcb)
-    fps = {f.GetReference(): f for f in board.GetFootprints()}
     out = {"moved": 0, "locked": [], "missing": []}
     for ref, (x, y, rot) in want.items():
         fp = fps.get(ref)
@@ -403,11 +426,16 @@ def cap_value(text):
     return float(m.group(1)) * {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1}[m.group(2)] if m else None
 
 
-def run_check(outline, parts, blocks, iface_parts, lim):
+def run_check(outline, parts, blocks, iface_parts, lim, deviations=()):
     """→ (items, summary). item = {id, level, target, value, limit, pass}. 통과한 것은 개수만 센다"""
     items, counts = [], {}
+    why = {(d.get("id"), d.get("target")): d.get("reason") for d in deviations if d.get("reason")}
+    block_of = {r: b.get("id") for b in blocks for r in b.get("refs") or []}
+    big = lambda r: parts[r]["hole"] or len(parts[r]["pads"]) > lim["small_max_pads"]
 
     def add(cid, level, target, value, limit, ok, **more):
+        if not ok and level == "L2" and (cid, target) in why:   # 사유를 적은 L2 위반은 통과 (placement.yaml deviations)
+            ok, more = True, {**more, "reason": why[(cid, target)]}
         counts.setdefault(cid, [0, 0])[0 if ok else 1] += 1
         if not ok or more:
             items.append({"id": cid, "level": level, "target": target, "value": value, "limit": limit, "pass": ok, **more})
@@ -442,6 +470,8 @@ def run_check(outline, parts, blocks, iface_parts, lim):
             t = f"{a}-{b}"
             if d <= 0:
                 add("PL-OVERLAP", "L1", t, 0.0, ">0", False)
+            elif not (big(a) and big(b)) or (block_of.get(a) and block_of.get(a) == block_of.get(b)):
+                add("PL-GAP", "L2", t, d, ">0 (작은 부품·같은 블록)", True)   # 겹치지만 않으면 통과 (사용자 2026-12-17)
             elif d < lim["gap_min"]:
                 add("PL-GAP", "L2", t, d, lim["gap_min"], False)
             elif d < lim["gap_target"]:
@@ -521,7 +551,8 @@ def cmd_check(pcb, argv):
         bd = next(b for b in spec["boards"] if b["id"] == (opt("--board") or "main"))
         iface = [p for p in bd.get("fixed_parts") or [] if p.get("side", "top") == "top"]
     outline, parts = snapshot(pcbnew.LoadBoard(pcb))
-    items, summary, flat = run_check(outline, parts, blocks, iface, lim)
+    dev = (yaml.safe_load(Path(opt("--placement")).read_text(encoding="utf-8")) or {}).get("deviations") or [] if opt("--placement") else []
+    items, summary, flat = run_check(outline, parts, blocks, iface, lim, dev)
     result = {"summary": summary, "limits": lim, "items": items}
     if opt("-o"):
         Path(opt("-o")).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -561,6 +592,8 @@ def main(argv):
                   dict(kv.split("=") for kv in opt("--map", "").split(",") if kv))
     elif len(argv) >= 3 and argv[0] == "apply":
         cmd_apply(argv[1], argv[2])
+    elif len(argv) >= 5 and argv[0] == "pinmap" and argv[3] == "-o":
+        cmd_pinmap(argv[1], argv[2], argv[4])
     elif len(argv) >= 2 and argv[0] == "check":
         cmd_check(argv[1], argv)
     else:

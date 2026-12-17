@@ -6,7 +6,7 @@
 
 ## 등록부 (`shared/bus/`)
 - `topics.yaml` — 주제와 담당(주제당 담당 1개), 물린 쌍, 상한, 도구 그룹
-- `artifacts.yaml` — 공유 산출물의 쓰기 담당 (`interface.yaml`=mech, `pinmap.yaml`=sch, `spec.yaml`=requirements)
+- `artifacts.yaml` — 공유 산출물의 쓰기 담당 (`interface.yaml`=mech, `pinmap.yaml`=pcb, `spec.yaml`=requirements)
 - `pipeline.yaml` — 단계 DAG와 게이트. 단계마다 `stage.<이름>` 주제, 게이트마다 `gate.<이름>` 주제(담당 `user`)가 자동으로 생긴다
 - `agents.yaml` — 에이전트별 `claude` 실행 플래그 (측정 `docs/evaluations/2026-11-30_baseline-tokens.md` 뒤 사용자 승인으로 정함, 2026-11-30)
 - `request.schema.json` — 요청 파일 형식
@@ -81,6 +81,7 @@ python scripts/bus.py run  --project <p> --agents sch,parts
 - `sch.sheet`(needs `sch_plan`): 하위 시트 한 장. `sch.netlist`가 계획·상위 시트를 만든 뒤 시트마다 `requests[]`로 올린다. 같은 담당끼리는 `pairs` 밖이라 왕복 상한이 없다. 같은 주제·같은 입력(종류·해시)의 열린 요청은 게시판이 하나로 합치므로 시트마다 입력이 달라야 한다.
 - 파이프라인 단계 `parts_ref`(owner `parts`, needs `gate_1`, gives `parts_ref`): 회로용 자료(사양 요약 + 근거 묶음). `schematic`이 이것을 기다린다. 부품 에이전트가 처리하기 전까지는 `bus.py provide`로 넣는다.
 - `agents.yaml`: `mcp_config: shared/bus/mcp/sch.json`(`kicad` MCP 하나), `allowed_tools`는 `mcp__kicad`, `sch_block.py`·`sch_check.py`·`spice_run.py`·`sch_symbol_check.py`·`ds_figure.py`·`backup.py`·`sch_verdict.py`·`sch_plan.py`·`sch_text_overlap.py`·`sch_pin_check.py`의 `Bash(python scripts/<이름>:*)`, `Bash(kicad-cli:*)`(PATH의 `C:\Program Files\KiCad\10.0\bin`).
+- **pcb** (주제 `pcb.place`, 설계 `docs/superpowers/specs/2026-12-17-pcb-agent-design.md`): 입력 `netlist`·`interface`. `scripts/pcb_place.py`(KiCad 파이썬 `pcbnew`, MCP 없음)로 넷리스트를 PCB에 올리고 배치·검사한 뒤 `mech.fit` 하위 요청을 올린다. 파이프라인 `pcb` 단계 담당. KiCad 묶음(`groups.kicad: [sch, pcb]`)이라 `sch`와 동시에 돌지 않는다. 쌍 `[sch, pcb]`, `[mech, pcb]`.
 - **sch-verify** (주제 `sch.verify`): `sch`가 회로도를 그린 뒤 `requests[]`로 올린다. 입력은 `netlist`이고 회로도 경로는 goal에 적는다. 결과는 `sch_verdict.yaml`(`scripts/sch_verdict.py check`로 근거·해시 검사). `sch.verify`의 `returns`(`sch_verdict_yaml`)는 강제된다. 검증은 KiCad 묶음(`groups.kicad`)에 없다: MCP 없이 KiCad 파일을 읽기만 하고, 부모 `sch`가 `waiting`인 동안 돈다. 검증 중 같은 프로젝트의 다른 `sch` 요청이 KiCad 파일을 쓰면 해시가 달라져 결과가 사용자에게 간다(`sch`의 카드 B). 쌍 `[sch, sch-verify]`.
 - 시험: `python -m unittest scripts.test_sch_block scripts.test_sch_check scripts.test_spice_run scripts.test_sch_symbol_check` (kicad-cli·ngspice가 없으면 해당 시험은 건너뜀).
 

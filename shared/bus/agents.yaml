@@ -27,6 +27,12 @@ agents:
     allowed_tools: ["Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/sch_plan.py:*)", "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]
     mcp_config: ""
     setting_sources: "project,local"
+  pcb:  # PCB 아트워크: 배치(판 1). KiCad 파이썬(pcbnew)으로 도는 pcb_place.py만 쓰고 MCP는 싣지 않는다 (설계 2026-12-17 5장)
+    model: opus
+    tools: [Read, Write, Edit, Grep, Glob, Bash]
+    allowed_tools: ["Bash(python scripts/pcb_place.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(kicad-cli:*)"]
+    mcp_config: ""
+    setting_sources: "project,local"
   mech:
     model: opus
     tools: [Read, Write, Grep, Glob, Bash]

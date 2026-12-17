@@ -113,8 +113,7 @@ class PcbPlaceTest(unittest.TestCase):
         code, _ = chk("--svg", d / "p.svg")
         res = json.loads((d / "c.json").read_text(encoding="utf-8"))
         self.assertEqual((code, res["summary"]["pass"], res["summary"]["counts"]["PL-FIXED"]), (0, True, {"pass": 1, "fail": 0}), res)
-        gap = [i for i in res["items"] if i["id"] == "PL-GAP"][0]   # 0.5 이상 1.0 미만: 통과하되 표시
-        self.assertTrue(0.5 <= gap["value"] < 1.0 and gap["below_target"] == 1.0, gap)
+        self.assertEqual(res["summary"]["counts"]["PL-GAP"], {"pass": 1, "fail": 0})   # 작은 부품끼리 0.79: 겹치지만 않으면 통과
         self.assertEqual(res["summary"]["ratsnest"]["nets"], 1)
         self.assertIn("C1", (d / "p.svg").read_text(encoding="utf-8"))
 
@@ -123,6 +122,19 @@ class PcbPlaceTest(unittest.TestCase):
         code, _ = chk("--blocks", blocks)
         res = json.loads((d / "c.json").read_text(encoding="utf-8"))
         self.assertEqual((code, [i["id"] for i in res["items"] if not i["pass"]]), (1, ["PL-NEAR"]), res["items"])
+
+        # 사유를 적은 L2 위반은 통과. 기준 부품이 잠겨 있으면 그 자리(10, 5, 90도)를 덩어리 기준으로 쓴다
+        plan.write_text("groups: [{name: g, anchor: R1, parts: {C1: {dx: 3.0, dy: 0}}}]\n"
+                        "deviations: [{id: PL-NEAR, target: C1→R1.1, reason: 시험}]", encoding="utf-8")
+        self.assertEqual(self.run_tool("apply", plan, self.pcb)[0], 0)
+        code, _ = chk("--blocks", blocks, "--placement", plan)
+        self.assertEqual(code, 0)
+        xy = self.dump()["C1"]["c"]
+        self.assertAlmostEqual(xy[0], 110.0, places=2)   # 90도 돈 덩어리: dx 3 → 위로 3 (KiCad y 95 − 3)
+        self.assertAlmostEqual(xy[1], 92.0, places=2)
+
+        code, out = self.run_tool("pinmap", self.net, "C1", "-o", d / "pinmap.yaml")
+        self.assertEqual((code, out["pins"]), (0, 2), out)
 
         plan.write_text("parts: {R1: {x: 1.0, y: 1.0}}", encoding="utf-8")   # 잠긴 부품은 안 옮긴다
         code, out = self.run_tool("apply", plan, self.pcb)

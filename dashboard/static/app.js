@@ -28,6 +28,8 @@ const CHILD = { 'sch-verify': 'sch', 'pcb-verify': 'pcb' };  // 한 에이전트
 const COLORS = ['#30D158', '#0A84FF', '#FF9F0A', '#BF5AF2', '#FF375F', '#40C8E0', '#5E5CE6', '#AC8E68', '#FFD60A', '#63E6E2', '#8E8E93'];
 const LIVE = ['open', 'claimed', 'running', 'waiting', 'needs_approval'];
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const NARROW = matchMedia('(max-width: 599px)');  // 휴대폰·접은 폴드. style.css의 좁은 화면 기준과 같은 값
+NARROW.addEventListener('change', () => S.state && renderFlow());  // 폴드를 펴고 접을 때 그림 배치를 바꾼다
 
 const S = { project: null, state: null, raw: {}, agent: null, task: null, branch: '', paused: false };
 
@@ -59,7 +61,7 @@ const tokLine = t => `입력 ${tok(t[0])} · 출력 ${tok(t[1])} · 캐시 쓰�
 function pickAgent(k, task) {
   S.agent = k; S.task = task || null;
   renderAgents(); renderFlow(); renderWork();
-  $('work').scrollIntoView({ block: 'nearest' });
+  $('work').scrollIntoView({ block: NARROW.matches ? 'start' : 'nearest' });
 }
 
 // 줄마다 이름·개발·동작, 그 아래에 작업 요약(진행 중이면 그 작업, 아니면 가장 최근 결과).
@@ -82,7 +84,7 @@ function renderWork() {
     ...S.state.solo.filter(x => x.agent === a.key).map(x => ({ id: x.id, updated: x.created, status: x.status, goal: x.summary }))]
     .sort((p, q) => String(q.updated).localeCompare(String(p.updated)));
   if (!items.some(r => r.id === S.task)) S.task = items.length ? items[0].id : null;
-  fill($('tasks'), items.length ? items.map(r => h('button', { class: 'row trow', 'aria-pressed': String(r.id === S.task), onclick: () => { S.task = r.id; renderWork(); } },
+  fill($('tasks'), items.length ? items.map(r => h('button', { class: 'row trow', 'aria-pressed': String(r.id === S.task), onclick: () => { S.task = r.id; renderWork(); if (NARROW.matches) $('task').scrollIntoView({ block: 'start' }); } },
     h('span', { class: 'mono' }, at(r.updated)), badge('s-' + r.status, STATUS[r.status] || r.status), h('span', { class: 'txt' }, r.goal || r.summary || r.id)))
     : h('p', { class: 'muted' }, '작업이 없습니다.'));
   renderTask().catch(console.error);
@@ -133,9 +135,20 @@ async function renderTask() {
 
 /* ── 데이터 흐름: 스타 토폴로지 ─────────────────────── */
 function renderFlow() {
-  const W = 720, H = 680, cx = W / 2, cy = H / 2, R1 = 178, R2 = 292, pos = { hub: [cx, cy] }, ang = {};
-  SPOKES.forEach((k, i) => { ang[k] = -Math.PI / 2 + i * 2 * Math.PI / SPOKES.length; pos[k] = [cx + R1 * Math.cos(ang[k]), cy + R1 * Math.sin(ang[k])]; });
-  for (const [c, p] of Object.entries(CHILD)) pos[c] = [cx + R2 * Math.cos(ang[p]), cy + R2 * Math.sin(ang[p])];
+  const narrow = NARROW.matches, pos = { hub: null }, ang = {};
+  let W = 720, H = 680;
+  if (narrow) {  // 좁은 화면: 게시판을 가운데 두고 양쪽 세로 두 줄. 검증 에이전트는 담당 에이전트 바로 아래
+    const order = SPOKES.flatMap(k => [k, ...Object.keys(CHILD).filter(c => CHILD[c] === k)]);
+    let n = Math.ceil(order.length / 2);
+    if (CHILD[order[n]]) n++;  // 담당과 검증이 서로 다른 줄로 갈리지 않게
+    W = 340; H = Math.max(n, order.length - n) * 58 + 14;
+    order.forEach((k, i) => { pos[k] = i < n ? [54, 36 + i * 58] : [W - 54, 36 + (i - n) * 58]; });
+  } else {
+    const R1 = 178, R2 = 292;
+    SPOKES.forEach((k, i) => { ang[k] = -Math.PI / 2 + i * 2 * Math.PI / SPOKES.length; pos[k] = [W / 2 + R1 * Math.cos(ang[k]), H / 2 + R1 * Math.sin(ang[k])]; });
+    for (const [c, p] of Object.entries(CHILD)) pos[c] = [W / 2 + R2 * Math.cos(ang[p]), H / 2 + R2 * Math.sin(ang[p])];
+  }
+  pos.hub = [W / 2, H / 2];
   const up = k => CHILD[k] ? [pos[k], pos[CHILD[k]], pos.hub] : [pos[k], pos.hub];  // 노드에서 게시판까지
   const route = p => CHILD[p.src] === p.dst || CHILD[p.dst] === p.src ? [pos[p.src], pos[p.dst]]
     : [...up(p.src), ...up(p.dst).reverse().slice(1)];
@@ -144,7 +157,7 @@ function renderFlow() {
   for (const p of pairs) { out[p.src] = (out[p.src] || 0) + p.count; inn[p.dst] = (inn[p.dst] || 0) + p.count; }
   const agent = k => S.state.agents.find(a => a.key === k);
 
-  const svg = s('svg', { id: 'flow-svg', viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': '게시판을 가운데 둔 에이전트 요청 흐름' });
+  const svg = s('svg', { id: 'flow-svg', class: narrow ? 'narrow' : null, viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': '게시판을 가운데 둔 에이전트 요청 흐름' });
   for (const k of Object.keys(pos)) {
     if (k === 'hub') continue;
     const to = pos[CHILD[k] || 'hub'], busy = inn[k] || out[k];
@@ -166,7 +179,7 @@ function renderFlow() {
     svg.append(s('g', { class: cls, tabindex: a ? 0 : null, role: a ? 'button' : null, 'aria-label': a ? `${a.name} 선택` : null,
       onclick: a ? () => pickAgent(k) : null,
       onkeydown: a ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickAgent(k); } } : null },
-      hub ? s('circle', { cx: x, cy: y, r: 44 }) : s('rect', { x: x - 50, y: y - 22, width: 100, height: 44, rx: 8 }),
+      hub ? s('circle', { cx: x, cy: y, r: narrow ? 36 : 44 }) : s('rect', { x: x - 50, y: y - 22, width: 100, height: 44, rx: 8 }),
       s('text', { x, y: y - (hub ? 0 : 3), 'text-anchor': 'middle', class: 'nm' }, nameOf(k)),
       hub ? s('text', { x, y: y + 16, 'text-anchor': 'middle', class: 'sub' }, `요청 ${S.state.requests.length}`)
         : s('text', { x, y: y + 13, 'text-anchor': 'middle', class: 'sub' }, a && a.dev === '미개발' ? '미개발' : `받음 ${inn[k] || 0} · 보냄 ${out[k] || 0}`)));

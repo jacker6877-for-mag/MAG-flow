@@ -28,13 +28,14 @@ const COLORS = ['#22C55E', '#38BDF8', '#F59E0B', '#A78BFA', '#F472B6', '#FB923C'
 const LIVE = ['open', 'claimed', 'running', 'waiting', 'needs_approval'];
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const S = { project: null, state: null, raw: {}, details: {}, pair: null, agent: 'parts', filter: '', branch: '', paused: false };
+const S = { project: null, state: null, raw: {}, pair: null, agent: null, task: null, branch: '', paused: false };
 
 const at = t => t ? String(t).slice(5, 16).replace('T', ' ') : '';
 const usd = n => '$' + Number(n || 0).toFixed(2);
 const sum = a => a.reduce((x, y) => x + y, 0);
 const tok = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'K' : String(n);
 const badge = (cls, text) => h('span', { class: 'badge ' + cls }, text);
+const alias = k => ({ 'sch-pcb': 'sch' })[k] || k;  // 옛 이름
 const nameOf = k => (S.state && (S.state.agents.find(a => a.key === k) || {}).name) || EXTRA[k] || k;
 
 async function api(path) {
@@ -56,25 +57,72 @@ const reqRow = r => h('button', { class: 'row', onclick: () => openReq(r.id) },
   badge('s-' + r.status, STATUS[r.status] || r.status), h('span', { class: 'txt' }, r.summary || r.goal));
 const tokLine = t => `입력 ${tok(t[0])} · 출력 ${tok(t[1])} · 캐시 쓰기 ${tok(t[2])} · 캐시 읽기 ${tok(t[3])}`;
 
-/* ── 에이전트 탭 줄 + 펼친 요약 ─────────────────────── */
+/* ── 에이전트 표 ─────────────────────────────────── */
+function pickAgent(k) {
+  S.agent = k; S.task = null;
+  renderAgents(); renderFlow(); renderWork();
+  $('work').scrollIntoView({ block: 'nearest' });
+}
+
 function renderAgents() {
-  const agents = S.state.agents, a = agents.find(x => x.key === S.agent) || agents[0];
-  fill($('agent-tabs'), agents.map(x => h('button', { role: 'tab', id: 'at-' + x.key, class: 'atab' + (x.dev === '미개발' ? ' off' : ''),
-    'aria-selected': String(x.key === a.key), 'aria-controls': 'agent-panel', onclick: () => { S.agent = x.key; renderAgents(); renderFlow(); } },
-    h('span', { class: 'nm' }, x.name),
-    x.dev === '미개발' ? badge('d-none', '미개발') : badge('s-' + x.run, RUN[x.run]),
-    h('span', { class: 'mono tk' }, sum(x.tok) ? tok(sum(x.tok)) + ' 토큰' : '토큰 0'))));
-  const mine = S.state.requests.filter(r => r.owner === a.key).slice(0, 5);
-  $('agent-panel').setAttribute('aria-labelledby', 'at-' + a.key);
-  fill($('agent-panel'),
-    h('div', { class: 'head' }, h('h3', null, a.name), badge(DEV[a.dev], a.dev), a.dev === '미개발' ? null : badge('s-' + a.run, RUN[a.run]),
-      h('a', { class: 'more', href: '#/agent/' + a.key }, '세부 보기')),
-    h('p', { class: 'pre' }, a.summary || (a.dev === '미개발' ? '아직 만들지 않은 에이전트입니다.' : '아직 결과가 없습니다.')),
-    h('dl', { class: 'kv' },
-      h('dt', null, '요청'), h('dd', null, `${a.requests}건` + (a.live ? ` (진행 ${a.live})` : '')),
-      h('dt', null, '비용'), h('dd', { class: 'mono' }, usd(a.cost)),
-      h('dt', null, '토큰'), h('dd', { class: 'mono' }, `${tok(sum(a.tok))} — ${tokLine(a.tok)}`)),
-    mine.length ? [h('h3', null, '최근 요청'), h('div', { class: 'rows' }, mine.map(reqRow))] : null);
+  const live = k => S.state.requests.find(r => r.owner === k && LIVE.includes(r.status));  // 요청은 최신순이라 가장 최근 것
+  fill($('agents'),
+    h('div', { class: 'arow ahead', 'aria-hidden': 'true' }, ['개발', '동작', '에이전트', '진행 중인 작업'].map(x => h('span', null, x))),
+    S.state.agents.map(a => {
+      const w = live(a.key);
+      return h('button', { class: 'arow', 'aria-pressed': String(a.key === S.agent), onclick: () => pickAgent(a.key) },
+        badge(DEV[a.dev], a.dev), a.dev === '미개발' ? h('span', { class: 'muted' }, '—') : badge('s-' + a.run, RUN[a.run]),
+        h('span', { class: 'nm' }, a.name), h('span', { class: 'txt' }, w ? w.goal : ''));
+    }));
+}
+
+/* ── 에이전트 작업: 왼쪽 목록, 오른쪽 상세 ─────────── */
+function renderWork() {
+  const a = S.state.agents.find(x => x.key === S.agent);
+  $('h-work').textContent = a ? `${a.name} 작업` : '에이전트 작업';
+  if (!a) { S.raw.task = null; fill($('task')); return fill($('tasks'), h('p', { class: 'muted' }, '위 표나 흐름 그림에서 에이전트를 누르면 작업 목록이 나옵니다.')); }
+  const items = [...S.state.requests.filter(r => r.owner === a.key),
+    ...S.state.solo.filter(x => x.agent === a.key).map(x => ({ id: x.id, updated: x.created, status: x.status, goal: x.summary }))]
+    .sort((p, q) => String(q.updated).localeCompare(String(p.updated)));
+  if (!items.some(r => r.id === S.task)) S.task = items.length ? items[0].id : null;
+  fill($('tasks'), items.length ? items.map(r => h('button', { class: 'row trow', 'aria-pressed': String(r.id === S.task), onclick: () => { S.task = r.id; renderWork(); } },
+    h('span', { class: 'mono' }, at(r.updated)), badge('s-' + r.status, STATUS[r.status] || r.status), h('span', { class: 'txt' }, r.goal || r.summary || r.id)))
+    : h('p', { class: 'muted' }, '작업이 없습니다.'));
+  renderTask().catch(console.error);
+}
+
+// 글을 줄바꿈과 문장 끝("다.")에서 문단으로 나눈다.
+const paras = t => String(t || '').split(/\n+|(?<=다\.)\s+/).map(x => x.trim()).filter(Boolean).map(x => h('p', null, x));
+
+async function renderTask() {
+  const id = S.task, box = $('task');
+  if (!id) { S.raw.task = null; return fill(box, h('p', { class: 'muted' }, '작업이 없습니다.')); }
+  let text;
+  try { text = await api(`/api/request?project=${encodeURIComponent(S.project)}&id=${encodeURIComponent(id)}`); }
+  catch (e) { return fill(box, h('p', { class: 'fail' }, '불러오지 못했습니다.')); }
+  if (id !== S.task || S.raw.task === id + text) return;  // 그사이 다른 작업을 골랐거나 내용이 그대로
+  S.raw.task = id + text;
+  const d = JSON.parse(text), r = d.request, last = d.results[d.results.length - 1];
+  const cost = sum(d.events.map(e => typeof e.cost_usd === 'number' ? e.cost_usd : 0));
+  // 사용자가 게시판에 남긴 답·수정 요청. 재시도의 뒷글은 직전 실패 보고라 뺀다.
+  const fb = d.events.filter(e => e.agent === 'user' && e.from_status).map(e => {
+    const m = String(e.detail || '').match(/^사용자 (답|수정 요청|재시도):\s*([\s\S]*)$/);
+    return { at: e.at, kind: m ? m[1] : (e.detail || STATUS[e.to_status] || ''), body: m && m[1] !== '재시도' ? m[2] : '' };
+  });
+  const ask = r && r.status === 'needs_approval' && r.card && typeof r.card.question === 'string' ? r.card.question : '';
+  const checks = last && Array.isArray(last.checks) ? last.checks : [], arts = last && Array.isArray(last.artifacts) ? last.artifacts : [];
+  const n = v => checks.filter(c => c.result === v).length;
+  fill(box,
+    h('h3', null, '작업명'),
+    paras(r ? r.goal : id),
+    h('p', { class: 'muted mono small' }, r ? `${id} · ${r.topic || ''} · 올린 쪽 ${nameOf(alias(r.from))} · ${at(r.created)} · 실행 ${r.runs || 0}회 · ${usd(cost)}` : id),
+    h('h3', null, '나의 피드백'),
+    fb.length ? fb.map(f => h('div', { class: 'fb' }, h('p', { class: 'muted mono small' }, `${at(f.at)} · ${f.kind}`), paras(f.body))) : h('p', { class: 'muted' }, '남긴 피드백이 없습니다.'),
+    ask ? h('div', { class: 'fb wait' }, h('p', { class: 'muted small' }, '답을 기다리는 질문'), paras(ask)) : null,
+    h('h3', null, '에이전트 작업 내용'),
+    last || (r && r.detail) ? paras(last ? last.summary : r.detail) : h('p', { class: 'muted' }, '아직 결과가 없습니다.'),
+    checks.length || arts.length ? h('p', { class: 'muted small' }, `검사 통과 ${n('pass')} · 실패 ${n('fail')} · 전체 ${checks.length} · 산출물 ${arts.length}개`) : null,
+    h('p', null, h('button', { class: 'ghost small', onclick: () => openReq(id) }, '검사·산출물·이력 전체 보기')));
 }
 
 /* ── 데이터 흐름: 스타 토폴로지 ─────────────────────── */
@@ -95,7 +143,6 @@ function renderFlow() {
   for (const p of pairs) { out[p.src] = (out[p.src] || 0) + p.count; inn[p.dst] = (inn[p.dst] || 0) + p.count; }
   const agent = k => S.state.agents.find(a => a.key === k);
   const isSel = p => S.pair && S.pair.src === p.src && S.pair.dst === p.dst;
-  const pick = k => { S.agent = k; renderAgents(); renderFlow(); };
 
   const svg = s('svg', { id: 'flow-svg', viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': '게시판을 가운데 둔 에이전트 요청 흐름' });
   for (const k of Object.keys(pos)) {
@@ -118,8 +165,8 @@ function renderFlow() {
     const a = agent(k), [x, y] = pos[k], hub = k === 'hub';
     const cls = 'node' + (hub ? ' hub' : '') + (a ? (a.dev === '미개발' ? ' off' : ' s-' + a.run) : '') + (a && a.key === S.agent ? ' sel' : '');
     svg.append(s('g', { class: cls, tabindex: a ? 0 : null, role: a ? 'button' : null, 'aria-label': a ? `${a.name} 선택` : null,
-      onclick: a ? () => pick(k) : null,
-      onkeydown: a ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(k); } } : null },
+      onclick: a ? () => pickAgent(k) : null,
+      onkeydown: a ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickAgent(k); } } : null },
       hub ? s('circle', { cx: x, cy: y, r: 44 }) : s('rect', { x: x - 50, y: y - 22, width: 100, height: 44, rx: 8 }),
       s('text', { x, y: y - (hub ? 0 : 3), 'text-anchor': 'middle', class: 'nm' }, nameOf(k)),
       hub ? s('text', { x, y: y + 16, 'text-anchor': 'middle', class: 'sub' }, `요청 ${S.state.requests.length}`)
@@ -256,47 +303,6 @@ async function openCommit(sha, branch) {
       h('ul', { class: 'plain mono' }, c.files.map(f => h('li', null, `+${f.add} −${f.del}  ${f.path}`)))) : null);
 }
 
-/* ── 에이전트 세부 탭 ──────────────────────────────── */
-async function renderDetail(force) {
-  const st = S.state, a = st.agents.find(x => x.key === S.agent) || st.agents[0];
-  const d = await load('agent:' + a.key, '/api/agent?name=' + encodeURIComponent(a.key));
-  if (d) S.details[a.key] = d; else if (!force && !S.detailDirty) return;
-  S.detailDirty = false;
-  const dev = S.details[a.key];
-  if (!dev) return;
-  const mine = st.requests.filter(r => r.owner === a.key);
-  const shown = mine.filter(r => !S.filter || (S.filter === 'live' ? LIVE.includes(r.status) : S.filter === 'bad' ? ['blocked', 'failed', 'unhandled'].includes(r.status) : r.status === S.filter));
-  const solo = st.solo.filter(x => x.agent === a.key);
-  const done = [...mine.filter(r => r.status === 'done'), ...solo.slice().reverse().map(x => ({ id: x.id, updated: x.created, topic: '게시판 밖 결과', summary: x.summary }))].filter(r => r.summary).slice(0, 10);
-  const counts = {};
-  for (const r of mine) counts[r.status] = (counts[r.status] || 0) + 1;
-  const pick = h('select', { id: 'filter', onchange: e => { S.filter = e.target.value; renderDetail(true); } },
-    [['', '전체'], ['live', '진행 중'], ['done', '완료'], ['bad', '막힘·실패']].map(([v, t]) => h('option', { value: v, selected: S.filter === v }, t)));
-  fill($('detail'),
-    h('nav', { class: 'agent-pick', 'aria-label': '에이전트 선택' }, st.agents.map(x => h('a', { href: '#/agent/' + x.key, 'aria-current': x.key === a.key ? 'page' : null }, x.name))),
-    h('div', { class: 'head' }, h('h2', null, a.name), badge(DEV[a.dev], a.dev), a.dev === '미개발' ? null : badge('s-' + a.run, RUN[a.run]),
-      h('span', { class: 'muted mono' }, `요청 ${a.requests}건 · ${usd(a.cost)} · ${tok(sum(a.tok))} 토큰`)),
-    h('div', { class: 'grid2' },
-      h('section', { class: 'card' }, h('h3', null, '작업 결과 요약'),
-        h('p', { class: 'badges' }, Object.entries(counts).map(([k, v]) => badge('s-' + k, `${STATUS[k] || k} ${v}`))),
-        done.length ? h('ul', { class: 'plain results' }, done.map(r => h('li', null,
-          h('button', { class: 'link mono', onclick: () => openReq(r.id) }, r.id), h('span', { class: 'muted mono' }, ` ${at(r.updated)} · ${r.topic || ''}`),
-          h('p', { class: 'pre' }, r.summary))))
-          : h('p', { class: 'muted' }, '완료된 결과가 없습니다.')),
-      h('section', { class: 'card' }, h('h3', null, '개발 상황'),
-        h('dl', { class: 'kv' },
-          h('dt', null, '정의 파일'), h('dd', { class: 'mono' }, dev.has_def ? dev.def : '없음'),
-          h('dt', null, '허용 도구'), h('dd', null, dev.tools ? `${dev.tools}개` : '등록 안 됨'),
-          h('dt', null, '브랜치'), h('dd', { class: 'mono' }, dev.branch || '전용 브랜치 없음 (정의 파일 이력)')),
-        h('h3', null, '최근 커밋'),
-        dev.commits.length ? h('ul', { class: 'plain' }, dev.commits.map(c => h('li', null,
-          h('button', { class: 'link mono', onclick: () => openCommit(c.h, dev.branch) }, c.h), h('span', { class: 'mono muted' }, ` ${c.at} `), c.s)))
-          : h('p', { class: 'muted' }, '커밋이 없습니다.'))),
-    h('section', { class: 'card' },
-      h('div', { class: 'head' }, h('h3', null, `동작 상황 · 요청 ${shown.length}건`), h('label', { class: 'sr', for: 'filter' }, '상태로 거르기'), pick),
-      h('div', { class: 'rows' }, shown.length ? shown.map(reqRow) : h('p', { class: 'muted' }, '해당하는 요청이 없습니다.'))));
-}
-
 /* ── 요청 상세 ─────────────────────────────────────── */
 const json = v => h('pre', { class: 'pre' }, JSON.stringify(v, null, 1));
 const CHECK = { pass: 'pass', fail: 'fail', warn: 'warnc', warning: 'warnc' };
@@ -341,12 +347,9 @@ async function openReq(id) {
 
 /* ── 갱신·이동 ─────────────────────────────────────── */
 function route() {
-  const m = location.hash.match(/^#\/agent(?:\/([\w-]+))?/);
-  if (m && m[1]) S.agent = m[1];
-  $('main').hidden = !!m; $('detail').hidden = !m;
-  $('tab-main').toggleAttribute('aria-current', !m); $('tab-agent').toggleAttribute('aria-current', !!m);
-  if (!S.state) return;
-  if (m) renderDetail(true).catch(console.error); else { renderAgents(); renderFlow(); }
+  const git = location.hash.startsWith('#/git');
+  $('main').hidden = git; $('gitview').hidden = !git;
+  $('tab-main').toggleAttribute('aria-current', !git); $('tab-git').toggleAttribute('aria-current', git);
 }
 
 let tick = 0;
@@ -354,8 +357,7 @@ async function refresh() {
   if (document.hidden || !S.project) return;
   try {
     const st = await load('state', '/api/state?project=' + encodeURIComponent(S.project));
-    if (st) { S.state = st; S.detailDirty = true; renderAgents(); renderFlow(); renderList(); }
-    if (!$('detail').hidden) await renderDetail(false);
+    if (st) { S.state = st; renderAgents(); renderFlow(); renderList(); renderWork(); }
     if (tick++ % 6 === 0) {
       const [g, u] = await Promise.all([load('git', '/api/git'), load('usage', '/api/usage')]);
       if (g) renderGit(g);

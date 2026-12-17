@@ -3,12 +3,19 @@
   python scripts/pcb_place.py load  <netlist.xml> <board.kicad_pcb>
   python scripts/pcb_place.py fixed <interface.yaml> <board.kicad_pcb> [--board main] [--map LED1=D501,LED2=D502]
 
+  python scripts/pcb_place.py apply <placement.yaml> <board.kicad_pcb>
+  python scripts/pcb_place.py check <board.kicad_pcb> [--blocks blocks.yaml] [--interface interface.yaml]
+                                    [--board main] [--limits <yaml>] [-o place_check.json] [--svg 배치.svg]
+
 load  : 넷리스트(kicad-cli sch export netlist --format kicadxml)의 풋프린트·넷을 PCB에 올린다.
         이미 있는 부품은 자리를 지키고 넷만 갱신한다. 새 부품은 보드 오른쪽에 줄지어 놓는다.
 fixed : interface.yaml의 외곽·조립 홀·고정 부품을 놓고 잠근다. 부품 번호가 회로도와 다르면 품번으로 잇고,
         같은 품번이 여럿이면 ambiguous로 알린다(--map <interface 번호>=<회로도 번호>로 정한다).
 좌표  : interface(Y 위 +, 원점 = PCB 좌하단) → KiCad (ORIGIN.x + x, ORIGIN.y − y). 회전은 둘 다 반시계.
         고정 부품의 위치 = 랜드 패턴(패드) 바깥 사각형 중심 (shared/contracts/interface.md).
+apply : placement.yaml(덩어리 = 기준 부품 + 상대 좌표, 낱개)의 좌표를 적용한다. 잠긴 부품은 옮기지 않는다.
+check : 배치 검사(겹침·외곽·고정 부품 대조 L1, 간격·place_near·회전·면 L2)와 연결선 지표. 기준값은
+        shared/pcb/place_limits.yaml. 통과하면 종료 코드 0, 아니면 1. --svg로 배치 그림(위반은 빨강).
 결과는 JSON으로 출력한다. 잠금 파일(~*.lck)이 있으면 쓰지 않고 종료 코드 2.
 """
 import json
@@ -150,15 +157,32 @@ def pad_center(fp):
     return c
 
 
-def place(fp, x, y, rot):
-    """패드 바깥 사각형 중심이 interface (x, y)에 오게 놓는다. rot 반시계(도)"""
+def land_offset(fp, rot):
+    """풋프린트 원점 → 패드 바깥 사각형 중심 (Y 위 기준 nm), rot만큼 반시계로 돌린 값"""
     cx, cy = pad_center(fp)
     a = math.radians(rot)
-    ux, uy = cx, -cy                                   # Y 위 기준으로 바꿔 반시계로 돌린다
-    ox, oy = ux * math.cos(a) - uy * math.sin(a), ux * math.sin(a) + uy * math.cos(a)
+    ux, uy = cx, -cy
+    return ux * math.cos(a) - uy * math.sin(a), ux * math.sin(a) + uy * math.cos(a)
+
+
+def place(fp, x, y, rot):
+    """패드 바깥 사각형 중심이 interface (x, y)에 오게 놓는다. rot 반시계(도)"""
+    ox, oy = land_offset(fp, rot)
     t = pt(x, y)
     fp.SetOrientationDegrees(rot)
     fp.SetPosition(pcbnew.VECTOR2I(int(round(t.x - ox)), int(round(t.y + oy))))
+
+
+def back(x, y):
+    """KiCad nm → interface mm"""
+    return pcbnew.ToMM(int(x)) - ORIGIN[0], ORIGIN[1] - pcbnew.ToMM(int(y))
+
+
+def land_xy(fp):
+    """지금 놓인 자리의 패드 바깥 사각형 중심 (interface mm)"""
+    ox, oy = land_offset(fp, fp.GetOrientationDegrees())
+    p = fp.GetPosition()
+    return back(p.x + ox, p.y - oy)
 
 
 def cmd_fixed(interface, pcb, board_id="main", ref_map=None):
@@ -251,6 +275,283 @@ def cmd_fixed(interface, pcb, board_id="main", ref_map=None):
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 
+# ---------- apply ----------
+
+def cmd_apply(placement, pcb):
+    """placement.yaml → PCB. 좌표는 interface mm, 부품 위치 = 패드 바깥 사각형 중심.
+    groups: [{name, anchor: U5, x, y, rot, parts: {C1: {dx, dy, rot}}}]  덩어리: 기준 부품 + 상대 좌표(덩어리 rot 0일 때)
+    parts:  {R9: {x, y, rot}}                                            낱개
+    잠긴(기구 고정) 부품은 옮기지 않고 locked로 알린다."""
+    check_lock(pcb)
+    plan = yaml.safe_load(Path(placement).read_text(encoding="utf-8")) or {}
+    want = {r: (v["x"], v["y"], v.get("rot", 0)) for r, v in (plan.get("parts") or {}).items()}
+    for g in plan.get("groups") or []:
+        gx, gy, gr = g["x"], g["y"], g.get("rot", 0)
+        a = math.radians(gr)
+        want[g["anchor"]] = (gx, gy, gr)
+        for r, v in (g.get("parts") or {}).items():
+            want[r] = (gx + v["dx"] * math.cos(a) - v["dy"] * math.sin(a),
+                       gy + v["dx"] * math.sin(a) + v["dy"] * math.cos(a), (gr + v.get("rot", 0)) % 360)
+    board = pcbnew.LoadBoard(pcb)
+    fps = {f.GetReference(): f for f in board.GetFootprints()}
+    out = {"moved": 0, "locked": [], "missing": []}
+    for ref, (x, y, rot) in want.items():
+        fp = fps.get(ref)
+        if fp is None:
+            out["missing"].append(ref)
+        elif fp.IsLocked():
+            out["locked"].append(ref)
+        else:
+            place(fp, x, y, rot)
+            out["moved"] += 1
+    pcbnew.SaveBoard(pcb, board)
+    print(json.dumps(out, ensure_ascii=False, indent=1))
+    if out["locked"] or out["missing"]:
+        sys.exit(1)
+
+
+# ---------- check ----------
+
+LIMITS = Path(__file__).resolve().parent.parent / "shared" / "pcb" / "place_limits.yaml"
+
+
+def _pts(chain):
+    return [back(chain.CPoint(i).x, chain.CPoint(i).y) for i in range(chain.PointCount())]
+
+
+def snapshot(board):
+    """검사·그림에 쓰는 기하 (interface mm). 외곽 다각형과 부품별 courtyard·패드"""
+    ps = pcbnew.SHAPE_POLY_SET()
+    board.GetBoardPolygonOutlines(ps, False)
+    outline = _pts(ps.Outline(0)) if ps.OutlineCount() else []
+    parts = {}
+    for f in board.GetFootprints():
+        f.BuildCourtyardCaches()
+        top = f.GetLayer() == pcbnew.F_Cu
+        cy = f.GetCourtyard(pcbnew.F_CrtYd if top else pcbnew.B_CrtYd)
+        polys = [_pts(cy.Outline(i)) for i in range(cy.OutlineCount())]
+        no_cy = not polys
+        if no_cy:   # courtyard가 없으면 글자를 뺀 바깥 사각형
+            b = f.GetBoundingBox(False)
+            polys = [[back(x, y) for x, y in ((b.GetLeft(), b.GetTop()), (b.GetRight(), b.GetTop()),
+                                              (b.GetRight(), b.GetBottom()), (b.GetLeft(), b.GetBottom()))]]
+        parts[f.GetReference()] = {
+            "value": f.GetValue(), "top": top, "rot": f.GetOrientationDegrees() % 360, "locked": f.IsLocked(),
+            "hole": f.IsBoardOnly(), "no_courtyard": no_cy and not f.IsBoardOnly(), "polys": polys, "xy": land_xy(f),
+            "pads": [(p.GetNumber(), *back(p.GetPosition().x, p.GetPosition().y), p.GetNetname()) for p in f.Pads()]}
+    return outline, parts
+
+
+def _edges(poly):
+    return zip(poly, poly[1:] + poly[:1])
+
+
+def inside(p, poly):
+    x, y, ins = p[0], p[1], False
+    for (x1, y1), (x2, y2) in _edges(poly):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            ins = not ins
+    return ins
+
+
+def seg_d(a, b, c, d):
+    """선분 ab와 cd 사이 최소 거리 (만나면 0)"""
+    cr = lambda o, p, q: (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+    if cr(a, b, c) * cr(a, b, d) < 0 and cr(c, d, a) * cr(c, d, b) < 0:
+        return 0.0
+
+    def pd(p, s, e):
+        vx, vy = e[0] - s[0], e[1] - s[1]
+        n = vx * vx + vy * vy
+        t = 0 if n == 0 else max(0, min(1, ((p[0] - s[0]) * vx + (p[1] - s[1]) * vy) / n))
+        return math.hypot(p[0] - s[0] - t * vx, p[1] - s[1] - t * vy)
+    return min(pd(a, c, d), pd(b, c, d), pd(c, a, b), pd(d, a, b))
+
+
+def poly_d(P, Q):
+    """다각형 사이 간격 (겹치거나 한쪽이 안에 있으면 0)"""
+    if inside(P[0], Q) or inside(Q[0], P):
+        return 0.0
+    return min(seg_d(a, b, c, d) for a, b in _edges(P) for c, d in _edges(Q))
+
+
+def _box(polys):
+    xs, ys = [p[0] for q in polys for p in q], [p[1] for q in polys for p in q]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def mst(points):
+    """연결선: 점들을 잇는 최소 길이 나무의 변 목록 (Prim)"""
+    if len(points) < 2:
+        return []
+    best = {i: (math.dist(points[0], points[i]), 0) for i in range(1, len(points))}
+    out = []
+    while best:
+        i = min(best, key=lambda k: best[k][0])
+        out.append((points[best.pop(i)[1]], points[i]))
+        for k in best:
+            d = math.dist(points[i], points[k])
+            if d < best[k][0]:
+                best[k] = (d, i)
+    return out
+
+
+def cap_value(text):
+    """'100nF', '4.7uF', '10u' → 패럿. 못 읽으면 None"""
+    import re
+    m = re.match(r"\s*([\d.]+)\s*([pnuµm]?)", str(text))
+    return float(m.group(1)) * {"p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "m": 1e-3, "": 1}[m.group(2)] if m else None
+
+
+def run_check(outline, parts, blocks, iface_parts, lim):
+    """→ (items, summary). item = {id, level, target, value, limit, pass}. 통과한 것은 개수만 센다"""
+    items, counts = [], {}
+
+    def add(cid, level, target, value, limit, ok, **more):
+        counts.setdefault(cid, [0, 0])[0 if ok else 1] += 1
+        if not ok or more:
+            items.append({"id": cid, "level": level, "target": target, "value": value, "limit": limit, "pass": ok, **more})
+
+    free = {r for r, p in parts.items() if not p["locked"]}
+    # 아직 안 놓은 부품(외곽 밖에 줄 서 있는 것)은 다른 검사에서 뺀다
+    unplaced = sorted(r for r in free if not outline or not inside(parts[r]["xy"], outline))
+    for r in unplaced:
+        add("PL-UNPLACED", "L1", r, "외곽 밖", "외곽 안", False)
+    live = [r for r in parts if r not in unplaced]
+
+    # 고정 부품: interface.yaml과 같은 자리·회전·잠금
+    for p in iface_parts:
+        q = parts.get(p["ref"])
+        if q is None:
+            add("PL-FIXED", "L1", p["ref"], "PCB에 없음", "있음", False)
+            continue
+        d = math.dist(q["xy"], (p["x"], p["y"]))
+        dr = abs((q["rot"] - p.get("rot", 0) + 180) % 360 - 180)
+        add("PL-FIXED", "L1", p["ref"], round(d, 3), lim["fixed_tol"], d <= lim["fixed_tol"] and dr < 0.01 and q["locked"])
+
+    # 부품 간 간격: 고정 부품끼리는 기구 쪽 검사(part_spacing.py) 몫이라 뺀다
+    boxes = {r: _box(parts[r]["polys"]) for r in live}
+    for i, a in enumerate(live):
+        for b in live[i + 1:]:
+            if (a not in free and b not in free) or parts[a]["top"] != parts[b]["top"]:
+                continue
+            A, B = boxes[a], boxes[b]
+            if max(A[0] - B[2], B[0] - A[2], A[1] - B[3], B[1] - A[3]) > lim["gap_target"]:
+                continue
+            d = round(min(poly_d(P, Q) for P in parts[a]["polys"] for Q in parts[b]["polys"]), 3)
+            t = f"{a}-{b}"
+            if d <= 0:
+                add("PL-OVERLAP", "L1", t, 0.0, ">0", False)
+            elif d < lim["gap_min"]:
+                add("PL-GAP", "L2", t, d, lim["gap_min"], False)
+            elif d < lim["gap_target"]:
+                add("PL-GAP", "L2", t, d, lim["gap_min"], True, below_target=lim["gap_target"])
+            else:
+                add("PL-GAP", "L2", t, d, lim["gap_min"], True)
+
+    # 외곽: 자유 부품만 (고정 부품의 외곽 간격·돌출은 기구가 정한 것)
+    for r in live:
+        if r not in free:
+            continue
+        pts = [p for q in parts[r]["polys"] for p in q]
+        if not all(inside(p, outline) for p in pts):
+            add("PL-OUTSIDE", "L1", r, "외곽 밖으로 나감", "외곽 안", False)
+            continue
+        d = round(min(poly_d(q, outline) if not inside(q[0], outline) else
+                      min(seg_d(a, b, c, e) for a, b in _edges(q) for c, e in _edges(outline))
+                      for q in parts[r]["polys"]), 3)
+        ok = d >= lim["edge_min"]
+        add("PL-EDGE", "L2", r, d, lim["edge_min"], ok, **({"below_target": lim["edge_target"]} if ok and d < lim["edge_target"] else {}))
+
+    for r in live:
+        if r in free:
+            p = parts[r]
+            add("PL-ROT", "L2", r, p["rot"], f"{lim['rot_step']}도 단위", min(p["rot"] % lim["rot_step"], lim["rot_step"] - p["rot"] % lim["rot_step"]) < 1e-3)
+            add("PL-SIDE", "L2", r, "top" if p["top"] else "bottom", "top (PCB-S08)", p["top"])
+        if parts[r]["no_courtyard"]:
+            add("PL-NOCY", "L2", r, "courtyard 없음", "바깥 사각형으로 대신 검사", True, note="풋프린트에 courtyard를 넣을 것")
+
+    # place_near: 부품의 패드와 상대(부품 또는 핀) 패드의 중심 간 최소 거리
+    near_d = {}
+    for b in blocks:
+        for pn in b.get("place_near") or []:
+            ref, _, pin = str(pn["near"]).partition(".")
+            if pn["part"] not in parts or ref not in parts or pn["part"] in unplaced or ref in unplaced:
+                continue
+            tgt = [x for x in parts[ref]["pads"] if not pin or x[0] == pin]
+            if not tgt:
+                add("PL-NEAR", "L2", f"{pn['part']}→{pn['near']}", "핀 없음", lim["near_max"], False)
+                continue
+            d = round(min(math.dist(a[1:3], t[1:3]) for a in parts[pn["part"]]["pads"] for t in tgt), 3)
+            near_d.setdefault(pn["near"], []).append((pn["part"], d))
+            add("PL-NEAR", "L2", f"{pn['part']}→{pn['near']}", d, lim["near_max"], d <= lim["near_max"])
+    # PCB-S10: 같은 핀에 붙는 캡은 작은 값이 더 가깝다
+    for near, lst in near_d.items():
+        caps = sorted((cap_value(parts[r]["value"]), d, r) for r, d in lst if r[0] == "C" and cap_value(parts[r]["value"]))
+        for (v1, d1, r1), (v2, d2, r2) in zip(caps, caps[1:]):
+            if v1 < v2:
+                add("PL-DECAP", "L2", f"{r1}<{r2}@{near}", round(d1 - d2, 3), "작은 값이 더 가깝게 (PCB-S10)", d1 <= d2 + 1e-6)
+
+    # 연결선 지표 (기준 없음, 숫자만). GND는 Pour로 이을 것이라 뺀다
+    nets = {}
+    for r in live:
+        for num, x, y, net in parts[r]["pads"]:
+            if net and net != "GND" and not net.startswith("unconnected-"):
+                nets.setdefault(net, []).append((x, y))
+    lines = {n: mst(sorted(set(p))) for n, p in nets.items()}
+    flat = [(n, a, b) for n, es in lines.items() for a, b in es]
+    cross = sum(1 for i, (n1, a, b) in enumerate(flat) for n2, c, d in flat[i + 1:]
+                if n1 != n2 and seg_d(a, b, c, d) == 0.0)
+    fail = lambda lv: sum(1 for it in items if it["level"] == lv and not it["pass"])
+    summary = {"pass": fail("L1") == 0 and fail("L2") == 0, "l1_fail": fail("L1"), "l2_fail": fail("L2"),
+               "parts": len(parts), "unplaced": len(unplaced),
+               "ratsnest": {"length_mm": round(sum(math.dist(a, b) for _, a, b in flat), 1), "crossings": cross,
+                            "nets": len(lines), "note": "GND 제외"},
+               "counts": {k: {"pass": v[0], "fail": v[1]} for k, v in sorted(counts.items())}}
+    return items, summary, flat
+
+
+def cmd_check(pcb, argv):
+    opt = lambda k: argv[argv.index(k) + 1] if k in argv else None
+    lim = yaml.safe_load(Path(opt("--limits") or LIMITS).read_text(encoding="utf-8"))
+    blocks = (yaml.safe_load(Path(opt("--blocks")).read_text(encoding="utf-8")) or {}).get("blocks", []) if opt("--blocks") else []
+    iface = []
+    if opt("--interface"):
+        spec = yaml.safe_load(Path(opt("--interface")).read_text(encoding="utf-8"))
+        bd = next(b for b in spec["boards"] if b["id"] == (opt("--board") or "main"))
+        iface = [p for p in bd.get("fixed_parts") or [] if p.get("side", "top") == "top"]
+    outline, parts = snapshot(pcbnew.LoadBoard(pcb))
+    items, summary, flat = run_check(outline, parts, blocks, iface, lim)
+    result = {"summary": summary, "limits": lim, "items": items}
+    if opt("-o"):
+        Path(opt("-o")).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    if opt("--svg"):
+        draw_svg(opt("--svg"), outline, parts, flat, items)
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    for it in [i for i in items if not i["pass"]][:40]:
+        print(f"  {it['level']} {it['id']} {it['target']}: {it['value']} (기준 {it['limit']})", file=sys.stderr)
+    sys.exit(0 if summary["pass"] else 1)
+
+
+def draw_svg(path, outline, parts, flat, items):
+    """배치 그림: 외곽, courtyard(고정 회색·자유 파랑·위반 빨강), 부품 번호, 연결선"""
+    bad = {r for it in items if not it["pass"] for r in str(it["target"]).replace("→", "-").split("-")}
+    pts = outline + [p for q in parts.values() for poly in q["polys"] for p in poly]
+    x0, y0, x1, y1 = min(p[0] for p in pts) - 2, min(p[1] for p in pts) - 2, max(p[0] for p in pts) + 2, max(p[1] for p in pts) + 2
+    P = lambda poly: " ".join(f"{x - x0:.2f},{y1 - y:.2f}" for x, y in poly)
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {x1 - x0:.1f} {y1 - y0:.1f}" width="{(x1 - x0) * 12:.0f}">',
+         '<rect width="100%" height="100%" fill="white"/>', f'<polygon points="{P(outline)}" fill="#f4f7f4" stroke="black" stroke-width="0.15"/>']
+    for a, b in ((a, b) for _, a, b in flat):
+        o.append(f'<line x1="{a[0] - x0:.2f}" y1="{y1 - a[1]:.2f}" x2="{b[0] - x0:.2f}" y2="{y1 - b[1]:.2f}" stroke="#d08a00" stroke-width="0.06"/>')
+    for r, q in sorted(parts.items()):
+        col = "#d00000" if r in bad else ("#777" if q["locked"] else "#0050c0")
+        for poly in q["polys"]:
+            o.append(f'<polygon points="{P(poly)}" fill="none" stroke="{col}" stroke-width="0.1"/>')
+        b = _box(q["polys"])
+        o.append(f'<text x="{(b[0] + b[2]) / 2 - x0:.2f}" y="{y1 - (b[1] + b[3]) / 2 + 0.3:.2f}" font-size="0.9" text-anchor="middle" fill="{col}">{r}</text>')
+    Path(path).write_text("\n".join(o + ["</svg>"]), encoding="utf-8")
+
+
 def main(argv):
     if len(argv) >= 3 and argv[0] == "load":
         cmd_load(argv[1], argv[2])
@@ -258,6 +559,10 @@ def main(argv):
         opt = lambda k, d: argv[argv.index(k) + 1] if k in argv else d
         cmd_fixed(argv[1], argv[2], opt("--board", "main"),
                   dict(kv.split("=") for kv in opt("--map", "").split(",") if kv))
+    elif len(argv) >= 3 and argv[0] == "apply":
+        cmd_apply(argv[1], argv[2])
+    elif len(argv) >= 2 and argv[0] == "check":
+        cmd_check(argv[1], argv)
     else:
         sys.exit(__doc__)
 

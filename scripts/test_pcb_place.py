@@ -89,6 +89,45 @@ class PcbPlaceTest(unittest.TestCase):
         b2 = self.dump()
         self.assertEqual((b2["R1"], b2["_edge"], len(b2)), (b["R1"], 4, len(b)))
 
+    def test_apply_check(self):
+        d = self.pcb.parent
+        self.run_tool("load", self.net, self.pcb)
+        self.run_tool("fixed", self.iface, self.pcb)
+        fixed = self.iface.read_text(encoding="utf-8").replace("ref: X1", "ref: R1")   # check는 번호가 같아야 한다
+        self.iface.write_text(fixed, encoding="utf-8")
+        chk = lambda *a: self.run_tool("check", self.pcb, "--interface", self.iface, "-o", d / "c.json", *a)
+
+        code, _ = chk()   # C1을 아직 안 놓음
+        res = json.loads((d / "c.json").read_text(encoding="utf-8"))
+        self.assertEqual((code, res["summary"]["unplaced"]), (1, 1), res["summary"])
+
+        plan = d / "placement.yaml"
+        plan.write_text("groups: [{name: g, anchor: C1, x: 10.0, y: 7.0, rot: 0}]", encoding="utf-8")
+        self.assertEqual(self.run_tool("apply", plan, self.pcb)[0], 0)
+        code, _ = chk()   # R1(세로) 위 2mm: courtyard가 겹친다
+        res = json.loads((d / "c.json").read_text(encoding="utf-8"))
+        self.assertEqual([i["id"] for i in res["items"] if not i["pass"]], ["PL-OVERLAP"], res["items"])
+
+        plan.write_text("parts: {C1: {x: 10.0, y: 8.0, rot: 0}}", encoding="utf-8")
+        self.run_tool("apply", plan, self.pcb)
+        code, _ = chk("--svg", d / "p.svg")
+        res = json.loads((d / "c.json").read_text(encoding="utf-8"))
+        self.assertEqual((code, res["summary"]["pass"], res["summary"]["counts"]["PL-FIXED"]), (0, True, {"pass": 1, "fail": 0}), res)
+        gap = [i for i in res["items"] if i["id"] == "PL-GAP"][0]   # 0.5 이상 1.0 미만: 통과하되 표시
+        self.assertTrue(0.5 <= gap["value"] < 1.0 and gap["below_target"] == 1.0, gap)
+        self.assertEqual(res["summary"]["ratsnest"]["nets"], 1)
+        self.assertIn("C1", (d / "p.svg").read_text(encoding="utf-8"))
+
+        blocks = d / "blocks.yaml"   # C1 패드가 R1 1번 핀에서 2.0mm보다 멀다
+        blocks.write_text("blocks: [{id: b, refs: [R1, C1], place_near: [{part: C1, near: R1.1, why: t}]}]", encoding="utf-8")
+        code, _ = chk("--blocks", blocks)
+        res = json.loads((d / "c.json").read_text(encoding="utf-8"))
+        self.assertEqual((code, [i["id"] for i in res["items"] if not i["pass"]]), (1, ["PL-NEAR"]), res["items"])
+
+        plan.write_text("parts: {R1: {x: 1.0, y: 1.0}}", encoding="utf-8")   # 잠긴 부품은 안 옮긴다
+        code, out = self.run_tool("apply", plan, self.pcb)
+        self.assertEqual((code, out["locked"]), (1, ["R1"]), out)
+
     def test_locked_project_blocks(self):
         (self.pcb.parent / "~t.kicad_pcb.lck").write_text("")
         code, out = self.run_tool("load", self.net, self.pcb)

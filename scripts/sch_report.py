@@ -210,7 +210,8 @@ def _score(checks, codex):
     if codex:
         ag = [codex.get(c.get("id"), {}).get("agree", "not_checked") for c in checks]
         out += (f"<br>Codex 독립 재확인: 동의 {n('agree', ag)}, 일부 불일치 {n('partial', ag)}, 불일치 {n('disagree', ag)}, 확인 못 함 {n('not_checked', ag)}."
-                " 불일치·일부 불일치 항목은 각 블록의 해당 줄에 붉은·노란 표시로 나온다.")
+                " 불일치·일부 불일치 항목은 각 블록의 해당 줄에 붉은·노란 표시로 나오고, 펼치면 Codex의 설명이 있다."
+                " '일부 불일치'에는 값이 다르다는 지적뿐 아니라 '주어진 자료만으로는 확인할 수 없다'는 범위 한계도 들어 있다.")
     return out + "</p></section>"
 
 

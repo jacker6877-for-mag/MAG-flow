@@ -11,7 +11,7 @@
 
 load  : 넷리스트(kicad-cli sch export netlist --format kicadxml)의 풋프린트·넷을 PCB에 올린다.
         이미 있는 부품은 자리를 지키고 넷만 갱신한다. 새 부품은 보드 오른쪽에 줄지어 놓는다.
-fixed : interface.yaml의 외곽·조립 홀·고정 부품을 놓고 잠근다. 부품 번호가 회로도와 다르면 품번으로 잇고,
+fixed : interface.yaml의 외곽·조립 홀·고정 부품을 놓고 잠근다. 풋프린트에 3D 모델 파일이 없으면 기구의 부품 STEP을 단다. 부품 번호가 회로도와 다르면 품번으로 잇고,
         같은 품번이 여럿이면 ambiguous로 알린다(--map <interface 번호>=<회로도 번호>로 정한다).
 좌표  : interface(Y 위 +, 원점 = PCB 좌하단) → KiCad (ORIGIN.x + x, ORIGIN.y − y). 회전은 둘 다 반시계.
         고정 부품의 위치 = 랜드 패턴(패드) 바깥 사각형 중심 (shared/contracts/interface.md).
@@ -189,6 +189,28 @@ def land_xy(fp):
     return back(p.x + ox, p.y - oy)
 
 
+MODEL_DIR = KICAD_PY.parent.parent / "share" / "kicad" / "3dmodels"
+
+
+def link_model(fp, step, root, pcb_dir):
+    """풋프린트에 쓸 수 있는 3D 모델이 없으면 기구의 부품 STEP(interface.yaml의 step)을 단다.
+    기구 STEP의 원점 = 패드 바깥 사각형 중심(shared/contracts/interface.md)이라 그만큼 옮겨 단다."""
+    import os, re
+    for m in fp.Models():
+        f = re.sub(r"\$\{KICAD\d+_3DMODEL_DIR\}", str(MODEL_DIR).replace("\\", "/"), m.m_Filename).replace("${KIPRJMOD}", str(pcb_dir))
+        if any(Path(f).with_suffix(e).exists() for e in (".step", ".stp", ".wrl")):
+            return False
+    if not step or not (root / step).exists():
+        return False
+    cx, cy = pad_center(fp)
+    m = pcbnew.FP_3DMODEL()
+    m.m_Filename = "${KIPRJMOD}/" + os.path.relpath(root / step, pcb_dir).replace("\\", "/")
+    m.m_Offset = pcbnew.VECTOR3D(pcbnew.ToMM(int(cx)), -pcbnew.ToMM(int(cy)), 0)   # 모델 오프셋의 y는 위가 +
+    fp.Models().clear()
+    fp.Add3DModel(m)
+    return True
+
+
 def cmd_fixed(interface, pcb, board_id="main", ref_map=None):
     check_lock(pcb)
     spec = yaml.safe_load(Path(interface).read_text(encoding="utf-8"))
@@ -197,7 +219,8 @@ def cmd_fixed(interface, pcb, board_id="main", ref_map=None):
         raise SystemExit(f"interface.yaml에 보드 {board_id} 없음")
     board = pcbnew.LoadBoard(pcb)
     ref_map = dict(ref_map or {})
-    out = {"outline": 0, "holes": 0, "placed": [], "missing": [], "unsupported": [], "ambiguous": {}, "mpn_mismatch": {}}
+    out = {"outline": 0, "holes": 0, "placed": [], "missing": [], "unsupported": [], "ambiguous": {}, "mpn_mismatch": {}, "models": []}
+    root = Path(interface).resolve().parents[2]   # <P>/01-Case/03-PCB/interface.yaml → <P>
 
     # shortcut: Edge.Cuts 그림을 전부 지우고 다시 그린다. 사용자가 외곽에 손으로 그린 것이 생기면 우리가 그린 것만 지우게 바꾼다
     for d in list(board.GetDrawings()):
@@ -274,6 +297,8 @@ def cmd_fixed(interface, pcb, board_id="main", ref_map=None):
             place(fp, p["x"], p["y"], p.get("rot", 0))
             fp.SetLocked(True)
             out["placed"].append(p["ref"])
+            if link_model(fp, p.get("step"), root, Path(pcb).parent):
+                out["models"].append(p["ref"])
     board.GetDesignSettings().SetAuxOrigin(pt(0, 0))
     pcbnew.SaveBoard(pcb, board)
     print(json.dumps(out, ensure_ascii=False, indent=1))

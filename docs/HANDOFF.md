@@ -206,6 +206,12 @@
    - **구조 결정(사용자 2026-12-15): 회로·PCB를 4개 에이전트로 나눈다** — 회로도 / 회로 검증 / PCB 아트워크 / PCB ERC·DFM 검증. 교차 수정이 있다: PCB에서 배선을 최적화하다가 MCU 핀 배정을 바꾸면 회로도를 다시 고친다. 사용자 스타일은 배선 우선(관련 부품이 놓인 방향의 MCU 핀에 넷을 배정), Node ver2.0을 참고. 풀어야 할 것: 회로도 에이전트와 PCB 에이전트가 같은 KiCad 프로젝트를 동시에 건드리지 않게 하는 방법(제안은 이 날 세션 보고 참고: 게시판 `groups.kicad` 동시 실행 1개 유지 + 핀 교체는 PCB가 `sch.revise` 요청으로만). 설계 인터뷰부터 다시 시작(1차-B 계획의 뼈대)
    - 넘긴 것: `ldo_rail` 부품 값의 데이터시트 근거·비드 품번, MCP 도구 수 줄이기, `sch_check`가 YAML·옵션 오류로 끝나면 이전 결과 파일이 남음, 연습 폴더 `projects/sch-smoke`·`SPIKE-sch-ldo` 정리
    - 아직 안 한 것: 1차-B(보고서 `sch_report.py`, Codex 검토 `codex.sch_review`, `parts_needed` 일괄 승인), 1차-C(배치 `place_check.py`, `pcb.place`, PCB STEP → `mech.fit`)
+1-2b. **PCB 아트워크 에이전트(`pcb`) — 설계서 작성, 사용자 검토 전 (2026-12-17, 브랜치 `pcb-core`)** (설계 `docs/superpowers/specs/2026-12-17-pcb-agent-design.md`)
+   - 인터뷰 결정: 첫 판은 배치까지(배선 없음) / 배선 가능 판정은 간격 + 연결선 지표 / 기준값은 일반 값으로 시작해 피드백으로 고침 / 배치는 블록 덩어리 → 보드의 2단계.
+   - 사용자 방침: 지금은 단계별 개발이라 간소하게 가지만 **PCB 설계는 계속 고도화한다** — 설계서 8장에 판 1~4와 넣는 때, 나중 판을 막지 않는 형식 규칙(기준값은 `shared/pcb/place_limits.yaml` 한 파일 등).
+   - 도구 방향: `scripts/pcb_place.py`(KiCad 파이썬 `pcbnew` 10.0.0, MCP 없이) `load`·`fixed`·`apply`·`check`·`pins`·`draw`. 아직 코드는 없다.
+   - 확인한 것: interview-test `04-Project/interview-test/interview-test.kicad_pcb`는 비어 있음(풋프린트 0개), `pin_candidates.yaml` 없음(→ 핀 재배정은 판 2, `sch` 쪽 일), `kicad-cli`에 회로도→PCB 갱신 명령 없음.
+   - 다음: ① 사용자 설계서 검토·승인 ② 구현 계획 작성 ③ `pcb_place.py load`·`fixed`부터(넷리스트를 `pcbnew`로 PCB에 올릴 수 있는지가 가장 불확실).
 1-3. **모니터링 대시보드 — 구현 완료, master 병합(PR #7), 외부 개방 전 (2026-12-17, 브랜치 `dashboard-core`)** (설계 `docs/superpowers/specs/2026-12-17-dashboard-design.md` — 화면은 14장이 최신, 계획 `docs/superpowers/plans/2026-12-17-dashboard.md`, 사용법 `dashboard/README.md`)
    - 구성: `dashboard/`(표준 라이브러리 HTTPS 서버 `server.py`, 읽기 함수 `data.py`, 화면 `static/`, 시험 `test_dashboard.py` 21개 OK). 읽기 전용, 포트 8443, 자체 서명 HTTPS + 로그인.
    - 지금 화면(사용자 피드백 3차까지 반영): **전체 탭** = 데이터 흐름(게시판 중심 스타 토폴로지, 검증 에이전트는 하위 노드, 흐름 애니메이션, 카드 오른쪽 위에 에이전트별 토큰 원형 그래프) + 옆에 에이전트 목록(이름·개발·동작, 아래 작업 요약) → 누르면 아래에 작업 목록(왼쪽, 최신순)과 작업 세부(오른쪽: 최종 결과물 카드 → 작업명 → 나의 피드백 → 에이전트 작업 내용) + 최근 사건. **git 탭** = 세로 트리 + 날짜별 커밋, 커밋 상세(HANDOFF 변경 제외). 위쪽에 사용량 작은 뷰.

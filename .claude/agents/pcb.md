@@ -56,9 +56,11 @@ tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(
 7. **산출물**:
    - 핀맵 `python scripts/pcb_place.py pinmap <입력 netlist 경로> <MCU 부품 번호> -o <K>/agent/pinmap.yaml` (마지막으로 올린 넷리스트의 핀 배정이다. 5-1에서 재배정했으면 새 넷리스트로 낸다).
    - PCB STEP `kicad-cli pcb export step --drill-origin --subst-models --force -o <T>/<프로젝트명>.step <B>`. 원점은 interface (0,0)이다.
-8. **간섭 검사 요청**: 결과 JSON에 하위 요청을 싣고 `status: waiting`으로 끝낸다:
+8. **간섭 검사 요청** (사용자 규칙 2026-12-18: 작은 부품만 옮겼으면 중간 간섭 검사를 하지 않는다. 간섭 검사는 최종에 한 번):
+   - 이전 배치(요청 시작 때의 보드)와 비교해 자리·회전·면·풋프린트가 바뀐 부품이 **2패드 수동 부품(저항·캐패시터·비드)뿐**이면 `mech.fit`을 요청하지 않는다. 단계 백업(9의 명령) 뒤 `done`, `summary`에 "간섭 검사 생략(작은 부품만 이동: <부품 번호>), 최종 검사에서 확인"이라 적는다.
+   - 그 밖의 부품(IC·커넥터·스위치·LED·인덕터 등)이 바뀌었거나 이 보드의 첫 배치면, 결과 JSON에 하위 요청을 싣고 `status: waiting`으로 끝낸다:
    `requests: [{topic: mech.fit, inputs: [{kind: interface, path: 01-Case/03-PCB/interface.yaml}, {kind: pcb_step, path: 02-PCB/_temp/<req_id>/<프로젝트명>.step}], goal: "배치만 끝난 PCB(배선 없음)의 부품 높이·케이스 간섭 검사"}]`
-9. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 줄의 결과 JSON을 Read한다. `sch.revise` 결과면 5-1의 "이어받으면"으로 간다. `mech.fit` 결과면:
+9. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 줄의 결과 JSON을 Read한다. `sch.revise` 결과면 5-1의 "이어받으면"으로 간다. `mech.fit` 결과면(`cancelled`면 사용자가 중간 검사를 뺀 것이니 간섭 없음과 같이 처리하고 `summary`에 "간섭 검사 생략"이라 적는다):
    - 간섭이 없으면 단계 백업 `python scripts/backup.py backup <P>/02-PCB PCB_place 04-Project/<프로젝트명>` → `done`.
    - 간섭이 있거나 `done`이 아니면 카드 B. PCB를 옮길지 기구를 바꿀지는 사용자가 정한다.
 

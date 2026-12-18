@@ -255,7 +255,9 @@
     - **사용자 결정(12-18 밤)**: 차동쌍–이웃 신호 간격 3W(쌍 안은 90Ω), GNDA는 GND로 합침(`sch.revise` `R-20261218-0009` 실행 중 → 끝나면 새 넷리스트로 `pcb_place.py load`), USB·클록·아날로그는 한 층·나머지는 S06, 전원과 가까우면 항상 GND 실드. 규칙 문서 반영.
     - **추가 결정(12-18 밤)**: 적층 7628 유지, 코덱 AVDD 앞 비드 추가(`parts.select` `R-20261218-0011` 실행 중 → 승인 카드 → `sch.revise`), PCB-S10 문구 보완(`soft-rules.md`). GNDA 합침 `R-20261218-0009`는 검증 fail 0·기존 unknown 2건(V012·V017)으로 보류 닫힘, 넷리스트 `02-PCB/_temp/R-20261218-0009/netlist.xml`(GNDA 0, R401 없음). **보드 `load`는 비드 반영 뒤 한 번에.**
     - **비드 반영·배치 (12-18 23시)**: 사용자 승인 BLM18AG601SN1D + 10uF 추가. `sch.revise` `R-20261218-0014`(B401·C416, 새 넷 VDD_CODEC_A, DVDD는 VDD_AUDIO 유지; fail 0, 기존 unknown 2건 보류 닫힘) → 보드 `load`(백업 `261218_PCB_pre_gnda.zip`) → `pcb.place` `R-20261218-0016` done: L1 0, L2 0(사유 26), 연결선 1623.2mm·교차 348. B401·C416은 옛 R401 자리(핀 11에서 8.07·7.00mm, 사유 통과), R401 풋프린트는 보드 오른쪽 빈 곳(53.5, 31.5)에 남음(not_in_netlist, 지우지 않음 — 사용자 결정 필요). 단계 백업 `261218_PCB_place_3.zip`. `sch`가 이 작업 트리 `shared/kicad/hw_power.kicad_sym`에 VDD_CODEC_A를 추가(미커밋, `sch-pcb-core` 쪽 일).
-    - 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
+    - 12-18 밤: 사용자 지시로 R401 풋프린트를 보드에서 지움(백업 `261218_PCB_pre_R401.zip`, check 통과 부품 154). USB 90Ω = 폭 0.29/간격 0.20 (JLCPCB 계산기, PCB-E21). 계산기와 /impedance 표의 적층 이름이 다름(7628 vs 7628A) — 주문 때 두께 값으로 확인.
+    - 다음: `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계(Freerouting·Java 내려받기 승인 필요). C416(10uF)을 핀 11 쪽으로 당길 수 있는지도 배선 전에.
+    - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.
     - 미확정: USB 90Ω 선폭·간격(0.27/0.20은 자체 계산, JLCPCB 계산기로 확정 필요). 못 연 자료는 규칙 문서 9절.
     - 다음: 위 결정 받기 → 규칙 확정 → `pcb-verify` 자동 검사 항목 추가 → 배선 방식(사용자 답: 중요 넷은 에이전트 + Freerouting + 결과 최적화, 보류 중. Freerouting·Java 내려받기는 승인 필요) 설계.

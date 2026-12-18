@@ -8,7 +8,7 @@
                                     [--placement placement.yaml] [--board main] [--limits <yaml>]
                                     [-o place_check.json] [--svg 배치.svg]
   python scripts/pcb_place.py pinmap <netlist.xml> <MCU 부품 번호> -o <pinmap.yaml>
-  python scripts/pcb_place.py pins <board.kicad_pcb> --candidates <pin_candidates.yaml> [-o pin_proposal.yaml]
+  python scripts/pcb_place.py pins <board.kicad_pcb> --candidates <pin_candidates.yaml> [-o pin_proposal.yaml] [--min-gain 1.0]
 
 load  : 넷리스트(kicad-cli sch export netlist --format kicadxml)의 풋프린트·넷을 PCB에 올린다.
         이미 있는 부품은 자리를 지키고 넷만 갱신한다. 새 부품은 보드 오른쪽에 줄지어 놓는다.
@@ -325,7 +325,7 @@ def cmd_pinmap(netlist, ref, out):
     print(json.dumps({"ref": ref, "pins": len(pins), "out": str(out)}, ensure_ascii=False))
 
 
-def cmd_pins(pcb, cand_path, out_path=None):
+def cmd_pins(pcb, cand_path, out_path=None, min_gain=1.0):
     """핀 재배정 제안 (설계 4분할 7장): 후보 안에서 핀 → 상대 부품 거리 합을 줄이는 이동·맞바꿈"""
     spec = yaml.safe_load(Path(cand_path).read_text(encoding="utf-8"))
     ref = spec["ref"]
@@ -378,7 +378,7 @@ def cmd_pins(pcb, cand_path, out_path=None):
                     gain = cost(net, cur) + cost(other, c) - cost(net, c) - cost(other, cur)
                 else:
                     continue
-                if gain > 0.01:
+                if gain >= min_gain:   # 작은 이득(기본 1mm 미만)으로 회로도를 고치게 하지 않는다
                     owner.pop(cur)
                     if other is not None:
                         owner[cur], pin_of[other] = other, cur
@@ -386,7 +386,7 @@ def cmd_pins(pcb, cand_path, out_path=None):
                     improved = True
     total = lambda m: round(sum(cost(n, m[n]) for n in cands), 2)
     out = {"ref": ref, "board": Path(pcb).name, "candidates": Path(cand_path).name,
-           "sum_before_mm": total(first), "sum_after_mm": total(pin_of), "outside_candidates": outside,
+           "min_gain_mm": min_gain, "sum_before_mm": total(first), "sum_after_mm": total(pin_of), "outside_candidates": outside,
            "proposals": [{"net": n, "from": first[n], "to": pin_of[n],
                           "why": f"상대 부품까지 {cost(n, first[n]):.1f} → {cost(n, pin_of[n]):.1f} mm"}
                          for n in cands if first[n] != pin_of[n]],
@@ -717,7 +717,8 @@ def main(argv):
     elif len(argv) >= 5 and argv[0] == "pinmap" and argv[3] == "-o":
         cmd_pinmap(argv[1], argv[2], argv[4])
     elif len(argv) >= 4 and argv[0] == "pins" and argv[2] == "--candidates":
-        cmd_pins(argv[1], argv[3], argv[argv.index("-o") + 1] if "-o" in argv else None)
+        cmd_pins(argv[1], argv[3], argv[argv.index("-o") + 1] if "-o" in argv else None,
+                 float(argv[argv.index("--min-gain") + 1]) if "--min-gain" in argv else 1.0)
     elif len(argv) >= 2 and argv[0] == "check":
         cmd_check(argv[1], argv)
     else:

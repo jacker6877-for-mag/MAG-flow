@@ -238,7 +238,13 @@
      - 설계서와 다르게 한 것: `silk` 명령은 따로 안 만듦(DRC 실크 항목으로 대신), 직접 읽은 랜드 패턴의 `codex.footprint` 요청은 첫 판에서 뺌(정의에 "Codex 대조 없음" 표기), PCBA 한계 미조회(`assembly: null` → unknown), `critical` 기준은 에이전트가 데이터시트에서 읽음(도구 없음).
      - **아직 안 한 것**: 실제 `claude -p` 무인 실행(정의는 한 번도 돌려 보지 않음), `pcb.md`에 `fab.yaml` 카드·`pcb.verify` 요청 절차(판 3과 함께).
    - **`pcb-verify` 실사용 시험 1 (12-18 15:55~15:59, 4분, 1.43달러)**: 시험 프로젝트 `projects/node-verify-test`(이 작업 트리 안, git 제외)에 Node ver2.0 복사본, 요청 `R-20261218-0001`. 한 번에 `done`, `pcb_verify.py check` 통과, 원본 보드 해시 그대로. 판정 `fail`: pass 2 / fail 7 / unknown 13. fail = 애뉴러 링 16건(U1 0.1474, U13·U14 0.105 < 0.15), 회로 불일치(TP 28/28, 값 6), U1–J2 courtyard 겹침·PTH 4, 실크 글자 0.5mm 32건·실크–패드 3건. unknown 13은 모두 입력이 없어서(fab·spec·blocks·데이터시트·PCBA 한계). 199건 끊김 없음. 못 본 것: 데이터시트가 있는 프로젝트에서의 `footprint`·`critical` 판정, `--reasons` 통과, 왕복(`pcb`가 고쳐 다시 올림).
-   - 다음(pcb-verify): PCBA 한계 조회, `pcb.md`에 `fab.yaml` 카드·`pcb.verify` 요청 절차(판 3), interview-test 배선 뒤 실사용 2.
+   - **핀 재배정 준비 (12-18 저녁, 사용자: "Node 말고 지금 프로젝트로 배선 먼저" → 범위 질문에 "핀 재배정부터", 후보 출처는 "sch에 게시판 요청")**:
+    - `pcb-core`: 후보 파일 형식 초안 `shared/contracts/pcb.md` 4절(`sch.md`로 옮기는 것은 `sch-pcb-core` 일), `pcb` 정의 5-1(pins → `sch.revise` 하위 요청 → 새 넷리스트로 `load`부터 다시), `pins --min-gain`(기본 1mm).
+    - interview-test `R-20261218-0002`(`sch.revise`, 회로도 수정 없이 후보 파일만): `sch`가 `<K>/agent/pin_candidates.yaml` 작성(신호 넷 25: 고정 6, 일반 19 × 후보 30핀) → `sch-verify` 1회차 fail 3(핀 35 IO39 MTCK는 리셋 뒤 약한 풀업 → PWR_CTRL_LED·PWR_CTRL_AUDIO·CHG_CE에 부적합) → `sch`가 35·22를 빼고 2회차에서 핀 항목 V093~V102 모두 pass. 합계 약 14달러. 요청은 핀과 무관한 기존 unknown 3건(V042·V078·V090) 때문에 `needs_approval`로 멈춤(답 안 함).
+    - `pins` 결과(보드 그대로, 읽기만): 거리 합 446.97 → 378.99mm, 제안 17건(`--min-gain 5`면 더 적음). **회로도 반영은 아직 안 함 — 사용자 확인 대기.**
+    - `sch` 정의에는 "후보 파일 내기" 절차가 없다(이번에는 goal 글로 지시). `sch-pcb-core`에서 넣어야 새 프로젝트에서 자동으로 나온다.
+    - 어제부터 떠 있던 실행기(PID 12896, `--agents pcb,mech`)가 새 요청을 `unhandled`로 만들어 종료함(`R-20261218-0001`은 취소).
+  - 다음(pcb-verify): PCBA 한계 조회, `pcb.md`에 `fab.yaml` 카드·`pcb.verify` 요청 절차(판 3), interview-test 배선 뒤 실사용 2.
    - 다음: ① `sch`가 `pin_candidates.yaml`을 내야 실제 재배정 왕복 가능(`sch-pcb-core` 쪽 일, 계약에 형식 추가) → `pcb.md`에 pins·`sch.revise` 절차 넣기 ② `pcb-verify` 설계 ③ 실크 글자 ④ 공용 라이브러리 EC21A STEP ⑤ 배선 뒤 mech.fit 재실행.
    - (이전) 다음: ① `0014` done 확인 ② 남은 L2(C301·R310~R313·코덱 캡)는 판 2 핀 재배정 또는 SW501 courtyard 재검토 ③ U8·J1·U4 모델 ④ 실크 글자 ⑤ 공용 라이브러리 EC21A STEP을 Alps 원본으로 ⑥ 배선 뒤 PCB STEP이 나오면 mech.fit을 구간 측정으로 다시.
    - (이전) 다음: ① `0015` 최종 판정 확인 → `0014` 카드 닫기 ② 남은 L2(C301·R310~R313·코덱 캡)는 판 2 핀 재배정 또는 SW501 courtyard 재검토 ③ U8·J1·U4 모델 ④ 실크 글자.

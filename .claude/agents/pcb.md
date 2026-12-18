@@ -45,13 +45,20 @@ tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(
    - **L1**(`PL-UNPLACED`·`PL-OVERLAP`·`PL-OUTSIDE`·`PL-FIXED`·`PL-KEEPOUT`)은 모두 고친다. L1이 남으면 `done`을 내지 않는다.
    - **L2**(`PL-GAP`·`PL-EDGE`·`PL-NEAR`·`PL-DECAP`·`PL-BLOCK`·`PL-ROT`·`PL-SIDE`)는 고치는 것이 먼저다. 고칠 수 없을 때만 `placement.yaml`의 `deviations`에 `{id, target, reason}`을 적는다(`target`은 check가 낸 글자 그대로). 기구 고정 부품끼리의 `PL-NEAR`는 옮길 수 없으므로 사유에 "기구 고정"이라 적고 `checks[]`에도 싣는다.
    - 통과한 뒤 `kicad-cli pcb render --side top --width 1800 --height 1200 -o <T>/placement.png <B>`를 Read로 보고, 검사가 못 잡는 문제(덩어리 방향이 신호 흐름과 어긋남, 전원 경로가 돌아감, 부품 번호 글자 겹침)가 있으면 고쳐 다시 돌리거나 `checks[]`에 적는다. `PL-BLOCK`은 `place_near` 때문에 다른 블록 IC 옆에 둔 부품이면 그 사유를 적는다.
+5-1. **핀 재배정** (판 2, `<K>/agent/pin_candidates.yaml`이 있고 이 요청에서 아직 한 번도 안 했을 때만. 형식 `shared/contracts/pcb.md` 4절):
+   - `python scripts/pcb_place.py pins <B> --candidates <K>/agent/pin_candidates.yaml -o <T>/pin_proposal.yaml`
+   - `outside_candidates`가 비어 있지 않으면 재배정하지 않고 `checks[]`에 적는다(회로 쪽 후보 파일이 회로도와 어긋남).
+   - `proposals`가 비었으면 7로 간다. 있으면 `<T>/check.json`의 연결선 길이·교차를 `<T>/before_pins.json`으로 적어 두고, 하위 요청을 싣고 `status: waiting`:
+     `requests: [{topic: sch.revise, inputs: [{kind: netlist, path: <입력 netlist 경로>}], goal: "핀 재배정 반영: 02-PCB/_temp/<req_id>/pin_proposal.yaml의 proposals(넷, from 핀, to 핀)를 <MCU 부품 번호>에 그대로 반영한다. 그 밖의 회로는 바꾸지 않는다. 반영 뒤 넷리스트를 내보내 artifacts에 netlist로 싣는다"}]`
+   - 이어받으면: `sch.revise` 결과 JSON의 `artifacts[]`에서 `netlist`를 찾아 2(`load`)부터 그 넷리스트로 다시 한다. 부품 자리는 그대로 둔다(`placement.yaml`은 필요한 곳만 고친다). `check`가 통과하면 연결선 길이·교차의 전후를 `summary`에 적는다. `sch.revise`가 `done`이 아니면 옛 넷리스트 그대로 7로 가고 `checks[]`에 적는다.
+   - 핀 재배정은 요청당 한 번이다. 후보 밖의 핀이 필요하면 제안하지 않고 `checks[]`에 적는다.
 6. **안 들어가면**: 8회 안에 L1을 0으로 못 만들거나 자리가 모자라면 간격을 줄여 끼워 넣지 않는다. 카드 A를 낸다.
 7. **산출물**:
-   - 핀맵 `python scripts/pcb_place.py pinmap <입력 netlist 경로> <MCU 부품 번호> -o <K>/agent/pinmap.yaml` (판 1은 회로도의 핀 배정을 그대로 낸다. 재배정 제안은 하지 않는다).
+   - 핀맵 `python scripts/pcb_place.py pinmap <입력 netlist 경로> <MCU 부품 번호> -o <K>/agent/pinmap.yaml` (마지막으로 올린 넷리스트의 핀 배정이다. 5-1에서 재배정했으면 새 넷리스트로 낸다).
    - PCB STEP `kicad-cli pcb export step --drill-origin --subst-models --force -o <T>/<프로젝트명>.step <B>`. 원점은 interface (0,0)이다.
 8. **간섭 검사 요청**: 결과 JSON에 하위 요청을 싣고 `status: waiting`으로 끝낸다:
    `requests: [{topic: mech.fit, inputs: [{kind: interface, path: 01-Case/03-PCB/interface.yaml}, {kind: pcb_step, path: 02-PCB/_temp/<req_id>/<프로젝트명>.step}], goal: "배치만 끝난 PCB(배선 없음)의 부품 높이·케이스 간섭 검사"}]`
-9. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 줄에서 `mech.fit` 결과 JSON을 Read한다.
+9. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 줄의 결과 JSON을 Read한다. `sch.revise` 결과면 5-1의 "이어받으면"으로 간다. `mech.fit` 결과면:
    - 간섭이 없으면 단계 백업 `python scripts/backup.py backup <P>/02-PCB PCB_place 04-Project/<프로젝트명>` → `done`.
    - 간섭이 있거나 `done`이 아니면 카드 B. PCB를 옮길지 기구를 바꿀지는 사용자가 정한다.
 

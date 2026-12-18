@@ -68,3 +68,34 @@ notes: []
 ## 3. 사유로 통과시키는 것
 
 `placement.yaml`의 `deviations: [{id, target, reason}]`를 그대로 쓴다. `id`는 위반 종류(배치는 `PL-…`, DRC는 KiCad 종류 이름 예: `extra_footprint`, `text_height`), `target`은 도구가 낸 설명에 들어 있는 글자(부품 번호 등). 통과시킬 수 있는 것은 L2와 회로 불일치뿐이다.
+
+## 4. 핀 후보 파일 `pin_candidates.yaml` (초안 — `pcb`가 읽는 형식)
+
+설계: 4분할 `2026-12-15-sch-pcb-4split-design.md` 7장. 만드는 쪽은 `sch`, 대조는 `sch-verify`(핀 후보 대조), 읽는 쪽은 `pcb_place.py pins`.
+이 절은 `pcb-core`에서 쓴 초안이다. `sch` 정의에 "후보 파일 내기" 절차가 들어가면 `shared/contracts/sch.md`로 옮긴다(`sch-pcb-core` 쪽 일).
+
+위치: `<K>/agent/pin_candidates.yaml`
+
+```yaml
+ref: U301                       # MCU 부품 번호
+mpn: ESP32-S3-MINI-1U-N4R2
+source: {doc: "<데이터시트 파일 이름>", sha256: "<PDF sha256>"}
+nets:
+  - net: /MCU/ESP_I2C_SCL       # 넷리스트의 넷 이름 그대로
+    pin: "6"                    # 지금 회로도의 핀 번호 (candidates 안에 있어야 한다)
+    candidates: ["6", "9", "12"]   # 이 넷이 갈 수 있는 핀 번호(패드 번호, 문자열). 지금 핀 포함
+    constraints: ["I2C: 아무 GPIO", "스트래핑 제외"]   # 후보를 그렇게 고른 이유
+    basis: [{page: 11, note: "Table 3 Pin Definitions"}]   # 데이터시트 쪽
+  - net: /MCU/USB_DP
+    pin: "24"
+    candidates: ["24"]          # 후보가 하나면 고정 (USB 전용, 전원, EN, 스트래핑 등)
+    constraints: ["전용: USB D+"]
+    basis: [{page: 11, note: "GPIO20 = USB_D+"}]
+```
+
+규칙:
+- MCU의 신호 넷을 모두 싣는다(전원·GND 제외). 넷리스트에 없는 넷, 보드에 없는 핀 번호를 쓰지 않는다.
+- 후보에는 **비어 있는 핀**(지금 `unconnected-…`)도 넣을 수 있다. 다른 넷이 쓰는 핀도 넣을 수 있다 — `pins`가 두 넷의 후보가 서로 맞을 때만 맞바꾼다.
+- 후보에서 빼는 것: 스트래핑 핀(용도가 스트래핑인 넷만 고정으로), 모듈 내부 플래시·PSRAM이 쓰는 핀, 입력 전용 핀에 출력 넷, 부팅 때 상태가 문제 되는 핀. 근거 없이 넣지 않는다.
+- `pins`는 `ref`, `nets[].net`, `nets[].candidates`만 읽는다. `pin`·`constraints`·`basis`는 `sch-verify`와 사람이 본다.
+- `pcb`는 회로도를 고치지 않는다. `pins`의 `proposals`를 `sch.revise` 요청으로 올린다. `outside_candidates`(지금 핀이 후보 밖)가 있으면 재배정하지 않고 알린다.

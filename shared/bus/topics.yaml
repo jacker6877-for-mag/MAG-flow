@@ -53,8 +53,12 @@ topics:
   pcb.place:               # 부품 배치 (배선 없음) → PCB STEP·핀맵, mech.fit 요청
     owner: pcb
     needs: [netlist, interface]
+  pcb.verify:              # PCB 검증 (읽기 전용, 공정 한계·데이터시트 근거 판정). goal에 보드·blocks·placement·fab 경로
+    owner: pcb-verify
+    needs: [netlist]
+    returns: pcb_verdict_yaml
 # 물린 쌍: 서로 제안을 왕복할 수 있는 에이전트 쌍 (설계 7.2)
-pairs: [[mech, sch], [sch, parts], [sch, fw], [sch, sch-verify], [sch, pcb], [mech, pcb]]
+pairs: [[mech, sch], [sch, parts], [sch, fw], [sch, sch-verify], [sch, pcb], [mech, pcb], [pcb, pcb-verify]]
 limits: {attempt: 3, depth: 3, round_trips: 3}
 # 같은 도구를 쓰는 에이전트끼리는 동시 실행 1개
 groups: {kicad: [sch, pcb], fusion: [mech]}

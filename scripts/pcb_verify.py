@@ -4,6 +4,8 @@
   python scripts/pcb_verify.py drc <board.kicad_pcb> --work <작업 폴더> [--fab <fab.yaml>] [--reasons <placement.yaml>] [-o drc.json]
   python scripts/pcb_verify.py footprint <board.kicad_pcb> --parts <01-Case/03-PCB/parts> [-o footprint.json]
   python scripts/pcb_verify.py measure <board.kicad_pcb> [--nets A,B] [--current NET=암페어,…] [--fab <fab.yaml>] [-o measure.json]
+  python scripts/pcb_verify.py hash <KiCad 프로젝트 폴더>
+  python scripts/pcb_verify.py check <pcb_verdict.yaml> --base <프로젝트 폴더> --project-dir <KiCad 프로젝트 폴더>
 
 rules : shared/pcb/jlcpcb_capability.yaml + 제작 사양(fab.yaml: layers, outer_copper_oz. 없으면 기본 4층 1oz)으로
         KiCad 설계 규칙 파일을 만든다. pcb와 pcb-verify가 같이 쓴다.
@@ -15,6 +17,8 @@ footprint : 보드의 풋프린트 패드를 기구의 <품번>.dims.yaml(데이
         dims가 없는 부품은 no_dims로 낸다(pcb-verify가 데이터시트로 직접 본다). 어긋남이 있으면 종료 1.
 measure : 넷별 최소 선폭·길이·비아 수·레이어. --current를 주면 IPC-2221 식으로 필요한 폭과 비교한다(PCB-S03).
         이름이 _P/_N, +/-, DP/DM으로 끝나는 쌍은 길이 차를 낸다. pcbnew가 필요해 KiCad 파이썬으로 다시 실행한다.
+hash  : KiCad 파일의 {상대 경로: sha256} (sch_verdict.py와 같은 값).
+check : 판정 파일(shared/contracts/pcb.md) 형식·근거·해시 검사. 문제가 없으면 종료 0, 있으면 문장을 내고 1.
 """
 import json
 import math
@@ -230,6 +234,68 @@ def cmd_measure(pcb, nets, currents, fab, out):
     return 1 if any(i.get("pass") is False for i in items) else 0
 
 
+# ---------- 판정 파일 ----------
+
+KINDS = ("drc", "parity", "place", "footprint", "power", "critical", "assembly", "silk")
+NEED_FILES = ("drc", "parity", "place", "power", "assembly", "silk")   # 도구 출력으로 판정하는 항목
+NEED_BASIS = ("critical",)                                             # 데이터시트 쪽으로 판정하는 항목
+
+
+def verdict_problems(v, base, project_dir):
+    """판정 파일의 문제 문장 목록 (없으면 통과)"""
+    sys.path.insert(0, str(Path(__file__).parent))
+    import sch_verdict as SV
+    base, out = Path(base), []
+    for k in ("req_id", "board", "fab", "hashes", "items", "summary", "verdict"):
+        if k not in v:
+            out.append(f"{k} 없음")
+    items = v.get("items") if isinstance(v.get("items"), list) else []
+    for i, it in enumerate(items):
+        tag = f"items[{i}] {it.get('id', '')}"
+        kind, res = it.get("kind"), it.get("result")
+        if kind not in KINDS:
+            out.append(f"{tag}: kind가 {'|'.join(KINDS)}이 아님: {kind!r}")
+        if res not in ("pass", "fail", "unknown"):
+            out.append(f"{tag}: result가 pass|fail|unknown이 아님: {res!r}")
+        if it.get("level") not in ("L1", "L2"):
+            out.append(f"{tag}: level이 L1|L2가 아님")
+        for k in ("target", "expected", "actual"):
+            if res in ("pass", "fail") and not str(it.get(k) or "").strip():
+                out.append(f"{tag}: {k} 비었음")
+        if res == "unknown" and not str(it.get("need") or "").strip():
+            out.append(f"{tag}: unknown인데 need가 비었음")
+        files = it.get("files") or []
+        for f in files:
+            if not (base / f).is_file():
+                out.append(f"{tag}: files의 파일이 없음: {f}")
+        if res in ("pass", "fail"):
+            if kind in NEED_FILES and not files:
+                out.append(f"{tag}: {kind}인데 files가 비었음")
+            basis = it.get("basis") or []
+            if (kind in NEED_BASIS or (kind == "footprint" and not files)) and not basis:
+                out.append(f"{tag}: {kind}인데 basis(데이터시트 쪽)가 비었음")
+            for b in basis:
+                if not (b.get("doc") and SV._page_ok(b.get("page")) and b.get("file") and (base / b["file"]).is_file()):
+                    out.append(f"{tag}: basis가 온전하지 않음(doc·page·실제 file): {b}")
+        if it.get("level") == "L1" and res == "pass" and it.get("waived"):
+            out.append(f"{tag}: L1은 사유로 통과시킬 수 없음")
+    n = {r: sum(1 for it in items if it.get("result") == r) for r in ("pass", "fail", "unknown")}
+    if v.get("summary") != n:
+        out.append(f"summary가 항목 수와 다름: {v.get('summary')} ≠ {n}")
+    want = "fail" if n["fail"] or n["unknown"] or not items else "pass"
+    if v.get("verdict") != want:
+        out.append(f"verdict가 {want}여야 함")
+    missing = [k for k in KINDS if not any(it.get("kind") == k for it in items)]
+    if missing:
+        out.append("항목이 없는 kind: " + ", ".join(missing) + " (볼 것이 없으면 unknown + need로 적는다)")
+    h = v.get("hashes") or {}
+    if not h.get("before") or h.get("before") != h.get("after"):
+        out.append("검증 중 파일이 바뀜: hashes.before ≠ after (또는 비었음)")
+    elif project_dir and SV.hashes(project_dir) != h["after"]:
+        out.append("검증 뒤 디스크의 파일이 after와 다름")
+    return out
+
+
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")   # Windows 기본(cp949)으로 내면 받는 쪽이 못 읽는다
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d
@@ -243,6 +309,14 @@ def main(argv):
     elif argv[:1] == ["measure"] and len(argv) >= 2:
         cur = {k: float(v) for k, v in (kv.rsplit("=", 1) for kv in (opt("--current") or "").split(",") if kv)}
         sys.exit(cmd_measure(argv[1], set(filter(None, (opt("--nets") or "").split(","))), cur, opt("--fab"), opt("-o")))
+    elif argv[:1] == ["hash"] and len(argv) == 2:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import sch_verdict
+        print(json.dumps(sch_verdict.hashes(argv[1]), ensure_ascii=False, indent=1))
+    elif argv[:1] == ["check"] and len(argv) >= 4 and "--base" in argv:
+        probs = verdict_problems(yaml.safe_load(Path(argv[1]).read_text(encoding="utf-8")) or {}, opt("--base"), opt("--project-dir"))
+        print(json.dumps({"ok": not probs, "problems": probs}, ensure_ascii=False, indent=1))
+        sys.exit(1 if probs else 0)
     else:
         sys.exit(__doc__)
 

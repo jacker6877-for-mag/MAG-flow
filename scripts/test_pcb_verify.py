@@ -72,6 +72,32 @@ class PcbVerifyTest(unittest.TestCase):
             self.assertEqual((code, out["nets"][0]["min_width"], out["nets"][0]["pass"]), (1, 0.05, False), out)
             self.assertAlmostEqual(out["nets"][0]["need_width"], 0.3, delta=0.02)
 
+    def test_verdict_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "k").mkdir()
+            (d / "k" / "t.kicad_pcb").write_text("x", encoding="utf-8")
+            (d / "drc.json").write_text("{}", encoding="utf-8")
+            h = self.run_tool("hash", d / "k")[1]
+            item = lambda kind, **kw: {"id": kind, "kind": kind, "level": "L1", "target": "t", "expected": "e", "actual": "a",
+                                       "result": "pass", "files": ["drc.json"], **kw}
+            kinds = ("drc", "parity", "place", "footprint", "power", "assembly", "silk")
+            v = {"req_id": "R", "board": "k/t.kicad_pcb", "fab": {}, "hashes": {"before": h, "after": h},
+                 "items": [item(k) for k in kinds] + [item("critical", result="unknown", need="USB 설계 지침", files=[])],
+                 "summary": {"pass": 7, "fail": 0, "unknown": 1}, "verdict": "fail"}
+            f = d / "v.yaml"
+            f.write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8")   # JSON은 YAML이기도 하다
+            code, out = self.run_tool("check", f, "--base", d, "--project-dir", d / "k")
+            self.assertEqual((code, out["problems"]), (0, []), out)
+
+            v["items"][0]["files"] = []                       # 도구 항목인데 근거 파일 없음
+            v["items"][7] = item("critical", files=[])        # 데이터시트 항목인데 쪽 없음
+            v["summary"], v["verdict"] = {"pass": 8, "fail": 0, "unknown": 0}, "pass"
+            (d / "k" / "t.kicad_pcb").write_text("y", encoding="utf-8")   # 검증 뒤 파일이 바뀜
+            f.write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8")
+            code, out = self.run_tool("check", f, "--base", d, "--project-dir", d / "k")
+            self.assertEqual((code, len(out["problems"])), (1, 3), out)
+
 
 if __name__ == "__main__":
     unittest.main()

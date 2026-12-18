@@ -17,7 +17,7 @@ import yaml  # noqa: E402
 import bus_core  # noqa: E402
 from test_fixtures_parts import BASE, approved  # noqa: E402
 
-AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "pcb", "parts", "bom", "fw", "codex", "user"}
+AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "pcb", "pcb-verify", "parts", "bom", "fw", "codex", "user"}
 
 
 class RegistryTest(unittest.TestCase):
@@ -39,7 +39,8 @@ class RegistryTest(unittest.TestCase):
     def test_pairs(self):
         self.assertEqual(set(self.reg["pairs"]), {
             frozenset({"mech", "sch"}), frozenset({"sch", "parts"}), frozenset({"sch", "fw"}),
-            frozenset({"sch", "sch-verify"}), frozenset({"sch", "pcb"}), frozenset({"mech", "pcb"})})
+            frozenset({"sch", "sch-verify"}), frozenset({"sch", "pcb"}), frozenset({"mech", "pcb"}),
+            frozenset({"pcb", "pcb-verify"})})
 
     def test_owners_valid(self):
         for name, t in self.reg["topics"].items():
@@ -111,6 +112,13 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(self.reg["stages"]["pcb"]["owner"], "pcb")
         self.assertEqual(ag["mcp_config"], "")
         self.assertIn("Bash(python scripts/pcb_place.py:*)", ag["allowed_tools"])
+
+    def test_pcb_verify_registered(self):
+        t, ag = self.reg["topics"]["pcb.verify"], self.reg["agents"]["pcb-verify"]
+        self.assertEqual(t, {"owner": "pcb-verify", "needs": ["netlist"], "returns": "pcb_verdict_yaml"})
+        self.assertNotIn("pcb-verify", self.reg["groups"]["kicad"])   # 읽기만 한다
+        self.assertNotIn("Edit", ag["tools"])
+        self.assertIn("Bash(python scripts/pcb_verify.py:*)", ag["allowed_tools"])
 
     def test_sch_verify_registered(self):
         t, ag = self.reg["topics"]["sch.verify"], self.reg["agents"]["sch-verify"]

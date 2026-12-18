@@ -33,6 +33,12 @@ agents:
     allowed_tools: ["Bash(python scripts/pcb_place.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(kicad-cli:*)"]
     mcp_config: ""
     setting_sources: "project,local"
+  pcb-verify:  # PCB 검증: KiCad 파일은 읽기만 (Edit·MCP 없음), 판정은 pcb_verdict.yaml (설계 2026-12-18)
+    model: opus
+    tools: [Read, Write, Grep, Glob, Bash]
+    allowed_tools: ["Bash(python scripts/pcb_verify.py:*)", "Bash(python scripts/pcb_place.py check:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(kicad-cli:*)"]
+    mcp_config: ""
+    setting_sources: "project,local"
   mech:
     model: opus
     tools: [Read, Write, Grep, Glob, Bash]

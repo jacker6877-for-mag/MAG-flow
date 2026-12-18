@@ -237,7 +237,8 @@
      - interview-test 풋프린트 대조(dims 있는 24개 중 3개 어긋남): U301 열패드 61번 1.2 vs dims 0.6(S2 풋프린트를 S3에 씀, 이미 알던 것), SW501 패드 1.6 vs dims 1.0, U4 패드 x −1.1·폭 0.75 vs TI 랜드 패턴 −1.05·0.5(KiCad 표준 풋프린트가 더 김). 판정은 에이전트가 데이터시트로.
      - 설계서와 다르게 한 것: `silk` 명령은 따로 안 만듦(DRC 실크 항목으로 대신), 직접 읽은 랜드 패턴의 `codex.footprint` 요청은 첫 판에서 뺌(정의에 "Codex 대조 없음" 표기), PCBA 한계 미조회(`assembly: null` → unknown), `critical` 기준은 에이전트가 데이터시트에서 읽음(도구 없음).
      - **아직 안 한 것**: 실제 `claude -p` 무인 실행(정의는 한 번도 돌려 보지 않음), `pcb.md`에 `fab.yaml` 카드·`pcb.verify` 요청 절차(판 3과 함께).
-   - 다음(pcb-verify): 실사용 1 — Node ver2.0 복사본을 프로젝트 폴더 꼴로 만들어 `pcb.verify` 무인 실행(비용 승인 뒤). PCBA 한계 조회.
+   - **`pcb-verify` 실사용 시험 1 (12-18 15:55~15:59, 4분, 1.43달러)**: 시험 프로젝트 `projects/node-verify-test`(이 작업 트리 안, git 제외)에 Node ver2.0 복사본, 요청 `R-20261218-0001`. 한 번에 `done`, `pcb_verify.py check` 통과, 원본 보드 해시 그대로. 판정 `fail`: pass 2 / fail 7 / unknown 13. fail = 애뉴러 링 16건(U1 0.1474, U13·U14 0.105 < 0.15), 회로 불일치(TP 28/28, 값 6), U1–J2 courtyard 겹침·PTH 4, 실크 글자 0.5mm 32건·실크–패드 3건. unknown 13은 모두 입력이 없어서(fab·spec·blocks·데이터시트·PCBA 한계). 199건 끊김 없음. 못 본 것: 데이터시트가 있는 프로젝트에서의 `footprint`·`critical` 판정, `--reasons` 통과, 왕복(`pcb`가 고쳐 다시 올림).
+   - 다음(pcb-verify): PCBA 한계 조회, `pcb.md`에 `fab.yaml` 카드·`pcb.verify` 요청 절차(판 3), interview-test 배선 뒤 실사용 2.
    - 다음: ① `sch`가 `pin_candidates.yaml`을 내야 실제 재배정 왕복 가능(`sch-pcb-core` 쪽 일, 계약에 형식 추가) → `pcb.md`에 pins·`sch.revise` 절차 넣기 ② `pcb-verify` 설계 ③ 실크 글자 ④ 공용 라이브러리 EC21A STEP ⑤ 배선 뒤 mech.fit 재실행.
    - (이전) 다음: ① `0014` done 확인 ② 남은 L2(C301·R310~R313·코덱 캡)는 판 2 핀 재배정 또는 SW501 courtyard 재검토 ③ U8·J1·U4 모델 ④ 실크 글자 ⑤ 공용 라이브러리 EC21A STEP을 Alps 원본으로 ⑥ 배선 뒤 PCB STEP이 나오면 mech.fit을 구간 측정으로 다시.
    - (이전) 다음: ① `0015` 최종 판정 확인 → `0014` 카드 닫기 ② 남은 L2(C301·R310~R313·코덱 캡)는 판 2 핀 재배정 또는 SW501 courtyard 재검토 ③ U8·J1·U4 모델 ④ 실크 글자.

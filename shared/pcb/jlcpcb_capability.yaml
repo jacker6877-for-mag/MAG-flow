@@ -40,6 +40,8 @@ common:
   silk_to_pad: 0.15          # Legend: Pad To Silkscreen
 user_hard:
   zone_to_edge: 0.3          # PCB-H05 GND Pour는 Outline에서 0.3mm 이상 (rules/soft-rules.md)
+power:
+  temp_rise_c: 10            # PCB-S03 전원 선폭 계산(IPC-2221)의 허용 온도 상승. 시작값, 사용자 피드백으로 고친다
 assembly:                    # PCBA 한계: 아직 조회하지 않음 (https://jlcpcb.com/capabilities/pcb-assembly-capabilities)
   part_to_part: null
   part_to_edge: null

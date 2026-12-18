@@ -20,6 +20,13 @@ for (x0, y0), (x1, y1) in (((0, 0), (20, 0)), ((20, 0), (20, 20)), ((20, 20), (0
 for w, y in ((0.05, 10), (0.2, 0.25)):
     t = pcbnew.PCB_TRACK(b); t.SetLayer(pcbnew.F_Cu); t.SetWidth(mm(w))
     t.SetStart(pcbnew.VECTOR2I(mm(5), mm(y))); t.SetEnd(pcbnew.VECTOR2I(mm(15), mm(y))); b.Add(t)
+f = pcbnew.FOOTPRINT(b); f.SetReference("U1"); f.SetValue("PARTX"); f.SetPosition(pcbnew.VECTOR2I(mm(10), mm(15)))
+for name, x in (("1", -1.0), ("2", 1.0)):
+    p = pcbnew.PAD(f); p.SetNumber(name); p.SetAttribute(pcbnew.PAD_ATTRIB_SMD); p.SetShape(pcbnew.F_Cu, pcbnew.PAD_SHAPE_RECT)
+    p.SetSize(pcbnew.F_Cu, pcbnew.VECTOR2I(mm(0.6), mm(1.0))); p.SetLayerSet(pcbnew.PAD.SMDMask()); f.Add(p)
+    p.SetFPRelativePosition(pcbnew.VECTOR2I(mm(x), 0))
+f.SetOrientationDegrees(90)   # 패드를 단 뒤에 돌려야 패드도 같이 돈다
+b.Add(f)
 pcbnew.SaveBoard(sys.argv[1], b)"""
 
 
@@ -48,6 +55,22 @@ class PcbVerifyTest(unittest.TestCase):
             self.assertEqual((types.get("track_width"), types.get("copper_edge_clearance")), ("L1", "L1"), out)
             self.assertEqual(pcb.read_bytes(), before)                     # 원본은 그대로
             self.assertFalse((d / "p" / "t.kicad_dru").exists())           # 규칙 파일은 복사본에만
+
+            # 풋프린트 대조: 90도 돌려 놓은 부품도 풋프린트 좌표로 비교한다. 패드 폭이 다르면 실패
+            dims = d / "PARTX.dims.yaml"
+            pads = "pads: [{name: '1', x: -1.0, y: 0, w: %s, h: 1.0}, {name: '2', x: 1.0, y: 0, w: 0.6, h: 1.0}]"
+            dims.write_text(pads % 0.6, encoding="utf-8")
+            code, out = self.run_tool("footprint", pcb, "--parts", d)
+            self.assertEqual((code, out["items"][0]["same"]), (0, 2), out)
+            dims.write_text(pads % 0.4, encoding="utf-8")
+            code, out = self.run_tool("footprint", pcb, "--parts", d)
+            self.assertEqual(code, 1)   # 랜드 패턴 중심으로 맞춰 비교하므로 x도 같이 어긋난다
+            self.assertIn({"pad": "1", "key": "w", "board": 0.6, "dims": 0.4}, out["items"][0]["mismatch"], out)
+
+            # 전원 선폭: 1A는 외층 1oz·10도에서 약 0.3mm가 필요하다. 0.2mm 선은 실패, 0.1A면 통과
+            code, out = self.run_tool("measure", pcb, "--current", "=1")
+            self.assertEqual((code, out["nets"][0]["min_width"], out["nets"][0]["pass"]), (1, 0.05, False), out)
+            self.assertAlmostEqual(out["nets"][0]["need_width"], 0.3, delta=0.02)
 
 
 if __name__ == "__main__":

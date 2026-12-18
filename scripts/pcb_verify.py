@@ -1,14 +1,24 @@
 """PCB 검증 도구 (pcb-verify 에이전트). 설계: docs/superpowers/specs/2026-12-18-pcb-verify-design.md
 
   python scripts/pcb_verify.py rules [<fab.yaml>] -o <이름.kicad_dru> [--capability <yaml>]
-  python scripts/pcb_verify.py drc <board.kicad_pcb> --work <작업 폴더> [--fab <fab.yaml>] [-o drc.json]
+  python scripts/pcb_verify.py drc <board.kicad_pcb> --work <작업 폴더> [--fab <fab.yaml>] [--reasons <placement.yaml>] [-o drc.json]
+  python scripts/pcb_verify.py footprint <board.kicad_pcb> --parts <01-Case/03-PCB/parts> [-o footprint.json]
+  python scripts/pcb_verify.py measure <board.kicad_pcb> [--nets A,B] [--current NET=암페어,…] [--fab <fab.yaml>] [-o measure.json]
 
 rules : shared/pcb/jlcpcb_capability.yaml + 제작 사양(fab.yaml: layers, outer_copper_oz. 없으면 기본 4층 1oz)으로
         KiCad 설계 규칙 파일을 만든다. pcb와 pcb-verify가 같이 쓴다.
 drc   : 프로젝트 폴더를 <작업 폴더>/drc/에 복사하고, 복사본에 위 규칙 파일을 붙여 kicad-cli DRC를 돌린다.
         원본은 읽기만 한다. 위반을 종류별로 세어 JSON으로 낸다. 실크·글자는 L2, 라이브러리 비교는 정보, 나머지는 L1. L1이 없으면 종료 0, 있으면 1.
+        실크 규칙은 사용자가 넣은 글자·그림에만 건다(풋프린트 안의 실크는 KiCad 표준이 0.1이라 뺀다, 사용자 결정 2026-12-18).
+        --reasons의 deviations[{id: <위반 종류>, target: <설명에 든 글자>, reason}]에 사유가 있는 회로 불일치·L2는 waived로 센다.
+footprint : 보드의 풋프린트 패드를 기구의 <품번>.dims.yaml(데이터시트 랜드 패턴)과 대조한다. 품번 = 풋프린트 Value.
+        dims가 없는 부품은 no_dims로 낸다(pcb-verify가 데이터시트로 직접 본다). 어긋남이 있으면 종료 1.
+measure : 넷별 최소 선폭·길이·비아 수·레이어. --current를 주면 IPC-2221 식으로 필요한 폭과 비교한다(PCB-S03).
+        이름이 _P/_N, +/-, DP/DM으로 끝나는 쌍은 길이 차를 낸다. pcbnew가 필요해 KiCad 파이썬으로 다시 실행한다.
 """
 import json
+import math
+import re
 import shutil
 import subprocess
 import sys
@@ -36,9 +46,9 @@ RULES = [
     ("pad hole to hole", "pad_hole_to_hole", "A.Type == 'pad' && B.Type == 'pad'", "hole_to_hole"),
     ("hole to track", "via_hole_to_track", None, "hole_clearance"),
     ("pth hole to track", "pth_hole_to_track", "A.Type == 'pad' && A.Pad_Type == 'Through-hole'", "hole_clearance"),
-    ("silk to pad", "silk_to_pad", "A.Layer == '?.Silkscreen' && B.Type == 'pad'", "silk_clearance"),
-    ("silk text height", "silk_height", "A.Layer == '?.Silkscreen'", "text_height"),
-    ("silk text thickness", "silk_line", "A.Layer == '?.Silkscreen'", "text_thickness"),
+    ("silk to pad", "silk_to_pad", "A.Layer == '?.Silkscreen' && !A.memberOfFootprint('*') && B.Type == 'pad'", "silk_clearance"),
+    ("silk text height", "silk_height", "A.Layer == '?.Silkscreen' && !A.memberOfFootprint('*')", "text_height"),
+    ("silk text thickness", "silk_line", "A.Layer == '?.Silkscreen' && !A.memberOfFootprint('*')", "text_thickness"),
 ]
 
 
@@ -75,7 +85,7 @@ def cmd_rules(fab, out, capability):
     print(json.dumps({"out": str(out), "profile": key, "rules": text.count("(rule ")}, ensure_ascii=False))
 
 
-def cmd_drc(pcb, work, fab, out):
+def cmd_drc(pcb, work, fab, out, reasons=None):
     pcb = Path(pcb)
     dst = Path(work) / "drc"
     shutil.copytree(pcb.parent, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*-backups", "~*", "*.lck", "_*"))
@@ -87,21 +97,137 @@ def cmd_drc(pcb, work, fab, out):
     if not raw.exists():
         raise SystemExit("kicad-cli DRC 실패: " + (r.stdout + r.stderr)[-800:])
     d = json.loads(raw.read_text(encoding="utf-8"))
-    count = {}
+    dev = (yaml.safe_load(Path(reasons).read_text(encoding="utf-8")) or {}).get("deviations") or [] if reasons else []
+    count, l1 = {}, []
     for sec in ("violations", "unconnected_items", "schematic_parity"):
         for v in d.get(sec) or []:
-            k = (sec, v.get("type", ""), v.get("severity", ""))
+            t = v.get("type", "")
+            text = v.get("description", "") + " " + " ".join(i.get("description", "") for i in v.get("items") or [])
+            lv = level(t)
+            if (sec == "schematic_parity" or lv == "L2") and any(x.get("id") == t and str(x.get("target")) in text and x.get("reason") for x in dev):
+                lv = "waived"   # 공정 한계(L1 위반)는 사유로 통과시키지 않는다
+            if lv == "L1":
+                l1.append({"section": sec, "type": t, "text": text[:240]})
+            k = (sec, t, v.get("severity", ""), lv)
             count[k] = count.get(k, 0) + 1
     res = {"board": pcb.name, "profile": key, "raw": str(raw), "kicad": d.get("kicad_version"),
            "total": {sec: len(d.get(sec) or []) for sec in ("violations", "unconnected_items", "schematic_parity")},
-           "by_type": [{"section": s, "type": t, "severity": sv, "level": level(t), "count": n}
-                       for (s, t, sv), n in sorted(count.items(), key=lambda x: -x[1])],
+           "by_type": [{"section": s, "type": t, "severity": sv, "level": lv, "count": n}
+                       for (s, t, sv, lv), n in sorted(count.items(), key=lambda x: -x[1])],
+           "l1": l1[:200],
            "log": (r.stdout + r.stderr).strip()[-600:]}
-    res["levels"] = {lv: sum(b["count"] for b in res["by_type"] if b["level"] == lv) for lv in ("L1", "L2", "info")}
+    res["levels"] = {lv: sum(b["count"] for b in res["by_type"] if b["level"] == lv) for lv in ("L1", "L2", "waived", "info")}
     if out:
         Path(out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(res, ensure_ascii=False, indent=1))
     return 1 if res["levels"]["L1"] else 0
+
+
+# ---------- footprint ----------
+
+def board_footprints(pcb):
+    """보드 파일에서 풋프린트별 {ref, value, fpid, pads}. 패드는 풋프린트 좌표(Y 위 +, 풋프린트 회전을 뺀 값)"""
+    sys.path.insert(0, str(Path(__file__).parent))
+    import footprint as F
+    out = []
+    for n in F._sexpr(Path(pcb).read_text(encoding="utf-8"))[1:]:
+        if not (isinstance(n, list) and n and n[0] == "footprint"):
+            continue
+        prop = {q[1].strip('"'): q[2].strip('"') for q in n if isinstance(q, list) and q[0] == "property" and len(q) > 2}
+        at = F._get(n, "at")
+        rot = float(at[3]) if at and len(at) > 3 else 0.0
+        pads = []
+        for q in F._all(n, "pad"):
+            p = F._pad(q)
+            p["name"], p["rot"] = str(p["name"]).strip('"'), (p["rot"] - rot) % 360
+            p["custom"] = q[3] == "custom"   # 사용자 정의 모양은 size가 기준 도형 크기라 w·h를 비교하지 않는다
+            if p["name"]:
+                pads.append(p)
+        out.append({"ref": prop.get("Reference", ""), "value": prop.get("Value", ""), "fpid": str(n[1]).strip('"'), "pads": pads})
+    return out, F
+
+
+def cmd_footprint(pcb, parts_dir, out):
+    fps, F = board_footprints(pcb)
+    res = {"board": Path(pcb).name, "items": [], "no_dims": []}
+    for f in fps:
+        dims = Path(parts_dir) / f"{f['value']}.dims.yaml"
+        if not dims.exists() or not f["pads"]:
+            res["no_dims"].append({"ref": f["ref"], "value": f["value"], "footprint": f["fpid"]})
+            continue
+        d = yaml.safe_load(dims.read_text(encoding="utf-8"))
+        want = [{**q, "name": str(q["name"])} for q in d.get("pads") or []]
+        df = F.diff(f["pads"], want)
+        extra = sorted({q["name"] for q in want if q["name"]} - {q["name"] for q in f["pads"]})   # dims에만 있는 패드
+        custom = {q["name"] for q in f["pads"] if q["custom"]}
+        df["mismatch"] = [m for m in df["mismatch"] if not (m["name"] in custom and m["key"] in ("w", "h"))]
+        codex = dims.with_name(f"{f['value']}.fp_diff.json")
+        res["items"].append({"ref": f["ref"], "mpn": f["value"], "footprint": f["fpid"], "dims": dims.name,
+                             "dims_source": (d.get("source") or {}).get("kind"), "codex_checked": codex.exists(),
+                             "same": df["same"], "custom_pads": sorted(custom), "missing_in_dims": df["missing"], "missing_on_board": extra,
+                             "mismatch": [{"pad": m["name"], "key": m["key"], "board": m["ours"], "dims": m["codex"]} for m in df["mismatch"]],
+                             "pass": not (df["mismatch"] or df["missing"] or extra)})
+    res["summary"] = {"checked": len(res["items"]), "fail": sum(not i["pass"] for i in res["items"]), "no_dims": len(res["no_dims"])}
+    if out:
+        Path(out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(res, ensure_ascii=False, indent=1))
+    return 1 if res["summary"]["fail"] else 0
+
+
+# ---------- measure ----------
+
+def ipc2221_width(amps, oz=1.0, temp_rise=10.0, inner=False):
+    """IPC-2221: I = k · ΔT^0.44 · A^0.725 (A mil², k 외층 0.048 / 내층 0.024) → 필요한 선폭 mm"""
+    area = (amps / ((0.024 if inner else 0.048) * temp_rise ** 0.44)) ** (1 / 0.725)
+    return area / (1.378 * oz) * 0.0254
+
+
+def cmd_measure(pcb, nets, currents, fab, out):
+    try:
+        import pcbnew
+    except ImportError:   # 일반 파이썬이면 KiCad에 딸린 파이썬으로 다시 실행
+        kp = KICAD_CLI.with_name("python.exe")
+        return subprocess.run([str(kp), __file__, *sys.argv[1:]]).returncode
+    cap = yaml.safe_load(CAPABILITY.read_text(encoding="utf-8"))
+    f = {**cap["defaults"], **(yaml.safe_load(Path(fab).read_text(encoding="utf-8")) if fab else {})}
+    board = pcbnew.LoadBoard(str(pcb))
+    rows = {}
+    for t in board.GetTracks():
+        r = rows.setdefault(t.GetNetname(), {"min_width": None, "length": 0.0, "vias": 0, "layers": set(), "inner": False})
+        if t.Type() == pcbnew.PCB_VIA_T:
+            r["vias"] += 1
+            continue
+        w = pcbnew.ToMM(t.GetWidth())
+        r["min_width"] = w if r["min_width"] is None else min(r["min_width"], w)
+        r["length"] += pcbnew.ToMM(t.GetLength())
+        r["layers"].add(board.GetLayerName(t.GetLayer()))
+        r["inner"] |= t.GetLayer() not in (pcbnew.F_Cu, pcbnew.B_Cu)
+    items = []
+    for net, r in sorted(rows.items()):
+        if nets and net not in nets and net not in currents:
+            continue
+        it = {"net": net, "min_width": r["min_width"], "length": round(r["length"], 2), "vias": r["vias"], "layers": sorted(r["layers"])}
+        if net in currents:
+            oz = f["inner_copper_oz"] if r["inner"] else f["outer_copper_oz"]
+            need = ipc2221_width(currents[net], oz, cap["power"]["temp_rise_c"], r["inner"])
+            it.update(current_a=currents[net], need_width=round(need, 3), copper_oz=oz, inner=r["inner"],
+                      **{"pass": r["min_width"] is not None and r["min_width"] >= need})
+        items.append(it)
+    for net in currents:
+        if net not in rows:   # 배선이 없는 전원 넷(Pour로만 이었거나 미배선)은 폭을 잴 수 없다
+            items.append({"net": net, "current_a": currents[net], "min_width": None, "pass": None, "note": "선(track) 없음"})
+    pairs = []
+    for net in rows:
+        m = re.match(r"(.*?)(_P|\+|DP)$", net)
+        other = m and next((m.group(1) + s for s in ("_N", "-", "DM") if m.group(1) + s in rows), None)
+        if other:
+            pairs.append({"p": net, "n": other, "length_p": round(rows[net]["length"], 2), "length_n": round(rows[other]["length"], 2),
+                          "skew": round(abs(rows[net]["length"] - rows[other]["length"]), 2)})
+    res = {"board": Path(pcb).name, "temp_rise_c": cap["power"]["temp_rise_c"], "nets": items, "pairs": pairs}
+    if out:
+        Path(out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(res, ensure_ascii=False, indent=1))
+    return 1 if any(i.get("pass") is False for i in items) else 0
 
 
 def main(argv):
@@ -111,7 +237,12 @@ def main(argv):
         fab = argv[1] if len(argv) > 1 and not argv[1].startswith("-") else None
         cmd_rules(fab, opt("-o"), opt("--capability", CAPABILITY))
     elif argv[:1] == ["drc"] and len(argv) >= 4 and "--work" in argv:
-        sys.exit(cmd_drc(argv[1], opt("--work"), opt("--fab"), opt("-o")))
+        sys.exit(cmd_drc(argv[1], opt("--work"), opt("--fab"), opt("-o"), opt("--reasons")))
+    elif argv[:1] == ["footprint"] and len(argv) >= 4 and "--parts" in argv:
+        sys.exit(cmd_footprint(argv[1], opt("--parts"), opt("-o")))
+    elif argv[:1] == ["measure"] and len(argv) >= 2:
+        cur = {k: float(v) for k, v in (kv.rsplit("=", 1) for kv in (opt("--current") or "").split(",") if kv)}
+        sys.exit(cmd_measure(argv[1], set(filter(None, (opt("--nets") or "").split(","))), cur, opt("--fab"), opt("-o")))
     else:
         sys.exit(__doc__)
 

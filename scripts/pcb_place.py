@@ -8,6 +8,7 @@
                                     [--placement placement.yaml] [--board main] [--limits <yaml>]
                                     [-o place_check.json] [--svg 배치.svg]
   python scripts/pcb_place.py pinmap <netlist.xml> <MCU 부품 번호> -o <pinmap.yaml>
+  python scripts/pcb_place.py pins <board.kicad_pcb> --candidates <pin_candidates.yaml> [-o pin_proposal.yaml]
 
 load  : 넷리스트(kicad-cli sch export netlist --format kicadxml)의 풋프린트·넷을 PCB에 올린다.
         이미 있는 부품은 자리를 지키고 넷만 갱신한다. 새 부품은 보드 오른쪽에 줄지어 놓는다.
@@ -20,6 +21,8 @@ check : 배치 검사(겹침·외곽·고정 부품 대조·금지 영역 L1, �
         부품 간 0.5mm는 둘 다 큰 부품(패드 3개 이상·홀)이고 다른 블록일 때만, 나머지는 겹치지만 않으면 통과.
         --placement의 deviations에 사유가 적힌 L2 위반은 통과로 친다. 기준값은
         shared/pcb/place_limits.yaml. 통과하면 종료 코드 0, 아니면 1. --svg로 배치 그림(위반은 빨강).
+pins  : 핀 재배정 제안. pin_candidates.yaml({ref, nets: [{net, candidates: [핀 번호…]}]})의 후보 안에서
+        핀 → 상대 부품 거리 합이 줄어드는 자리 바꿈만 낸다. 보드도 회로도도 고치지 않는다(반영은 sch.revise 요청).
 결과는 JSON으로 출력한다. 잠금 파일(~*.lck)이 있으면 쓰지 않고 종료 코드 2.
 """
 import json
@@ -299,6 +302,10 @@ def cmd_fixed(interface, pcb, board_id="main", ref_map=None):
             out["placed"].append(p["ref"])
             if link_model(fp, p.get("step"), root, Path(pcb).parent):
                 out["models"].append(p["ref"])
+    # 자유 부품: 3D 모델 파일이 없으면 기구가 만든 parts/<품번>.step을 단다 (interface.yaml에 없는 부품, 예: LDO)
+    for ref, fp in fps.items():
+        if ref not in out["models"] and link_model(fp, f"01-Case/03-PCB/parts/{fp.GetValue()}.step", root, Path(pcb).parent):
+            out["models"].append(ref)
     board.GetDesignSettings().SetAuxOrigin(pt(0, 0))
     pcbnew.SaveBoard(pcb, board)
     print(json.dumps(out, ensure_ascii=False, indent=1))
@@ -316,6 +323,77 @@ def cmd_pinmap(netlist, ref, out):
     pins.sort(key=lambda p: (len(p["pin"]), p["pin"]))
     Path(out).write_text(yaml.safe_dump({"ref": ref, "source": Path(netlist).name, "pins": pins}, allow_unicode=True, sort_keys=False), encoding="utf-8")
     print(json.dumps({"ref": ref, "pins": len(pins), "out": str(out)}, ensure_ascii=False))
+
+
+def cmd_pins(pcb, cand_path, out_path=None):
+    """핀 재배정 제안 (설계 4분할 7장): 후보 안에서 핀 → 상대 부품 거리 합을 줄이는 이동·맞바꿈"""
+    spec = yaml.safe_load(Path(cand_path).read_text(encoding="utf-8"))
+    ref = spec["ref"]
+    _, parts = snapshot(pcbnew.LoadBoard(str(pcb)))
+    if ref not in parts:
+        raise SystemExit(f"보드에 {ref} 없음")
+    live = lambda n: bool(n) and not n.startswith("unconnected-")
+    pad_xy = {num: (x, y) for num, x, y, _ in parts[ref]["pads"]}
+    owner = {num: net for num, _, _, net in parts[ref]["pads"] if live(net)}   # 핀 → 넷
+    by_net = {}
+    for r, p in parts.items():
+        for _, x, y, net in p["pads"]:
+            by_net.setdefault(net, []).append((r, x, y))
+
+    def targets(net):
+        pts = [t for t in by_net.get(net, []) if t[0] != ref]
+        if len(pts) == 1 and len(parts[pts[0][0]]["pads"]) == 2:
+            # 직렬 저항은 핀을 따라 옮겨질 부품이라 그 너머를 본다. 너머가 전원처럼 넓은 넷(패드 5개 이상)이면 그대로 둔다
+            r = pts[0][0]
+            far = [t for _, _, _, n in parts[r]["pads"] if n != net and live(n) for t in by_net[n] if t[0] not in (r, ref)]
+            if 0 < len(far) <= 4:
+                pts = far
+        return [(x, y) for _, x, y in pts]
+
+    cands, outside = {}, []
+    for n in spec.get("nets") or []:
+        c = [str(x) for x in n.get("candidates") or [] if str(x) in pad_xy]
+        cur = next((k for k, v in owner.items() if v == n["net"]), None)
+        if cur is None:
+            continue
+        if cur not in c:
+            outside.append({"net": n["net"], "pin": cur})   # 지금 핀이 후보 밖: 건드리지 않고 알린다
+        elif len(c) > 1:
+            cands[n["net"]] = c
+    tg = {net: targets(net) for net in cands}
+    cost = lambda net, pin: min((math.dist(pad_xy[pin], t) for t in tg[net]), default=0.0)
+    pin_of = {net: next(k for k, v in owner.items() if v == net) for net in cands}
+    first = dict(pin_of)
+    improved = True
+    while improved:   # 합이 매번 줄어드니 끝난다
+        improved = False
+        for net, cs in cands.items():
+            for c in cs:
+                cur, other = pin_of[net], owner.get(c)
+                if c == cur:
+                    continue
+                if other is None:
+                    gain = cost(net, cur) - cost(net, c)
+                elif other in cands and cur in cands[other]:
+                    gain = cost(net, cur) + cost(other, c) - cost(net, c) - cost(other, cur)
+                else:
+                    continue
+                if gain > 0.01:
+                    owner.pop(cur)
+                    if other is not None:
+                        owner[cur], pin_of[other] = other, cur
+                    owner[c], pin_of[net] = net, c
+                    improved = True
+    total = lambda m: round(sum(cost(n, m[n]) for n in cands), 2)
+    out = {"ref": ref, "board": Path(pcb).name, "candidates": Path(cand_path).name,
+           "sum_before_mm": total(first), "sum_after_mm": total(pin_of), "outside_candidates": outside,
+           "proposals": [{"net": n, "from": first[n], "to": pin_of[n],
+                          "why": f"상대 부품까지 {cost(n, first[n]):.1f} → {cost(n, pin_of[n]):.1f} mm"}
+                         for n in cands if first[n] != pin_of[n]],
+           "note": "거리 합만 본 제안이다. 반영 뒤 다시 배치하고 check의 연결선 지표로 전후를 비교한다"}
+    if out_path:
+        Path(out_path).write_text(yaml.safe_dump(out, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    print(json.dumps(out, ensure_ascii=False, indent=1))
 
 
 # ---------- apply ----------
@@ -638,6 +716,8 @@ def main(argv):
         cmd_apply(argv[1], argv[2])
     elif len(argv) >= 5 and argv[0] == "pinmap" and argv[3] == "-o":
         cmd_pinmap(argv[1], argv[2], argv[4])
+    elif len(argv) >= 4 and argv[0] == "pins" and argv[2] == "--candidates":
+        cmd_pins(argv[1], argv[3], argv[argv.index("-o") + 1] if "-o" in argv else None)
     elif len(argv) >= 2 and argv[0] == "check":
         cmd_check(argv[1], argv)
     else:

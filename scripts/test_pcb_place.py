@@ -143,6 +143,18 @@ class PcbPlaceTest(unittest.TestCase):
         code, out = self.run_tool("pinmap", self.net, "C1", "-o", d / "pinmap.yaml")
         self.assertEqual((code, out["pins"]), (0, 2), out)
 
+        # 핀 재배정: R1(10, 5, 세로)의 두 핀이 후보. C1이 위에 있을 때와 아래에 있을 때 중 한 번만 옮기자고 한다
+        cand = d / "pin_candidates.yaml"
+        cand.write_text("ref: R1\nnets: [{net: N1, candidates: [1, 2]}]", encoding="utf-8")
+        n = []
+        for y in (9.0, 1.0):
+            plan.write_text("parts: {C1: {x: 10.0, y: %s, rot: 0}}" % y, encoding="utf-8")
+            self.run_tool("apply", plan, self.pcb)
+            code, out = self.run_tool("pins", self.pcb, "--candidates", cand)
+            n.append(len(out["proposals"]))
+            self.assertLessEqual(out["sum_after_mm"], out["sum_before_mm"])
+        self.assertEqual(sorted(n), [0, 1], n)
+
         plan.write_text("parts: {R1: {x: 1.0, y: 1.0}}", encoding="utf-8")   # 잠긴 부품은 안 옮긴다
         code, out = self.run_tool("apply", plan, self.pcb)
         self.assertEqual((code, out["locked"]), (1, ["R1"]), out)

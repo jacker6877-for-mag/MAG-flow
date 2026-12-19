@@ -1,16 +1,20 @@
 """PCB 배선 도구 (pcb 에이전트). 규칙: rules/pcb-emc-rules.md, 방식: 단계별 Freerouting + 에이전트 수정 (사용자 결정 2026-12-19)
 
   python scripts/pcb_route.py setup  <board.kicad_pcb> --fab <fab.yaml> --routing <routing.yaml>
-  python scripts/pcb_route.py route  <board.kicad_pcb> --routing <routing.yaml> --work <폴더> --stage <n> [--passes 30]
+  python scripts/pcb_route.py route  <board.kicad_pcb> --routing <routing.yaml> --work <폴더> --stage <n> [--passes 30] [--unlock]
   python scripts/pcb_route.py status <board.kicad_pcb>
+  python scripts/pcb_route.py edit   <board.kicad_pcb> <edits.json> --work <폴더>
 
 setup : 보드를 fab.yaml의 층수로 바꾸고, stackup이 gnd인 내층을 전원면 + GND Zone으로 만들고, Pour–외곽 이격을 넣고,
         routing.yaml의 넷 클래스를 .kicad_pro에 쓴다. 다시 돌려도 Zone은 늘지 않는다.
 route : routing.yaml에서 stage ≤ n인 넷만 남긴 DSN을 만들어 Freerouting을 돌리고 결과를 보드에 가져온 뒤 모든 배선을 잠근다.
         앞 단계의 배선은 잠겨 있어(protect) 다음 단계가 건드리지 않는다. stage가 없는 넷은 마지막 단계에 들어간다.
+        --unlock: 기존 배선의 잠금을 풀고 이어서 배선한다(남은 미배선 줄이기, 끝나도 잠그지 않음).
 status: 층별 배선 수·비아 수·미연결 수. 내층에 배선이 있으면 종료 코드 1.
 주의  : 클래스 clearance는 패드에도 적용된다. 키우면 좁은 핀에서 못 빠져나온다(0.3 → 클록 15/18 미배선, 2026-12-19 시험).
         자동 배선에서는 간격을 최소값으로 통일하고 3W·전원 이격은 배선 뒤 검사 + 에이전트 수정으로 맞춘다.
+edit  : 에이전트 수정. edits.json은 [{del: {net, box:[x0,y0,x1,y1], layer?}}, {track: {net, layer, width, pts:[[x,y],...]}}, {via: {net, at:[x,y]}}] (mm).
+        del은 양 끝이 box 안에 있는 그 넷의 배선·비아를 지운다. 적용 뒤 Zone을 채우고 DRC를 돌려 미연결·간격·단락을 출력한다.
 routing.yaml: {default: {width, clearance}, classes: [{name, stage, width, clearance, nets: [...], dp_width, dp_gap}]}
 결과는 JSON으로 출력한다. 보드 백업은 부르는 쪽이 먼저 한다(scripts/backup.py). 잠금 파일(~*.lck)이 있으면 쓰지 않고 종료 코드 2.
 """
@@ -125,7 +129,7 @@ def keep_nets(dsn, keep):
     return "\n".join(out) + "\n"
 
 
-def cmd_route(pcb, routing, work, stage, passes):
+def cmd_route(pcb, routing, work, stage, passes, unlock=False):
     check_lock(pcb)
     if not FREEROUTING.exists():
         sys.exit("Freerouting이 없음: " + str(FREEROUTING))
@@ -133,6 +137,8 @@ def cmd_route(pcb, routing, work, stage, passes):
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     b = pcbnew.LoadBoard(str(pcb))
+    for t in b.GetTracks() if unlock else []:  # 잠금을 풀면 Freerouting이 기존 배선을 뜯어 고치며 이어서 배선한다
+        t.SetLocked(False)
     last = max([c.get("stage", 0) for c in rt.get("classes") or []] + [0]) + 1
     later = {net for c in rt.get("classes") or [] if c.get("stage", last) > stage for net in c["nets"]}
     names = {p.GetNetname() for fp in b.GetFootprints() for p in fp.Pads()} - {""}
@@ -151,7 +157,7 @@ def cmd_route(pcb, routing, work, stage, passes):
     if not pcbnew.ImportSpecctraSES(b, str(ses)):
         sys.exit("SES 가져오기 실패")
     for t in b.GetTracks():
-        t.SetLocked(True)
+        t.SetLocked(not unlock)
     pcbnew.SaveBoard(str(pcb), b)
     text = log.read_text(encoding="utf-8", errors="replace")
     m = re.findall(r"Auto-routing stage completed.*?\((\d+) unrouted and (\d+) violations\)", text)
@@ -161,12 +167,55 @@ def cmd_route(pcb, routing, work, stage, passes):
     print(json.dumps(res, ensure_ascii=False, indent=1))
 
 
+KICAD_CLI = KICAD_PY.with_name("kicad-cli.exe")
+
+
+def cmd_edit(pcb, edits, work):
+    check_lock(pcb)
+    b = pcbnew.LoadBoard(str(pcb))
+    net = lambda n: b.FindNet(n) or sys.exit("넷 없음: " + n)
+    pt = lambda xy: pcbnew.VECTOR2I(pcbnew.FromMM(xy[0]), pcbnew.FromMM(xy[1]))
+    ds = b.GetDesignSettings()
+    for e in json.loads(Path(edits).read_text(encoding="utf-8")):
+        if "del" in e:
+            d = e["del"]; x0, y0, x1, y1 = d["box"]
+            inb = lambda p: x0 <= pcbnew.ToMM(p.x) <= x1 and y0 <= pcbnew.ToMM(p.y) <= y1
+            for t in list(b.GetTracks()):
+                if t.GetNetname() == d["net"] and inb(t.GetStart()) and inb(t.GetEnd()) and \
+                        (t.GetClass() == "PCB_VIA" or "layer" not in d or b.GetLayerName(t.GetLayer()) == d["layer"]):
+                    b.Remove(t)
+        elif "track" in e:
+            d = e["track"]
+            for a, c in zip(d["pts"], d["pts"][1:]):
+                t = pcbnew.PCB_TRACK(b)
+                t.SetStart(pt(a)); t.SetEnd(pt(c)); t.SetWidth(pcbnew.FromMM(d["width"]))
+                t.SetLayer(b.GetLayerID(d["layer"])); t.SetNet(net(d["net"])); b.Add(t)
+        elif "via" in e:
+            d = e["via"]; v = pcbnew.PCB_VIA(b)
+            v.SetPosition(pt(d["at"])); v.SetNet(net(d["net"])); v.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
+            v.SetWidth(pcbnew.F_Cu, ds.GetCurrentViaSize()); v.SetDrill(ds.GetCurrentViaDrill()); b.Add(v)
+        else:
+            sys.exit("모르는 수정: " + str(e))
+    pcbnew.SaveBoard(str(pcb), b)
+    out = Path(work) / "drc.json"
+    subprocess.run([str(KICAD_CLI), "pcb", "drc", "--refill-zones", "--save-board", "--format", "json", "--severity-all",
+                    "-o", str(out), str(pcb)], capture_output=True)
+    d = json.loads(out.read_text(encoding="utf-8"))
+    show = lambda x: " | ".join(i["description"] + str(i["pos"]) for i in x["items"])
+    bad = [v for v in d["violations"] if v["type"] in ("clearance", "shorting_items", "tracks_crossing", "hole_clearance",
+                                                         "copper_edge_clearance", "track_dangling", "via_dangling")]
+    print(json.dumps({"unconnected": [show(x) for x in d.get("unconnected_items", [])],
+                      "copper": [v["type"] + ": " + show(v) for v in bad]}, ensure_ascii=False, indent=1))
+
+
 def main(argv):
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d
     if len(argv) >= 2 and argv[0] == "setup" and "--fab" in argv and "--routing" in argv:
         cmd_setup(argv[1], opt("--fab"), opt("--routing"))
     elif len(argv) >= 2 and argv[0] == "route" and all(k in argv for k in ("--routing", "--work", "--stage")):
-        cmd_route(argv[1], opt("--routing"), opt("--work"), int(opt("--stage")), int(opt("--passes", 30)))
+        cmd_route(argv[1], opt("--routing"), opt("--work"), int(opt("--stage")), int(opt("--passes", 30)), "--unlock" in argv)
+    elif len(argv) >= 3 and argv[0] == "edit" and "--work" in argv:
+        cmd_edit(argv[1], argv[2], opt("--work"))
     elif len(argv) >= 2 and argv[0] == "status":
         s = status(pcbnew.LoadBoard(argv[1]))
         print(json.dumps(s, ensure_ascii=False))

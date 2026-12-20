@@ -206,6 +206,8 @@ def cmd_edit(pcb, edits, work):
             v.SetWidth(pcbnew.F_Cu, ds.GetCurrentViaSize()); v.SetDrill(ds.GetCurrentViaDrill()); b.Add(v)
         else:
             sys.exit("모르는 수정: " + str(e))
+    # 새 배선이 다른 넷과 단락되면 SaveBoard가 그 덩어리에 붙은 비아의 넷을 바꿔 저장한다(확인 2026-12-21).
+    # 출력에 shorting_items가 있으면 그 파일은 버리고 깨끗한 사본에서 다시 적용한다.
     pcbnew.SaveBoard(str(pcb), b)
     out = Path(work) / "drc.json"
     subprocess.run([str(KICAD_CLI), "pcb", "drc", "--refill-zones", "--save-board", "--format", "json", "--severity-all",

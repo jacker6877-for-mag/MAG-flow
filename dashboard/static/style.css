@@ -7,7 +7,7 @@
   --bg: #000; --card: #1c1c1e; --raised: #2c2c2e; --seg: #636366;
   --fill: rgba(120, 120, 128, .24); --fill-2: rgba(120, 120, 128, .36);
   --fg: #fff; --muted: rgba(235, 235, 245, .6); --sep: rgba(84, 84, 88, .65);
-  --accent: #0974df; --accent-text: #3f9eff;
+  --accent: #0974df; --accent-text: #3f9eff; --on-accent: #fff;
   --ok: #30d158; --warn: #ff9f0a; --info: #64d2ff; --danger: #ff6961;
   --bar: rgba(22, 22, 24, .72);
   --shadow: none;
@@ -37,7 +37,7 @@ button, select, input { font: inherit; color: inherit; min-height: var(--ctl); b
 button { cursor: pointer; transition: background .15s, opacity .15s; }
 button:hover { background: var(--fill-2); }
 button:active { opacity: .7; }
-button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover { background: var(--accent); filter: brightness(1.08); }
 button.ghost { background: transparent; color: var(--accent-text); }
 button.ghost:hover { background: var(--fill); }
@@ -124,7 +124,7 @@ svg .spoke.on { stroke: var(--muted); stroke-opacity: .55; }
 svg .node rect { fill: var(--raised); stroke: var(--sep); stroke-width: 1; rx: 12px; }
 svg .node[class*=" s-"] rect { stroke: currentColor; stroke-width: 1.5; }
 svg .node.hub circle { fill: var(--accent); stroke: color-mix(in srgb, var(--accent) 30%, transparent); stroke-width: 10; }
-svg .node.hub text { fill: #fff; }
+svg .node.hub text { fill: var(--on-accent); }
 svg .node.off { opacity: .45; }
 svg .node.off rect { stroke-dasharray: 4 3; }
 svg .node.sel rect { stroke: var(--accent-text); stroke-width: 3; }
@@ -133,7 +133,7 @@ svg .node:focus-visible { outline: none; }
 svg .node:focus-visible rect { stroke: var(--accent-text); stroke-width: 3; }
 svg .node .nm { font-weight: 600; font-size: 13px; }
 svg .node .sub { fill: var(--muted); font-size: 11px; }
-svg .node.hub .sub { fill: #fff; }
+svg .node.hub .sub { fill: var(--on-accent); }
 svg .dot { fill: var(--accent-text); opacity: .7; }
 svg .dot.live { fill: var(--ok); opacity: 1; }
 .legend-line { margin: 8px 0 0; }
@@ -246,3 +246,73 @@ body.login { display: grid; place-items: center; min-height: 100vh; }
   .grow { grid-template-columns: 96px 44px minmax(0, 1fr); }
   .grow .hide-s { display: none; }
 }
+
+/* ── 디자인 시안 (비교용, 사용자가 하나를 고르면 나머지는 지운다) ─────────────
+   taste 스킬(design-taste-frontend)의 대시보드 방향 3가지. 구조는 같고 색·모양·글자만 다르다.
+   머리 부분의 "디자인" 고르기(app.js THEMES)가 <html data-theme>을 바꾼다. 값이 없으면 위의 기본(Apple 방식). */
+
+/* A 계기판 (telemetry): 신호가 먼저, 값은 정확하게. 흑연색 바탕, 가는 선, 평평한 면, 구리색 강조 */
+:root[data-theme="a"] {
+  --bg: #0e0f10; --card: #151618; --raised: #1c1e20; --seg: #2a2c2f;
+  --fill: rgba(255, 255, 255, .05); --fill-2: rgba(255, 255, 255, .1);
+  --fg: #ecedee; --muted: #9a9ea3; --sep: #2b2e31;
+  --accent: #a8541f; --accent-text: #e59a63; --on-accent: #fff;
+  --ok: #5fcf80; --warn: #e6b450; --info: #7cc4e8; --danger: #f2776c;
+  --bar: #0e0f10; --r-sm: 3px; --r-md: 4px; --r-lg: 6px;
+}
+[data-theme="a"] body { font-size: 14px; }
+[data-theme="a"] .card { border: 1px solid var(--sep); }
+[data-theme="a"] .top { -webkit-backdrop-filter: none; backdrop-filter: none; }
+[data-theme="a"] h2 { font-size: 15px; font-weight: 600; letter-spacing: 0; }
+[data-theme="a"] .tabs { background: none; border-bottom: 1px solid var(--sep); border-radius: 0; width: auto; margin: 12px 20px 0; padding: 0; gap: 0; }
+[data-theme="a"] .tabs a { border-radius: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; min-width: 72px; }
+[data-theme="a"] .tabs a[aria-current] { background: none; box-shadow: none; border-color: var(--accent-text); }
+[data-theme="a"] .badge { background: none; padding: 0; font-weight: 400; }
+[data-theme="a"] .arow .nm { font-size: 14px; }
+[data-theme="a"] .arow[aria-pressed="true"], [data-theme="a"] .trow[aria-pressed="true"] { background: var(--fill-2); box-shadow: inset 2px 0 var(--accent-text); }
+[data-theme="a"] .art, [data-theme="a"] .task .fb { border: 1px solid var(--sep); background: none; }
+[data-theme="a"] svg .node rect { rx: 3px; }
+[data-theme="a"] svg .node .sub, [data-theme="a"] .row .mono { font-family: var(--mono); }
+[data-theme="a"] dialog { border: 1px solid var(--sep); border-radius: 6px; }
+
+/* B 기판 (directory): 목록 옆에 기록. 솔더 마스크 짙은 녹색 바탕, 금 패드색 강조, 선택은 왼쪽 띠와 굵은 글자 */
+:root[data-theme="b"] {
+  --bg: #0a110f; --card: #101a17; --raised: #17241f; --seg: #24362f;
+  --fill: rgba(190, 230, 210, .06); --fill-2: rgba(190, 230, 210, .12);
+  --fg: #e8efe9; --muted: #93a79d; --sep: #22332c;
+  --accent: #c9a646; --accent-text: #d9b95c; --on-accent: #17130a;
+  --ok: #6fd69a; --warn: #f0b860; --info: #86c9e0; --danger: #f08878;
+  --bar: rgba(10, 17, 15, .82); --r-sm: 6px; --r-md: 8px; --r-lg: 10px;
+}
+[data-theme="b"] .card { border: 1px solid var(--sep); }
+[data-theme="b"] h2 { font-weight: 650; }
+[data-theme="b"] .tabs a[aria-current] { color: var(--accent-text); }
+[data-theme="b"] .arow[aria-pressed="true"], [data-theme="b"] .trow[aria-pressed="true"] { background: var(--fill-2); box-shadow: inset 3px 0 var(--accent); font-weight: 600; }
+[data-theme="b"] svg .spoke.on { stroke: var(--accent); stroke-opacity: .45; }
+[data-theme="b"] svg .dot { fill: var(--accent-text); }
+[data-theme="b"] .lg { background: var(--accent-text); }
+[data-theme="b"] .lg.live { background: var(--ok); }
+[data-theme="b"] svg .node rect { rx: 6px; }
+[data-theme="b"] .task h3 { color: var(--accent-text); }
+
+/* C 작업대 (inspector): 고른 것 옆에 도구. 따뜻한 먹색 바탕, 종이색 글자, 크고 넉넉한 글과 둥근 면, 강철색 강조 */
+:root[data-theme="c"] {
+  --bg: #171614; --card: #211f1c; --raised: #2b2925; --seg: #45413a;
+  --fill: rgba(255, 244, 225, .06); --fill-2: rgba(255, 244, 225, .12);
+  --fg: #f2eee7; --muted: #aaa397; --sep: #38342e;
+  --accent: #2f6a9c; --accent-text: #8fbde0; --on-accent: #fff;
+  --ok: #7fcf8f; --warn: #e9b765; --info: #8fbde0; --danger: #ee8274;
+  --bar: rgba(23, 22, 20, .8); --r-sm: 10px; --r-md: 12px; --r-lg: 18px;
+}
+[data-theme="c"] body { font-size: 16px; line-height: 1.55; }
+[data-theme="c"] h2 { font-size: 22px; margin-top: 34px; }
+[data-theme="c"] .card { padding: 18px; }
+[data-theme="c"] .tabs, [data-theme="c"] .tabs a { border-radius: 999px; }
+[data-theme="c"] .arow { font-size: 14px; padding: 12px; }
+[data-theme="c"] .arow .nm { font-size: 16px; }
+[data-theme="c"] .row { font-size: 14px; min-height: 48px; }
+[data-theme="c"] .task p { font-size: 15px; }
+[data-theme="c"] .art { font-size: 14px; }
+[data-theme="c"] svg .node rect { rx: 16px; }
+[data-theme="c"] dialog { border-radius: 22px; }
+@media (max-width: 599px) { [data-theme="c"] dialog { border-radius: 0; } }

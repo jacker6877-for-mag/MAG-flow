@@ -27,12 +27,6 @@ const CHILD = { 'sch-verify': 'sch', 'pcb-verify': 'pcb' };  // 한 에이전트
 // 시스템 색 순서 (초록·파랑·주황·보라·분홍·청록·남색·갈색이 앞 8개: git 가지 색으로 쓴다)
 const COLORS = ['#30D158', '#0A84FF', '#FF9F0A', '#BF5AF2', '#FF375F', '#40C8E0', '#5E5CE6', '#AC8E68', '#FFD60A', '#63E6E2', '#8E8E93'];
 const LIVE = ['open', 'claimed', 'running', 'waiting', 'needs_approval'];
-// 디자인 시안 고르기 (비교용. 하나로 정하면 이 묶음과 style.css의 시안을 지운다)
-const THEMES = { '': '기본', a: 'A 계기판', b: 'B 기판', c: 'C 작업대' };
-try { document.documentElement.dataset.theme = localStorage.theme || ''; } catch (e) { /* 저장소를 못 쓰면 기본 */ }
-document.querySelector('.top form').before(h('select', { id: 'theme', 'aria-label': '디자인 시안',
-  onchange: e => { document.documentElement.dataset.theme = e.target.value; try { localStorage.theme = e.target.value; } catch (x) { /* 고른 것만 적용 */ } } },
-  Object.entries(THEMES).map(([k, v]) => h('option', { value: k, selected: k === (document.documentElement.dataset.theme || '') ? '' : null }, v))));
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const NARROW = matchMedia('(max-width: 599px)');  // 휴대폰·접은 폴드. style.css의 좁은 화면 기준과 같은 값
 NARROW.addEventListener('change', () => S.state && renderFlow());  // 폴드를 펴고 접을 때 그림 배치를 바꾼다

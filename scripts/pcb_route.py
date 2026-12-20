@@ -13,8 +13,8 @@ route : routing.yaml에서 stage ≤ n인 넷만 남긴 DSN을 만들어 Freerou
 status: 층별 배선 수·비아 수·미연결 수. 내층에 배선이 있으면 종료 코드 1.
 주의  : 클래스 clearance는 패드에도 적용된다. 키우면 좁은 핀에서 못 빠져나온다(0.3 → 클록 15/18 미배선, 2026-12-19 시험).
         자동 배선에서는 간격을 최소값으로 통일하고 3W·전원 이격은 배선 뒤 검사 + 에이전트 수정으로 맞춘다.
-edit  : 에이전트 수정. edits.json은 [{del: {net, box:[x0,y0,x1,y1], layer?}}, {track: {net, layer, width, pts:[[x,y],...]}}, {via: {net, at:[x,y]}}] (mm).
-        del은 양 끝이 box 안에 있는 그 넷의 배선·비아를 지운다. 적용 뒤 Zone을 채우고 DRC를 돌려 미연결·간격·단락을 출력한다.
+edit  : 에이전트 수정. edits.json은 [{move: {ref, dx, dy, rot}}, {del: {net|"*", box:[x0,y0,x1,y1], layer?, touch?}}, {track: {net, layer, width, pts:[[x,y],...]}}, {via: {net, at:[x,y]}}] (mm).
+        del은 양 끝이 box 안에 있는(touch면 한 끝이라도) 그 넷의 배선·비아를 지운다. 적용 뒤 Zone을 채우고 DRC를 돌려 미연결·간격·단락을 출력한다.
 routing.yaml: {default: {width, clearance}, classes: [{name, stage, width, clearance, nets: [...], dp_width, dp_gap}]}
 결과는 JSON으로 출력한다. 보드 백업은 부르는 쪽이 먼저 한다(scripts/backup.py). 잠금 파일(~*.lck)이 있으면 쓰지 않고 종료 코드 2.
 """
@@ -176,14 +176,22 @@ def cmd_edit(pcb, edits, work):
     net = lambda n: b.FindNet(n) or sys.exit("넷 없음: " + n)
     pt = lambda xy: pcbnew.VECTOR2I(pcbnew.FromMM(xy[0]), pcbnew.FromMM(xy[1]))
     ds = b.GetDesignSettings()
+    mm = pcbnew.ToMM  # 보드를 고친 뒤에는 pcbnew 객체 읽기가 깨질 수 있어, 지울 후보는 먼저 값으로 떠 둔다
+    tracks = [(t, mm(t.GetStart().x), mm(t.GetStart().y), mm(t.GetEnd().x), mm(t.GetEnd().y), t.GetNetname(),
+               None if t.GetClass() == "PCB_VIA" else b.GetLayerName(t.GetLayer())) for t in b.GetTracks()]
     for e in json.loads(Path(edits).read_text(encoding="utf-8")):
         if "del" in e:
             d = e["del"]; x0, y0, x1, y1 = d["box"]
-            inb = lambda p: x0 <= pcbnew.ToMM(p.x) <= x1 and y0 <= pcbnew.ToMM(p.y) <= y1
-            for t in list(b.GetTracks()):
-                if t.GetNetname() == d["net"] and inb(t.GetStart()) and inb(t.GetEnd()) and \
-                        (t.GetClass() == "PCB_VIA" or "layer" not in d or b.GetLayerName(t.GetLayer()) == d["layer"]):
-                    b.Remove(t)
+            for r in list(tracks):
+                t, sx, sy, ex, ey, name, layer = r
+                a, c = x0 <= sx <= x1 and y0 <= sy <= y1, x0 <= ex <= x1 and y0 <= ey <= y1
+                if d["net"] in ("*", name) and ((a or c) if d.get("touch") else (a and c)) and \
+                        (layer is None or "layer" not in d or layer == d["layer"]):
+                    b.Remove(t); tracks.remove(r)
+        elif "move" in e:  # 작은 부품(R·C·비드)을 조금 옮기거나 돌린다. 붙어 있던 배선은 del로 따로 지운다.
+            d = e["move"]; fp = b.FindFootprintByReference(d["ref"]) or sys.exit("부품 없음: " + d["ref"])
+            fp.SetPosition(fp.GetPosition() + pt([d.get("dx", 0), d.get("dy", 0)]))
+            fp.SetOrientationDegrees(fp.GetOrientationDegrees() + d.get("rot", 0))
         elif "track" in e:
             d = e["track"]
             for a, c in zip(d["pts"], d["pts"][1:]):
@@ -203,7 +211,7 @@ def cmd_edit(pcb, edits, work):
     d = json.loads(out.read_text(encoding="utf-8"))
     show = lambda x: " | ".join(i["description"] + str(i["pos"]) for i in x["items"])
     bad = [v for v in d["violations"] if v["type"] in ("clearance", "shorting_items", "tracks_crossing", "hole_clearance",
-                                                         "copper_edge_clearance", "track_dangling", "via_dangling")]
+                                                         "copper_edge_clearance", "courtyards_overlap", "solder_mask_bridge")]
     print(json.dumps({"unconnected": [show(x) for x in d.get("unconnected_items", [])],
                       "copper": [v["type"] + ": " + show(v) for v in bad]}, ensure_ascii=False, indent=1))
 

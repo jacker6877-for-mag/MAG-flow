@@ -179,7 +179,8 @@ def cmd_edit(pcb, edits, work):
     mm = pcbnew.ToMM  # 보드를 고친 뒤에는 pcbnew 객체 읽기가 깨질 수 있어, 지울 후보는 먼저 값으로 떠 둔다
     tracks = [(t, mm(t.GetStart().x), mm(t.GetStart().y), mm(t.GetEnd().x), mm(t.GetEnd().y), t.GetNetname(),
                None if t.GetClass() == "PCB_VIA" else b.GetLayerName(t.GetLayer())) for t in b.GetTracks()]
-    for e in json.loads(Path(edits).read_text(encoding="utf-8")):
+    ops = json.loads(Path(edits).read_text(encoding="utf-8"))
+    for e in sorted(ops, key=lambda e: "move" not in e):  # move를 먼저: 배선을 지운(Remove) 뒤에는 부품 읽기도 깨진다
         if "del" in e:
             d = e["del"]; x0, y0, x1, y1 = d["box"]
             for r in list(tracks):
@@ -188,7 +189,7 @@ def cmd_edit(pcb, edits, work):
                 if d["net"] in ("*", name) and ((a or c) if d.get("touch") else (a and c)) and \
                         (layer is None or "layer" not in d or layer == d["layer"]):
                     b.Remove(t); tracks.remove(r)
-        elif "move" in e:  # 작은 부품(R·C·비드)을 조금 옮기거나 돌린다. 붙어 있던 배선은 del로 따로 지운다.
+        elif "move" in e:  # 작은 부품(R·C·비드)을 조금 옮기거나 돌린다. 붙어 있던 배선은 del로 따로 지운다. 적힌 순서와 상관없이 move가 먼저 적용된다.
             d = e["move"]; fp = b.FindFootprintByReference(d["ref"]) or sys.exit("부품 없음: " + d["ref"])
             fp.SetPosition(fp.GetPosition() + pt([d.get("dx", 0), d.get("dy", 0)]))
             fp.SetOrientationDegrees(fp.GetOrientationDegrees() + d.get("rot", 0))

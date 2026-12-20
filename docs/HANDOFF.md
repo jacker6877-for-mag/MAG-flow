@@ -291,7 +291,14 @@
       - 결과(실제 보드): E11 31줄. 큰 것 — I2S BCLK·DOUT·WS가 B.Cu x=136.2~137.5에서 VDD_ESP32(x=135.69)·+BAT(x=136.98) 사이에 끼어 16~26mm, 간격 0.13~0.46mm. USB DN ↔ +BAT F.Cu 24.5mm 0.71mm, USB DN ↔ VDD_ESP32 F.Cu 10.6mm 0.21mm. DACVREF ↔ VDD_AUDIO 11.8mm 0.16mm. E24 6줄(USB DP ↔ CHG_STAT2 10.3mm 0.82mm 등). E07: 중요 넷 비아 18개 중 12개가 GND 비아 1.0mm 밖(상한 5.08 초과는 없음).
       - 판단: 자동 배선은 전원–신호 이격(E11)을 전혀 모른다. 국부 수정은 가운데 B.Cu 줄기(+BAT·VDD_ESP32·I2S 3선·AMP_SD가 x=135.7~138.1에 몰림)를 통째로 다시 짜야 해서 한 곳을 고치면 옆이 걸림. 사용자에게 방식 질문(전원·중요 넷을 먼저 손으로 그리고 `--fix`로 잠근 뒤 나머지 자동 배선 / 지금 배선에서 국부 수정 / E11 문턱 완화).
     - DACVREF(41.8mm·비아 6): 이 보드는 DAC 출력을 쓰지 않아(blocks audio_codec) 뒤로 미룸.
-    - 다음: 사용자 답에 따라 전원·I2S 줄기 재배선 → 3W·전원 이격·실드 비아(E11)·리턴 비아(E07)·스티칭(E08)·외층 GND Pour → `pcb_verify.py`로 보드 규칙 넣고 DRC·PCB-E 자동 검사(audit.py를 옮겨 넣기) → 최종 mech.fit 1회. `.claude/agents/pcb.md`에 배선 주제 반영은 그 뒤(질문 하나씩).
+    - **사용자 결정 (12-21)**: 배선 방식 = "전원·중요 넷 먼저 손으로"(전원 줄기와 USB·I2S·아날로그를 에이전트가 이격을 지켜 먼저 그려 잠근 뒤 나머지만 자동 배선).
+    - **자동으로 대신해 본 시험 5가지 (12-21, 사본, 모두 지금 보드보다 나쁨 — 실제 보드 미반영)**. 임시 도구는 scratchpad(`strip.py` 남길 넷만 두고 지움, `guard.py` 넷 클래스 배선 양옆에 임시 금지 영역, `widen.py` 좁은 전원 배선을 DRC가 허락하는 만큼 넓힘).
+      - ① 클록·아날로그 → 전원(중요 넷 양옆 1.0 금지): E11 31 → 12줄로 줄지만 VDD_ESP32 107·VDD_SYS 72·+BAT 70mm가 0.15mm. 15분.
+      - ②③④ 전원 먼저: Freerouting은 **좁은 핀(패드 0.2)이 있는 전원 넷을 넷 전체 0.15mm로 그린다**(로그 `Necked retry routed net '+BAT' at 150.0 um`, 끄는 옵션 없음 — `neck_width_um`은 CLI 인자에 없음). +BAT 86mm·VDD_AUDIO 23mm. 잠긴 손배선 조각(폭이 클래스와 다름)을 남긴 넷(VDD_SYS)도 같은 일. `widen.py` 뒤에도 +BAT 37mm가 0.2 이하.
+      - ⑤ 지금 보드의 전원·USB 15넷을 `--fix`로 잠그고 전원 양옆 1.0 금지(115개) 뒤 I2S·DACVREF만 다시: 미연결 4, WS 91mm·DACVREF 62mm로 돌아감.
+      - **시간이 긴 이유**: 미배선이 하나라도 남으면 Freerouting이 전략을 바꿔 가며(direct-first, fanout-retry, short-escape, open-escape, no-fanout, auto-neck) 각각 20패스 넘게 다시 돈다(185패스 12분). 패스 하나는 1~5초, 단일 스레드. `--passes`는 전략 하나에만 적용. MIC401 핀 4–5 GND는 미리 그려 잠가도 미배선으로 센다(원인 미확인). `pcb_route.py`에 시간 상한 없음.
+      - 결론: 전원 줄기는 자동으로 새로 그리지 않는다. 지금 보드의 전원(폭 양호)을 두고, 가운데 B.Cu 다발(x=135.7~138.1: VDD_ESP32·BCLK·DOUT·+BAT·WS·AMP_SD)과 USB 옆 +BAT·VDD_ESP32를 손으로 떼어 놓는다.
+    - 다음: 가운데 B.Cu 다발 손으로 분리(I2S 3선을 x=139.4~140.1 빈 띠로 옮기거나 전원 2선을 옮김 — 양 끝 연결부터 확인) → USB 옆 +BAT·VDD_ESP32 이격 → 3W·전원 이격·실드 비아(E11)·리턴 비아(E07)·스티칭(E08)·외층 GND Pour → `pcb_verify.py`로 보드 규칙 넣고 DRC·PCB-E 자동 검사(audit.py를 옮겨 넣기) → 최종 mech.fit 1회. `.claude/agents/pcb.md`에 배선 주제 반영은 그 뒤(질문 하나씩).
     - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.
     - 미확정: USB 90Ω 선폭·간격(0.27/0.20은 자체 계산, JLCPCB 계산기로 확정 필요). 못 연 자료는 규칙 문서 9절.

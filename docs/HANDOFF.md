@@ -286,7 +286,12 @@
       - 결과: 미연결 0, 간격·단락 0, 내층 배선 0, `pcb_place.py check` 통과. 배선 F 1448·B 312, 비아 202.
       - 남은 것: VBUS 반대쪽 핀(J1 A9·B4)은 여전히 커넥터 뒤로 0.15mm 14mm(좁은 구간 17.8mm의 대부분) — 0.5·0.3으로 다시 그려 봤으나 커넥터 뒤 R1·R5·SH 패드·NPTH 사이 통로가 0.27mm뿐. VDD_ESP32가 USB DN 아래 1.0~1.3mm에서 6mm 나란히 감(자동 배선 결과). ESP_AMP_SD B.Cu에 0.6mm 자투리.
     - `pcb_route.py route`에 `--fix <넷,넷>` 추가(`--unlock`일 때 그 넷만 잠금). 자체 검사 없음.
-    - 다음: VBUS A9·B4 연결(배치 손봐야 넓어짐 — R1·R5 이동 검토) → DACVREF(C406 위치 포함)·I2S 정리 → 3W·전원 이격·실드 비아(E11)·리턴 비아(E07)·스티칭(E08)·외층 GND Pour → `pcb_verify.py`로 보드 규칙 넣고 DRC·PCB-E 자동 검사(audit.py를 옮겨 넣기) → 최종 mech.fit 1회. `.claude/agents/pcb.md`에 배선 주제 반영은 그 뒤(질문 하나씩).
+    - **수정 8: VBUS A9·B4 (12-21)**: `edits/08_vbus_b.json` — 커넥터 뒤 F.Cu 0.15mm 14mm 우회를 지우고, 패드에서 2.6mm 떨어진 비아 (104.6,69.466) → B.Cu 0.5mm로 x=104.3을 따라 VBUS 줄기(y=57.89)에 이음. 패드 출구 1mm만 0.15(B5 패드 모서리 때문), 그 뒤 0.4. VBUS 좁은 구간 17.8 → 6.0mm. 미연결 0·간격 0. 백업 `261221_route_edit8.zip`.
+    - **근접 점검 스크립트 (12-21)**: `02-PCB/_temp/route/prox.py <pcb> <routing.yaml>`(KiCad 파이썬) — 중요 넷(USB·Clock·Analog) 배선을 0.25mm마다 찍어 같은 층 다른 넷까지 간격을 잼. E11(전원 넷 2.1mm 안, 사이에 GND 배선 없음), E24(USB 3W), E07(중요 넷 비아 → 가장 가까운 GND 비아). 배선끼리만 봄(패드·Zone 제외). `pcb_verify.py`로 옮길 대상.
+      - 결과(실제 보드): E11 31줄. 큰 것 — I2S BCLK·DOUT·WS가 B.Cu x=136.2~137.5에서 VDD_ESP32(x=135.69)·+BAT(x=136.98) 사이에 끼어 16~26mm, 간격 0.13~0.46mm. USB DN ↔ +BAT F.Cu 24.5mm 0.71mm, USB DN ↔ VDD_ESP32 F.Cu 10.6mm 0.21mm. DACVREF ↔ VDD_AUDIO 11.8mm 0.16mm. E24 6줄(USB DP ↔ CHG_STAT2 10.3mm 0.82mm 등). E07: 중요 넷 비아 18개 중 12개가 GND 비아 1.0mm 밖(상한 5.08 초과는 없음).
+      - 판단: 자동 배선은 전원–신호 이격(E11)을 전혀 모른다. 국부 수정은 가운데 B.Cu 줄기(+BAT·VDD_ESP32·I2S 3선·AMP_SD가 x=135.7~138.1에 몰림)를 통째로 다시 짜야 해서 한 곳을 고치면 옆이 걸림. 사용자에게 방식 질문(전원·중요 넷을 먼저 손으로 그리고 `--fix`로 잠근 뒤 나머지 자동 배선 / 지금 배선에서 국부 수정 / E11 문턱 완화).
+    - DACVREF(41.8mm·비아 6): 이 보드는 DAC 출력을 쓰지 않아(blocks audio_codec) 뒤로 미룸.
+    - 다음: 사용자 답에 따라 전원·I2S 줄기 재배선 → 3W·전원 이격·실드 비아(E11)·리턴 비아(E07)·스티칭(E08)·외층 GND Pour → `pcb_verify.py`로 보드 규칙 넣고 DRC·PCB-E 자동 검사(audit.py를 옮겨 넣기) → 최종 mech.fit 1회. `.claude/agents/pcb.md`에 배선 주제 반영은 그 뒤(질문 하나씩).
     - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.
     - 미확정: USB 90Ω 선폭·간격(0.27/0.20은 자체 계산, JLCPCB 계산기로 확정 필요). 못 연 자료는 규칙 문서 9절.

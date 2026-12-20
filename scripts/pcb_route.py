@@ -1,7 +1,7 @@
 """PCB 배선 도구 (pcb 에이전트). 규칙: rules/pcb-emc-rules.md, 방식: 단계별 Freerouting + 에이전트 수정 (사용자 결정 2026-12-19)
 
   python scripts/pcb_route.py setup  <board.kicad_pcb> --fab <fab.yaml> --routing <routing.yaml>
-  python scripts/pcb_route.py route  <board.kicad_pcb> --routing <routing.yaml> --work <폴더> --stage <n> [--passes 30] [--unlock]
+  python scripts/pcb_route.py route  <board.kicad_pcb> --routing <routing.yaml> --work <폴더> --stage <n> [--passes 30] [--unlock [--fix <넷,넷>]]
   python scripts/pcb_route.py status <board.kicad_pcb>
   python scripts/pcb_route.py edit   <board.kicad_pcb> <edits.json> --work <폴더>
 
@@ -10,6 +10,7 @@ setup : 보드를 fab.yaml의 층수로 바꾸고, stackup이 gnd인 내층을 �
 route : routing.yaml에서 stage ≤ n인 넷만 남긴 DSN을 만들어 Freerouting을 돌리고 결과를 보드에 가져온 뒤 모든 배선을 잠근다.
         앞 단계의 배선은 잠겨 있어(protect) 다음 단계가 건드리지 않는다. stage가 없는 넷은 마지막 단계에 들어간다.
         --unlock: 기존 배선의 잠금을 풀고 이어서 배선한다(남은 미배선 줄이기, 끝나도 잠그지 않음).
+        --fix: --unlock일 때 이 넷들의 배선만 잠가 둔다(에이전트가 손으로 그린 USB 쌍·전원 줄기를 자동 배선이 못 건드리게).
 status: 층별 배선 수·비아 수·미연결 수. 내층에 배선이 있으면 종료 코드 1.
 주의  : 클래스 clearance는 패드에도 적용된다. 키우면 좁은 핀에서 못 빠져나온다(0.3 → 클록 15/18 미배선, 2026-12-19 시험).
         자동 배선에서는 간격을 최소값으로 통일하고 3W·전원 이격은 배선 뒤 검사 + 에이전트 수정으로 맞춘다.
@@ -129,7 +130,7 @@ def keep_nets(dsn, keep):
     return "\n".join(out) + "\n"
 
 
-def cmd_route(pcb, routing, work, stage, passes, unlock=False):
+def cmd_route(pcb, routing, work, stage, passes, unlock=False, fix=()):
     check_lock(pcb)
     if not FREEROUTING.exists():
         sys.exit("Freerouting이 없음: " + str(FREEROUTING))
@@ -138,7 +139,7 @@ def cmd_route(pcb, routing, work, stage, passes, unlock=False):
     work.mkdir(parents=True, exist_ok=True)
     b = pcbnew.LoadBoard(str(pcb))
     for t in b.GetTracks() if unlock else []:  # 잠금을 풀면 Freerouting이 기존 배선을 뜯어 고치며 이어서 배선한다
-        t.SetLocked(False)
+        t.SetLocked(t.GetNetname() in fix)
     last = max([c.get("stage", 0) for c in rt.get("classes") or []] + [0]) + 1
     later = {net for c in rt.get("classes") or [] if c.get("stage", last) > stage for net in c["nets"]}
     names = {p.GetNetname() for fp in b.GetFootprints() for p in fp.Pads()} - {""}
@@ -157,7 +158,7 @@ def cmd_route(pcb, routing, work, stage, passes, unlock=False):
     if not pcbnew.ImportSpecctraSES(b, str(ses)):
         sys.exit("SES 가져오기 실패")
     for t in b.GetTracks():
-        t.SetLocked(not unlock)
+        t.SetLocked(not unlock or t.GetNetname() in fix)
     pcbnew.SaveBoard(str(pcb), b)
     text = log.read_text(encoding="utf-8", errors="replace")
     m = re.findall(r"Auto-routing stage completed.*?\((\d+) unrouted and (\d+) violations\)", text)
@@ -222,7 +223,8 @@ def main(argv):
     if len(argv) >= 2 and argv[0] == "setup" and "--fab" in argv and "--routing" in argv:
         cmd_setup(argv[1], opt("--fab"), opt("--routing"))
     elif len(argv) >= 2 and argv[0] == "route" and all(k in argv for k in ("--routing", "--work", "--stage")):
-        cmd_route(argv[1], opt("--routing"), opt("--work"), int(opt("--stage")), int(opt("--passes", 30)), "--unlock" in argv)
+        cmd_route(argv[1], opt("--routing"), opt("--work"), int(opt("--stage")), int(opt("--passes", 30)), "--unlock" in argv,
+                  set(opt("--fix", "").split(",")) - {""})
     elif len(argv) >= 3 and argv[0] == "edit" and "--work" in argv:
         cmd_edit(argv[1], argv[2], opt("--work"))
     elif len(argv) >= 2 and argv[0] == "status":

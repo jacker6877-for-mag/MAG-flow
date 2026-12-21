@@ -243,6 +243,83 @@ REQ_KEYS = {"req_id", "agent", "topic", "stage", "stage_no", "stage_total", "not
             "delayed", "last_activity"}
 
 
+class NotifyTest(BusTestBase):
+    def setUp(self):
+        super().setUp()
+        self.state, self.sent = {}, []
+        self.cfg = self.reg["watch"]
+        self.snap = {"requests": [], "watch_off": False}
+
+    def msgs(self, minute, snap=None):
+        evs = watch.read_events(self.p)
+        return watch.messages(self.p, evs, self.state, snap or self.snap, self.cfg, _m(minute))
+
+    def test_no_url_returns_false(self):
+        with mock.patch.object(watch, "WEBHOOK_CFG", self.p.parent / "없음.json"), \
+                mock.patch("urllib.request.urlopen") as u:
+            self.assertIs(watch.notify("x"), False)
+        u.assert_not_called()
+
+    def test_post_body_and_timeout(self):
+        with mock.patch("urllib.request.urlopen") as u:
+            self.assertIs(watch.notify("안녕", url="https://example.invalid/hook"), True)
+        req = u.call_args.args[0]
+        self.assertEqual(json.loads(req.data.decode("utf-8")), {"content": "안녕"})
+        self.assertEqual(u.call_args.kwargs["timeout"], 5)
+
+    def test_slow_webhook_does_not_raise(self):
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("https://example.invalid/hook")):
+            self.assertIs(watch.notify("x", url="https://example.invalid/hook", root=self.p.parent), False)
+        log = (self.p.parent / "_watch" / "watch.log").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(log), 1)
+        self.assertNotIn("example.invalid", log[0])
+
+    def test_first_start_skips_old_events(self):
+        _ev(self.p, "R-001", 0, "running")
+        self.assertEqual(self.msgs(1), [])
+        self.assertEqual(self.state["events_offset"], 1)
+
+    def test_start_and_end_messages(self):
+        self.msgs(0)
+        _ev(self.p, "R-001", 1, "running")
+        _ev(self.p, "R-001", 2, "running")  # 같은 요청의 두 번째 실행은 시작 알림이 아니다
+        _ev(self.p, "R-001", 5, "needs_approval")
+        _ev(self.p, "R-001", 11, "done")
+        snap = {"requests": [{"req_id": "R-001", "agent": "sch"}], "watch_off": False}
+        name = self.p.name
+        got = self.msgs(11, snap)
+        self.assertEqual(got[0], f"{name} ▶ R-001 sch.sheet 시작 (sch)")
+        self.assertEqual(got[1], f"{name} ? R-001 sch.sheet 승인 필요 — PC에서 답해 주세요")
+        self.assertRegex(got[2], rf"^{name} ■ R-001 sch\.sheet done \d+분 0\.00달러$")
+        self.assertEqual(len(got), 3)
+        self.assertEqual(self.msgs(12), [])
+
+    def test_summary_interval(self):
+        self.msgs(0)
+        r = {"req_id": "R-001", "agent": "sch", "topic": "sch.sheet", "stage_name": "검사", "stage_no": 2, "stage_total": 4,
+             "pct": 40, "eta": 600}
+        snap = {"requests": [r], "watch_off": False}
+        t0 = _m(0)
+        self.assertEqual(watch.messages(self.p, [], self.state, snap, self.cfg, t0 + timedelta(seconds=1799)), [])
+        (m,) = watch.messages(self.p, [], self.state, snap, self.cfg, t0 + timedelta(seconds=1800))
+        self.assertEqual(m, f"{self.p.name} R-001 sch.sheet 검사 2/4 40% 남은 10분")
+
+    def test_message_has_no_paths(self):
+        self.msgs(0)
+        _ev(self.p, "R-001", 1, "running")
+        for e in watch.read_events(self.p):
+            e["detail"] = "C:\\a\\b /c/d.txt"
+        (m,) = self.msgs(1)
+        self.assertNotRegex(m, r"[\\/]")
+
+    def test_message_truncated_1900(self):
+        self.msgs(0)
+        rs = [{"req_id": f"R-{i:03d}", "agent": "sch", "topic": "sch.sheet", "stage_name": "검사", "stage_no": 1, "stage_total": 2,
+               "pct": 1, "eta": 60} for i in range(200)]
+        (m,) = watch.messages(self.p, [], self.state, {"requests": rs, "watch_off": False}, self.cfg, _m(31))
+        self.assertLessEqual(len(m), 1900)
+
+
 class LoopTest(BusTestBase):
     def setUp(self):
         super().setUp()

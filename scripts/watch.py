@@ -1,9 +1,11 @@
 """감시·성능 측정. 명령: run [--projects-root 경로] [--once], stats [--projects-root 경로]. 모델을 부르지 않는다."""
 import argparse
+import functools
 import json
 import re
 import sys
 import time
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -14,6 +16,7 @@ import bus_core  # noqa: E402
 import bus_flow  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
+WEBHOOK_CFG = REPO / "shared" / "bus" / "watch.local.json"  # {"discord_webhook": "..."} — git 제외, 주소는 출력·기록하지 않는다
 
 
 def _t(s):
@@ -218,16 +221,74 @@ def snapshot(project, reg, hist, now, claude_home) -> dict:
             "watch_off": watch_off, "requests": out, "programs": programs}
 
 
-def notify(text, url=None) -> bool:
-    """알림을 보낸다. 보낼 곳(웹훅)은 작업 4가 붙인다: 지금은 보낼 곳이 없어 False."""
-    return False
-
-
 def _log(root, msg) -> None:
     d = Path(root) / "_watch"
     d.mkdir(exist_ok=True)
     with open(d / "watch.log", "a", encoding="utf-8") as f:
         f.write(f"{datetime.now().isoformat(timespec='seconds')} {msg}\n")
+
+
+def notify(text, url=None, root=None) -> bool:
+    """디스코드 웹훅으로 한 줄 보낸다(단방향). 주소가 없으면 False(오류 아님). 실패는 주소 없이 watch.log에 남기고 False."""
+    if url is None:
+        try:
+            url = json.loads(WEBHOOK_CFG.read_text(encoding="utf-8")).get("discord_webhook")
+        except (OSError, ValueError, AttributeError):
+            url = None
+    if not url:
+        return False
+    req = urllib.request.Request(url, data=json.dumps({"content": text}).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "hw-agent-watch"})
+    try:
+        with urllib.request.urlopen(req, timeout=5):
+            return True
+    except Exception as e:  # 느린 웹훅·네트워크 오류가 감시 주기를 막으면 안 된다. 예외 글에 주소가 있을 수 있어 종류만 적는다
+        _log(root or REPO / "projects", f"알림 보내기 실패: {type(e).__name__} {getattr(e, 'code', '')}".rstrip())
+        return False
+
+
+def _cap(text) -> str:
+    return text if len(text) <= 1900 else text[:1899] + "…"  # 디스코드 2000자 제한
+
+
+def _min(sec) -> str:
+    return f"{sec / 60:.0f}"
+
+
+def delay_text(project, r, hist) -> str:
+    """지연 알림 글. watch가 실행 목록에 없으면 진단이 대기 중이라는 말을 붙인다 (snapshot의 watch_off는 호출자가 붙인다)."""
+    med = hist["stage"].get((r["topic"], r["stage"]))
+    return _cap(f"{Path(project).name} ! {r['req_id']} {r['topic']} 지연: {r.get('stage_name') or '-'} "
+                f"{_min(r['stage_elapsed'])}분 (평소 {_min(median(med)) + '분' if med else '-'})")
+
+
+def messages(project, events, state, snap, cfg, now) -> list[str]:
+    """시작·끝·승인 필요·요약 글. 새 사건은 state["events_offset"] 이후. 지연·실행기 멈춤은 한 번만 보내려고 tick이 따로 다룬다."""
+    name, off = Path(project).name, state.get("events_offset")
+    state["events_offset"] = len(events)
+    if off is None:  # 처음 감시: 과거 사건을 쏟아 내지 않는다
+        state["last_summary"] = now.isoformat()
+        return []
+    out = []
+    agents = {r["req_id"]: r["agent"] for r in snap["requests"]}
+    for i, e in enumerate(events[off:], off):
+        rid, topic, to = e.get("req_id"), e.get("topic"), e.get("to_status")
+        if to == "running" and not any(x.get("req_id") == rid and x.get("to_status") == "running" for x in events[:i]):
+            out.append(f"{name} ▶ {rid} {topic} 시작 ({agents.get(rid) or e.get('agent')})")
+        elif to in ("done", "blocked", "failed"):
+            secs = sum(((b or now) - a).total_seconds() for a, b in running_spans(events, rid))
+            cost = sum(x.get("cost_usd") or 0 for x in events if x.get("req_id") == rid)
+            out.append(f"{name} ■ {rid} {topic} {to} {_min(secs)}분 {cost:.2f}달러")
+        elif to == "needs_approval":
+            out.append(f"{name} ? {rid} {topic} 승인 필요 — PC에서 답해 주세요")
+    last = state.get("last_summary")
+    if snap["requests"] and (last is None or (now - _t(last)).total_seconds() >= cfg["summary_secs"]):
+        lines = [f"{r['req_id']} {r['topic']} {r.get('stage_name') or '-'} {r['stage_no']}/{r['stage_total']} "
+                 f"{'-' if r['pct'] is None else r['pct']}% 남은 {'-' if r['eta'] is None else _min(r['eta'])}분"
+                 for r in snap["requests"]]
+        out.append(f"{name} " + "\n".join(lines))
+        state["last_summary"] = now.isoformat()
+    return [_cap(t) for t in out]
 
 
 def _ask(project, reg, topic, name, data, goal) -> bool:
@@ -250,7 +311,7 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
     state를 그 자리에서 고친다: 도중에 예외가 나도 호출자가 그때까지의 기록(알림·올린 요청)을 저장할 수 있다."""
     project, cfg = Path(project), reg["watch"]
     for k, v in (("diagnosed", []), ("notified", []), ("reviewed", []), ("closed_count", None),
-                 ("events_offset", 0), ("last_summary", None)):
+                 ("events_offset", None), ("last_summary", None)):
         state.setdefault(k, v)
     st = state
     hist = history(project.parent)
@@ -265,7 +326,7 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
         if not r["delayed"] or key in st["diagnosed"]:  # 같은 요청·같은 단계에는 한 번만
             continue
         if key not in st["notified"]:  # 알림은 한 번. 진단 요청은 올라갈 때까지 다음 tick에 다시
-            send(f"! {rid} {r['topic']} 지연: {', '.join(r['delayed'])}")
+            send(delay_text(project, r, hist) + (" · watch가 실행 목록에 없어 진단 대기" if snap["watch_off"] else ""))
             st["notified"].append(key)
         if r["agent"] == "watch":  # watch 자신의 지연은 알림만
             st["diagnosed"].append(key)
@@ -308,6 +369,9 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
     else:
         st["closed_count"] = n
 
+    for text in messages(project, events, st, snap, cfg, now):
+        send(text)
+
     if snap["runner_off"] and "runner_off" not in st["notified"]:
         send(f"! 실행기가 멈춰 있음 (실행 중 요청 {len(snap['requests'])}개)")
         st["notified"].append("runner_off")
@@ -335,7 +399,8 @@ def run(root, once=False, claude_home=None) -> int:
                 try:  # 한 프로젝트의 오류로 다른 프로젝트와 다음 주기가 멈추면 안 된다
                     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
                     try:
-                        tick(pdir, reg, state, datetime.now().astimezone(), claude_home)
+                        tick(pdir, reg, state, datetime.now().astimezone(), claude_home,
+                             send=functools.partial(notify, root=root))
                     finally:  # tick 도중 예외여도 이미 보낸 알림·올린 요청을 기록해 되풀이하지 않는다
                         path.parent.mkdir(exist_ok=True)
                         bus_core._write_json(path, state)

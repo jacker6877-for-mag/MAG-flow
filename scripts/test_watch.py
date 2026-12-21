@@ -110,8 +110,9 @@ def _hist(read, wire, check, topic=()):
             "topic": {"sch.sheet": list(topic)}, "cost": {}}
 
 
-def _ev(project, req_id, minute, to_status, cost=None):
-    ev = {"at": _m(minute).isoformat(), "req_id": req_id, "topic": "sch.sheet", "to_status": to_status, "cost_usd": cost}
+def _ev(project, req_id, minute, to_status, cost=None, detail=""):
+    ev = {"at": _m(minute).isoformat(), "req_id": req_id, "topic": "sch.sheet", "to_status": to_status, "cost_usd": cost,
+          "detail": detail}
     with open(bus_core.bus_dir(project) / "events.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(ev) + "\n")
 
@@ -306,11 +307,52 @@ class NotifyTest(BusTestBase):
 
     def test_message_has_no_paths(self):
         self.msgs(0)
-        _ev(self.p, "R-001", 1, "running")
-        for e in watch.read_events(self.p):
-            e["detail"] = "C:\\a\\b /c/d.txt"
-        (m,) = self.msgs(1)
-        self.assertNotRegex(m, r"[\\/]")
+        bus_core.save(self.p, {"req_id": "R-001", "root": "R-001", "topic": "sch.sheet", "status": "running",
+                               "goal": "C:\\a\\b /c/d.txt", "history": []})
+        _ev(self.p, "R-001", 1, "running", detail="C:\\a\\b /c/d.txt")
+        _ev(self.p, "R-001", 2, "done", detail="/c/d.txt")
+        got = self.msgs(2, {"requests": [{"req_id": "R-001", "agent": "sch"}], "watch_off": False})
+        self.assertEqual(len(got), 2)
+        for m in got:
+            self.assertNotRegex(m.split(" ", 1)[1], r"[\\/]")
+            self.assertNotIn("d.txt", m)
+
+    def test_delay_text_format(self):
+        hist = {"stage": {("sch.sheet", "check"): [600, 600, 600]}}
+        r = {"req_id": "R-001", "topic": "sch.sheet", "stage": "check", "stage_name": "검사", "stage_elapsed": 1800}
+        n = self.p.name
+        self.assertEqual(watch.delay_text(self.p, r, hist), f"{n} ! R-001 sch.sheet 지연: 검사 30분 (평소 10분)")
+        self.assertEqual(watch.delay_text(self.p, r, {"stage": {}}), f"{n} ! R-001 sch.sheet 지연: 검사 30분 (평소 -)")
+
+    def test_tick_delay_message_and_watch_off_suffix(self):
+        sent = []
+        snap = {"at": "x", "runner_off": False, "watch_off": True, "programs": [], "requests": [
+            {"req_id": "R-001", "agent": "watch", "topic": "sch.sheet", "stage": None, "stage_name": None,
+             "stage_elapsed": 0, "delayed": ["silent"], "stage_no": 0, "stage_total": 0, "pct": None, "eta": None}]}
+        with mock.patch.object(watch, "snapshot", return_value=snap):
+            watch.tick(self.p, self.reg, {}, _m(1), self.p.parent, send=sent.append)
+        self.assertEqual(sent, [f"{self.p.name} ! R-001 sch.sheet 지연: - 0분 (평소 -) · watch가 실행 목록에 없어 진단 대기"])
+
+    def test_bad_webhook_url_no_leak_and_tick_survives(self):
+        url = "no-scheme-secret-hook"
+        self.assertIs(watch.notify("x", url=url, root=self.p.parent), False)
+        log = self.p.parent / "_watch" / "watch.log"
+        self.assertNotIn("secret", log.read_text(encoding="utf-8"))
+        # run 경로: send가 주소가 든 예외를 던져도 tick은 끝까지 가고 로그에 글이 남지 않는다
+        def boom(text):
+            raise ValueError(url)
+        bus_core.save(self.p, {"req_id": "R-001", "root": "R-001", "topic": "sch.sheet", "status": "running", "runs": 1,
+                               "session_id": None, "history": [{"at": _m(0).isoformat(), "status": "running"}]})
+        _ev(self.p, "R-001", 0, "running")
+        st = {}
+        watch.tick(self.p, self.reg, st, _m(20), self.p.parent / "h", send=boom)
+        self.assertEqual(st["notified"], ["R-001:-", "runner_off"])
+        self.assertTrue(self.topic("watch.diagnose"))
+        self.assertNotIn("secret", log.read_text(encoding="utf-8"))
+        self.assertIn("ValueError", log.read_text(encoding="utf-8"))
+
+    def topic(self, t):
+        return [r for r in bus_core.list_requests(self.p) if r["topic"] == t]
 
     def test_message_truncated_1900(self):
         self.msgs(0)

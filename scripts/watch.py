@@ -237,9 +237,9 @@ def notify(text, url=None, root=None) -> bool:
             url = None
     if not url:
         return False
-    req = urllib.request.Request(url, data=json.dumps({"content": text}).encode("utf-8"), method="POST",
-                                 headers={"Content-Type": "application/json", "User-Agent": "hw-agent-watch"})
     try:
+        req = urllib.request.Request(url, data=json.dumps({"content": text}).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json", "User-Agent": "hw-agent-watch"})
         with urllib.request.urlopen(req, timeout=5):
             return True
     except Exception as e:  # 느린 웹훅·네트워크 오류가 감시 주기를 막으면 안 된다. 예외 글에 주소가 있을 수 있어 종류만 적는다
@@ -310,6 +310,13 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
     """한 프로젝트를 한 번 본다: status.json 쓰기, 지연 처리, 완료 처리, 실행기 멈춤 알림.
     state를 그 자리에서 고친다: 도중에 예외가 나도 호출자가 그때까지의 기록(알림·올린 요청)을 저장할 수 있다."""
     project, cfg = Path(project), reg["watch"]
+    raw_send = send
+
+    def send(text):  # 보내기 실패가 tick을 멈추거나 상태 저장을 막으면 안 된다. 예외 글에 주소가 있을 수 있어 종류만 적는다
+        try:
+            raw_send(text)
+        except Exception as e:
+            _log(project.parent, f"{project.name} 알림 보내기 오류: {type(e).__name__}")
     for k, v in (("diagnosed", []), ("notified", []), ("reviewed", []), ("closed_count", None),
                  ("events_offset", None), ("last_summary", None)):
         state.setdefault(k, v)

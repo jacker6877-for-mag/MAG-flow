@@ -181,8 +181,17 @@ def cmd_cancel(a, project, reg):
 
 def cmd_stage(a):
     """진행 단계 보고. 감시용이라 어떤 경우에도 0을 돌려준다."""
-    unknown = False
     stages = bus_core.load_registry()["topic_stages"].get(os.environ.get("BUS_TOPIC"))
+    if a.list:  # 이 요청 주제의 단계 id 목록. 아무것도 쓰지 않는다
+        for s in stages or []:
+            print(f"{s['id']}  {s['name']}")
+        if not stages:
+            print("이 주제는 보고할 단계가 없다")
+        return 0
+    unknown = False
+    if not a.stage:
+        print("경고: 단계 id 없음", file=sys.stderr)
+        return 0
     if stages is not None and a.stage not in [s["id"] for s in stages]:
         unknown = True
     if not bus_core.report(stage=a.stage, note=a.note, unknown=unknown):
@@ -231,7 +240,8 @@ def build_parser():
     p.add_argument("--agents")
     add("cancel", cmd_cancel, "root")
     p = sub.add_parser("stage", description="진행 단계 보고 (BUS_* 환경 변수 사용, 항상 종료 코드 0)")
-    p.add_argument("stage")
+    p.add_argument("stage", nargs="?")
+    p.add_argument("--list", action="store_true", help="이 요청 주제의 단계 id 목록을 출력")
     p.add_argument("--note")
     p.set_defaults(fn=cmd_stage, project_free=True)
     return ap

@@ -51,7 +51,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bas
 - 1단계 범위: 확인용 이미지는 데이터시트 도면 crop 첨부까지만(확인 HTML·Codex 대조는 2단계), 2D 도면·재질·BOM 없음.
 
 ## 진행 보고
-단계가 바뀔 때마다 `python scripts/bus.py stage <단계 id>`를 부른다. 단계 id는 `shared/bus/stages.yaml`의 이 주제 목록에서 고른다.
+시작할 때 `python scripts/bus.py stage --list`를 한 번 불러 이 요청 주제의 단계 id 목록을 받는다. 단계가 바뀔 때마다 `python scripts/bus.py stage <단계 id>`를 부르되, 단계 id는 그 목록에 나온 것만 쓴다.
 한 단계가 길면 그 안의 구분점에서 `python scripts/bus.py stage <단계 id> --note "<한 줄>"`로 다시 부른다(예: `--note "시트 2/4"`).
 이 명령은 실패해도 작업에 영향이 없다. 실패하면 무시하고 계속한다.
 

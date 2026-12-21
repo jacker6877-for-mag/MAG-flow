@@ -68,6 +68,30 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(bus.main(["stage", "check"]), 0)
         self.assertIn("경고", err.getvalue())
 
+    def _list(self, env):
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", env), contextlib.redirect_stdout(out):
+            rc = bus.main(["stage", "--list"])
+        return rc, out.getvalue().splitlines()
+
+    def test_stage_list_prints_topic_stages_and_writes_nothing(self):
+        rc, out = self._list(_env(self.project))
+        self.assertEqual(rc, 0)
+        self.assertEqual([ln.split()[0] for ln in out], ["read", "place", "wire", "check", "tidy"])
+        self.assertIn("블록 배치", out[1])
+        self.assertFalse((bus_core.bus_dir(self.project) / "progress.jsonl").exists())
+
+    def test_stage_list_empty_topic_and_no_env(self):
+        rc, out = self._list({**_env(self.project), "BUS_TOPIC": "bom.x"})
+        self.assertEqual((rc, len(out)), (0, 1))
+        with mock.patch.dict("os.environ", {}) as e:
+            e.pop("BUS_TOPIC", None)
+            e.pop("BUS_PROJECT_DIR", None)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(bus.main(["stage", "--list"]), 0)
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+
     def test_stage_cmd_unknown_stage_marked(self):
         with mock.patch.dict("os.environ", _env(self.project)):
             self.assertEqual(bus.main(["stage", "wire"]), 0)
@@ -665,6 +689,7 @@ class StagesTest(unittest.TestCase):
             text = (REPO / ".claude" / "agents" / f"{name}.md").read_text(encoding="utf-8")
             self.assertIn("## 진행 보고", text, name)
             self.assertIn("python scripts/bus.py stage <단계 id>", text, name)
+            self.assertIn("stage --list", text, name)
             head = text.split("\n---", 2)[0]
             tools = [ln for ln in head.splitlines() if ln.startswith("tools:")]
             if tools:  # tools 줄이 있는 정의는 Bash 전체이거나 허용 목록에 명령이 있어야 호출이 거부되지 않는다

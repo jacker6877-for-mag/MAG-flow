@@ -75,7 +75,7 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(st["gate_pinmap"]["needs"], ["pinmap", "fit_report"])
         self.assertEqual(self.reg["artifacts"]["placement.dxf"], {"writer": "mech"})
         self.assertEqual(self.reg["artifacts"]["fit_report.json"], {"writer": "mech"})
-        want = ["Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)",
+        want = ["Bash(python scripts/bus.py stage:*)", "Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)",
                 "Bash(python scripts/fusion/measure.py:*)", "Bash(python scripts/check_interface.py:*)",
                 "Bash(python scripts/check_pcb_part.py:*)", "Bash(python scripts/footprint.py:*)", "Bash(python scripts/fusion/section.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/mech_check.py:*)",
                 "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/mech_dxf.py:*)",
@@ -119,7 +119,7 @@ class RegistryTest(unittest.TestCase):
             "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)",
             "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/sch_plan.py:*)",
             "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)",
-            "Bash(kicad-cli:*)", "Bash(agent-browser:*)"])
+            "Bash(kicad-cli:*)", "Bash(agent-browser:*)", "Bash(python scripts/bus.py stage:*)"])
         self.assertIn("Bash(python scripts/sch_verdict.py:*)", self.reg["agents"]["sch"]["allowed_tools"])
 
     def test_stage_topics(self):
@@ -1116,7 +1116,7 @@ class TickTest(BusTestBase):
 
     def test_launch_flags_allowed_tools(self):
         parts = self.flow.launch_flags(self.reg, "parts")
-        self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch,Bash(python scripts/ds_figure.py:*)")
+        self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch,Bash(python scripts/ds_figure.py:*),Bash(python scripts/bus.py stage:*)")
         bom = self.flow.launch_flags(self.reg, "bom")  # bom·fw도 데이터시트 표 읽기 도구만 허용 (2026-12-15)
         self.assertEqual(bom[bom.index("--allowedTools") + 1], "Bash(python scripts/ds_figure.py:*)")
 

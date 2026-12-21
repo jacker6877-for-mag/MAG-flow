@@ -71,12 +71,12 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 
 ## 원칙
 - Bash 명령은 하나씩 실행한다. `;`, `&&`, `|`로 이어 붙이면 거부된다. 종료 코드는 도구 출력의 Exit code로 본다.
-- 허용된 명령만 쓴다: `python scripts/sch_check.py`, `spice_run.py`, `sch_verdict.py`, `ds_figure.py`, `kicad-cli`, `agent-browser`. 파일 복사·비교는 Read·Grep·Write로 한다.
+- 허용된 명령만 쓴다: `python scripts/sch_check.py`, `spice_run.py`, `sch_verdict.py`, `ds_figure.py`, `kicad-cli`, `agent-browser`, `python scripts/bus.py stage`(진행 보고). 파일 복사·비교는 Read·Grep·Write로 한다.
 - 웹 조회는 제조사 공식 사이트만. 로그인·주문·결제는 하지 않는다.
 - 파일을 지우지 않는다.
 
 ## 진행 보고
-단계가 바뀔 때마다 `python scripts/bus.py stage <단계 id>`를 부른다. 단계 id는 `shared/bus/stages.yaml`의 이 주제 목록에서 고른다.
+시작할 때 `python scripts/bus.py stage --list`를 한 번 불러 이 요청 주제의 단계 id 목록을 받는다. 단계가 바뀔 때마다 `python scripts/bus.py stage <단계 id>`를 부르되, 단계 id는 그 목록에 나온 것만 쓴다.
 한 단계가 길면 그 안의 구분점에서 `python scripts/bus.py stage <단계 id> --note "<한 줄>"`로 다시 부른다(예: `--note "시트 2/4"`).
 이 명령은 실패해도 작업에 영향이 없다. 실패하면 무시하고 계속한다.
 

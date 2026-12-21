@@ -48,7 +48,7 @@
 
 ---
 
-### 작업 1: 진행 보고 (`progress.jsonl`, `bus.py stage`, 환경 변수)
+### Task 1: 진행 보고 (`progress.jsonl`, `bus.py stage`, 환경 변수)
 
 **파일:**
 - 수정: `scripts/bus_core.py`, `scripts/bus.py`, `scripts/bus_flow.py`(`claude_launcher`, `fake_launcher`)
@@ -111,7 +111,7 @@ def test_launcher_env(self):                # fake_launcher로 띄운 프로세�
 
 ---
 
-### 작업 2: 측정과 예상 시간
+### Task 2: 측정과 예상 시간
 
 **파일:**
 - 생성: `scripts/watch.py`
@@ -158,7 +158,7 @@ def test_broken_progress_line_ignored(self):       # 검토 초점 1
 
 ---
 
-### 작업 3: 지연 감지, `status.json`, 감시 루프, 요청 올리기
+### Task 3: 지연 감지, `status.json`, 감시 루프, 요청 올리기
 
 **파일:**
 - 수정: `scripts/watch.py`, `scripts/bus_flow.py`(`_launch_ready`), `shared/bus/topics.yaml`, `shared/bus/agents.yaml`, `scripts/test_bus.py`(`AGENTS`에 `"watch"`)
@@ -225,7 +225,7 @@ def test_watch_topic_stays_open_when_owner_off(self):  # test_bus.py TickTest에
 
 ---
 
-### 작업 4: 알림
+### Task 4: 알림
 
 **파일:**
 - 수정: `scripts/watch.py`, `.gitignore`(`shared/bus/watch.local.json`)
@@ -262,7 +262,7 @@ def test_message_truncated_1900(self):
 
 ---
 
-### 작업 5: 개입 (진단 카드 → 멈추고 재개)
+### Task 5: 개입 (진단 카드 → 멈추고 재개)
 
 **파일:**
 - 수정: `schemas/agent-result.schema.json`, `scripts/bus_flow.py`(`_finish`, `answer`, `tick`, `_message`), `shared/bus/bus.md`
@@ -302,7 +302,7 @@ def test_diagnose_not_reopened_after_answer(self):
 
 ---
 
-### 작업 6: `watch` 에이전트, `tail`, 교훈
+### Task 6: `watch` 에이전트, `tail`, 교훈
 
 **파일:**
 - 생성: `.claude/agents/watch.md`
@@ -344,7 +344,7 @@ def test_resume_message_has_no_lessons(self):
 
 ---
 
-### 작업 7: 기존 에이전트의 단계 보고, 외부 프로그램 보고
+### Task 7: 기존 에이전트의 단계 보고, 외부 프로그램 보고
 
 **파일:**
 - 수정: `shared/bus/stages.yaml`, `shared/bus/agents.yaml`, `.claude/agents/parts.md`·`mech.md`·`sch.md`·`sch-verify.md`, `scripts/fusion/run_fusion.py`, `scripts/spice_run.py`
@@ -379,7 +379,7 @@ def test_agents_allow_stage_cmd(self):         # parts·mech·sch·sch-verify의
 
 ---
 
-### 작업 8: 대시보드
+### Task 8: 대시보드
 
 **파일:**
 - 수정: `dashboard/data.py`, `dashboard/static/app.js`, `dashboard/static/style.css`, `dashboard/README.md`
@@ -412,7 +412,7 @@ def test_broken_status_json_is_stale(self):    # 읽기 실패 → stale, 예외
 
 ---
 
-### 작업 9: 운영 문서와 실제 실행 확인
+### Task 9: 운영 문서와 실제 실행 확인
 
 **파일:**
 - 수정: `shared/bus/bus.md`, `docs/HANDOFF.md`, `CLAUDE.md`(구조 절에 감시 한 줄)

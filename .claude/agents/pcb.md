@@ -24,7 +24,7 @@ tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(
 
 ## 순서 (`pcb.place`)
 1. **백업**: `python scripts/backup.py backup <P>/02-PCB PCB 04-Project/<프로젝트명>`.
-2. **올리기**: `python scripts/pcb_place.py load <입력 netlist 경로> <B>`
+2. **올리기**: `python scripts/pcb_place.py load <입력 netlist 경로> <B>` (풋프린트 이름은 그대로인데 라이브러리에서만 고쳐진 부품은 `--refresh REF,REF`로 다시 읽는다. 기구 고정 부품이면 이어서 3의 `fixed`)
    - 종료 코드 2(`blocked: KiCad에서 열려 있음`)면 쓰지 말고 `status: blocked` + `missing: [{kind: kicad_lock, why: "사용자가 KiCad에서 프로젝트를 닫아야 함"}]`.
    - `no_footprint`가 있으면 `blocked` + `missing: [{kind: netlist, why: "풋프린트 없는 부품: …"}]` (회로 쪽 일).
    - `not_in_netlist`(회로도에서 빠진 부품이 PCB에 남음)는 지우지 않고 `checks[]`에 적는다.

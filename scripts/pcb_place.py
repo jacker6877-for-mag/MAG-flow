@@ -97,7 +97,7 @@ def read_netlist(path):
     return comps, pins
 
 
-def cmd_load(netlist, pcb):
+def cmd_load(netlist, pcb, refresh=()):   # refresh: 이름은 같지만 라이브러리에서 고쳐진 풋프린트를 다시 읽을 부품 번호
     check_lock(pcb)
     comps, pins = read_netlist(netlist)
     board = pcbnew.LoadBoard(pcb)
@@ -121,7 +121,7 @@ def cmd_load(netlist, pcb):
             out["no_footprint"].append(ref)
             continue
         old = by_path.get(c["path"]) or on_board.get(ref)   # 회로도 UUID 먼저, 없으면 부품 번호
-        if old is not None and old.GetFPIDAsString() == c["footprint"]:
+        if old is not None and old.GetFPIDAsString() == c["footprint"] and ref not in refresh:
             fp = old
             out["kept"] += 1
         else:
@@ -707,7 +707,7 @@ def draw_svg(path, outline, parts, flat, items):
 
 def main(argv):
     if len(argv) >= 3 and argv[0] == "load":
-        cmd_load(argv[1], argv[2])
+        cmd_load(argv[1], argv[2], argv[argv.index("--refresh") + 1].split(",") if "--refresh" in argv else ())
     elif len(argv) >= 3 and argv[0] == "fixed":
         opt = lambda k, d: argv[argv.index(k) + 1] if k in argv else d
         cmd_fixed(argv[1], argv[2], opt("--board", "main"),

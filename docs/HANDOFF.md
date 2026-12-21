@@ -346,7 +346,13 @@
       - 수정 18(`edits/18_dangling.json`, 백업 `261221_route_dangling18`): 끊긴 배선 4건 정리 → DRC `track_dangling` 0. `pcb_fix.py prune`이 비아에 닿은 토막을 "연결을 나른다"로 남기던 것 수정(del이 상자 안 비아도 지워서 생긴 오판 → 비아를 다시 놓음).
       - U8.9 애뉼러 3건은 배선 비아가 아니라 풋프린트 안 열 비아 패드(0.5/0.2mm, 4개)라 풋프린트 수정 대상.
       - I2S 근접 줄(MCLK·BCLK·DIN·WS ↔ VDD_ESP32·VDD_AUDIO·VDD_CODEC_A)은 코덱 핀 2(MCLK)·3(DVDD)이 붙어 있고 뒷면 통로가 VDD_CODEC_A 대각선과 VDD_ESP32 가로선 사이 쐐기라 더 못 벌림 → 사유 카드 대상.
-    - 다음(사용자 결정 대기): ① 풋프린트 3건(SW501 코트야드 = 결정됨, D3·D4 SOD-323 랜드, U501·U403 SOT-23 랜드)을 `sch.revise`로 올릴지 ② 회로 대조 161(PCB를 회로도에서 갱신) ③ 실크 399 ④ E11 남은 13줄(USB·I2S)·E24 6줄 ⑤ 끊긴 배선 4·U8.9 애뉼러 3. 그 뒤 `pcb.verify` 재실행. 새 프로젝트에서 `pcb.route` 게시판 실사용. master 병합은 사용자 확인 뒤.
+    - (2026-12-21) **풋프린트 반영(수정 19·20)**:
+      - `sch.revise` `R-20261221-0006` 결과: SW501 courtyard 실제 외형, 새 풋프린트 `hw:D_SOD-323_TI_DYF0002A`(D3·D4)·`hw:SOT-23-6_TI_DBV0006A`(U501)·`hw:SOT-23-5_TI_DBV0005A`(U403). 재검증 `R-20261221-0008` fail 0·unknown 4(자료 필요: R23 0Ω 정격, J4 플러그 실물, ES8311 전원 순서·MIC 바이어스) → sch는 `blocked`로 끝남. 첫 검증 `0007`이 해시 불일치로 실패한 것은 pcb가 검증 중에 PCB를 고쳤기 때문(수정 17·18) — **회로 검증이 도는 동안 PCB 파일을 고치지 않는다.**
+      - 새 풋프린트는 이 작업 트리 `shared/kicad/hw.pretty`에 있고 프로젝트 `fp-lib-table`의 hw가 이쪽을 가리킨다(sch 실행이 자기 작업 트리에 못 들어가서). sch-pcb-core의 `hw.pretty`와 합쳐야 함. 새 풋프린트 3종은 3D 모델이 없다.
+      - `pcb_place.py load --refresh SW501`(새 옵션)로 넷리스트 `02-PCB/_temp/R-20261221-0007/netlist.xml`을 올리고 `fixed`로 모델 재연결. 커진 랜드·courtyard 때문에 옮긴 것(`edits/19_footprints.json`, `20_u403.json`, 백업 `261221_fp19_load`·`fp20_u403`·`fp19_placement`): U403 −0.1 x, C410·C412 +0.2 y, U501 +0.2 y, C6·C7 +0.1 x, D4 +0.62 x(CHG_STAT2 비아 (112.0,67.25)로, GND 연결 연장), D3 옆 Net-(D2-D1+) 배선 0.056 위로. `placement.yaml` 갱신 + deviations `PL-GAP H1-U403`(0.381), `PL-NEAR D4→J1`(2.037).
+      - 결과: DRC 미연결 0, 간격·courtyard 겹침 0(SW501 5건 없어짐), 배치 검사 True 0 0. L2 사유 카드용 그림 6장 `issues/l2_*.png`.
+      - emc: E24의 `Net-(U301-USB_D-)`↔`USB_DP` 2줄은 같은 차동쌍의 직렬 저항 앞뒤라 오탐(도구 개선 거리). D4 이동으로 USB_DP–CHG_STAT2 최소 간격 0.82 → 0.53.
+    - 다음: ① `pcb.verify` 재실행 결과 확인 ② 남는 L2(E11·E24·실크)는 `issues/l2_*.png`와 함께 사용자 판정 ③ U8 열 비아 패드(0.5/0.2 → 애뉼러 0.149999)는 풋프린트 수정 요청 ④ 회로 대조의 필드·BOM 제외·{slash} 넷 이름은 넷리스트 올리기로 안 고쳐짐 — 방법 결정 필요 ⑤ `hw.pretty` 두 작업 트리 정리 ⑥ master 병합은 사용자 확인 뒤.
     - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.
     - 미확정: USB 90Ω 선폭·간격(0.27/0.20은 자체 계산, JLCPCB 계산기로 확정 필요). 못 연 자료는 규칙 문서 9절.

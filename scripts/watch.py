@@ -71,7 +71,8 @@ def history(projects_root) -> dict:
             if not bus_core.is_closed(req):
                 continue
             rid, topic = req["req_id"], req.get("topic")
-            spans = running_spans(events, rid)
+            # 닫힌 요청의 끝나지 않은 구간은 실제 끝을 모르므로 합계에서 뺀다(now까지 세면 중앙값이 부풀어 오른다)
+            spans = [(a, b) for a, b in running_spans(events, rid) if b is not None]
             if not spans:
                 continue
             h["topic"].setdefault(topic, []).append(sum((e - s).total_seconds() for s, e in spans))

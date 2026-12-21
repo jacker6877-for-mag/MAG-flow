@@ -144,6 +144,14 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(h["cost"], {"sch.sheet": [0.5]})
         self.assertEqual(len(h["stage"][("sch.sheet", "read")]), 1)
 
+    def test_history_skips_open_span_of_closed_request(self):
+        root = _tmp_project().parent
+        p = root / "시험 프로젝트 01"
+        bus_core.save(p, {"req_id": "R-001", "root": "R-001", "topic": "sch.sheet", "status": "done", "history": []})
+        for m, st in ((0, "running"), (10, "waiting"), (40, "running")):  # 닫는 이벤트 없음
+            _ev(p, "R-001", m, st)
+        self.assertEqual(watch.history(root)["topic"], {"sch.sheet": [600.0]})
+
     def test_estimate_pct_and_eta(self):
         h = _hist([100] * 3, [300] * 3, [100] * 3)
         e = watch.estimate("sch.sheet", _prog((0, "read"), (2, "wire")), [_span(0, None)], h, STAGES, CFG, _m(4.5))

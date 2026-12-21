@@ -35,6 +35,7 @@
 | spec 전달 계약·검사 | 완료 (v5) | `shared/contracts/`, `scripts/check_spec_contract.py` |
 | 기구 콘셉트 (Fusion 360 STEP) | 완료 | `scripts/fusion/` |
 | **Agent Bus** (요청 게시판) | 완료 | `scripts/bus*.py`, `shared/bus/` |
+| **감시·성능 측정 (watch)** | 구현·실제 실행 확인 완료 (진행률·남은 시간·지연 진단·개입 카드·교훈), 웹훅 알림·단계 목록 확인 전 | `scripts/watch.py`, `.claude/agents/watch.md`, 아래 절 |
 | **토큰 절감** (색인·요약·실행 설정) | 완료, 측정·승인 반영 | 설계 13장, `shared/bus/agents.yaml` |
 | **부품 검증 에이전트 (parts)** | 구현 완료, 실측 5차 완료 (승인·비교표·사양 요약) | `.claude/agents/parts.md`, 아래 절 |
 | **기구 설계 에이전트 (mech)** | 구현 완료, interview-test 케이스 C2 상세 설계 확정 (2026-12-14: 엔코더 EC21A1540401, PCB R31.45, USB 구멍 Dock 방식 MECH-S44, Codex 교차 검증) | `.claude/agents/mech.md`, `shared/mech/`, `scripts/fusion/` |
@@ -63,6 +64,20 @@ python scripts/bus.py post   --project <p> --topic sch.netlist --from user --goa
 python scripts/bus.py run    --project <p> --agents sch,sch-verify,parts
 python scripts/bus.py status --project <p>
 python scripts/bus.py answer <req_id> <선택> --project <p>
+```
+
+## 감시·성능 측정 (watch)
+
+설계: [`docs/superpowers/specs/2026-12-21-watch-agent-design.md`](docs/superpowers/specs/2026-12-21-watch-agent-design.md) · 운영법: [`shared/bus/bus.md`](shared/bus/bus.md) "감시·개입" · 실제 실행 기록: [`docs/evaluations/2026-12-21_watch-run.md`](docs/evaluations/2026-12-21_watch-run.md)
+
+- 에이전트가 단계마다 `python scripts/bus.py stage <단계>`로 보고한다(`98-Bus/progress.jsonl`). 단계 목록은 `shared/bus/stages.yaml`.
+- 모델 없는 `scripts/watch.py run`이 30초마다 진행률·남은 예상 시간·지연을 계산해 `98-Bus/watch/status.json`(대시보드가 읽음)에 쓰고 디스코드 웹훅(`shared/bus/watch.local.json`, git 제외)으로 알린다. 지연 기준은 `shared/bus/watch.yaml`.
+- 지연이면 `watch` 에이전트가 원인을 진단해 개입 카드를 낸다. 사용자가 `멈추고 피드백으로 재개`를 골라야만 실행기가 대상을 멈추고 같은 세션을 피드백과 함께 다시 연다.
+- 늦게 끝난 요청은 분석해 교훈을 `projects/_watch/lessons/<에이전트>.md`에 쌓고, 실행기가 다음 실행 지시문에 붙인다. 정의·스크립트 변경은 제안만 하고 자동으로 적용하지 않는다.
+
+```
+python scripts/watch.py run --projects-root <주 체크아웃>/projects   # 감시 루프 (실행기는 --agents …,watch)
+python scripts/watch.py stats                                       # 주제·단계별 소요·비용 통계
 ```
 
 ## 토큰 절감 (설계 13장)
@@ -138,7 +153,7 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 | `shared/contracts/` | 요구사항 → 메인 전달 계약, 부품 결과 형식(`parts.md`), 기구 `interface.md`·`pcb_part.md` |
 | `shared/kicad/` | KiCad 풋프린트 이름 목록 |
 | `shared/mech/` | 기구 주제별 작업 설명(interface·detail·fit·revise), 공용 부품 라이브러리 `parts/`, 사용자 기준 설계 그림 `reference/` (예: USB 구멍 `usb_dock_261213/`) |
-| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `codex_agent.py`, `check_parts_verified.py`, `parts_cost.py`, `ds_figure.py`(비교표·사양 요약), `kicad_footprints.py`, 기구(`fusion/`·`mech_check.py`·`check_interface.py`·`part_spacing.py`(부품 간격·PCB 외곽 간격, MECH-S46)·`check_pcb_part.py`·`mech_dxf.py`·`case_features.py`·`footprint.py`), `backup.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
+| `scripts/` | `bus.py`·`bus_core.py`·`bus_flow.py`·`bus_pipeline.py`·`bus_index.py`·`bus_datasheet.py`, `watch.py`(감시), `codex_agent.py`, `check_parts_verified.py`, `parts_cost.py`, `ds_figure.py`(비교표·사양 요약), `kicad_footprints.py`, 기구(`fusion/`·`mech_check.py`·`check_interface.py`·`part_spacing.py`(부품 간격·PCB 외곽 간격, MECH-S46)·`check_pcb_part.py`·`mech_dxf.py`·`case_features.py`·`footprint.py`), `backup.py`, `init_project.py`, `check_spec_contract.py`, `measure_baseline.py`, 시험 |
 | `.claude/skills/` | `/requirements-interview`, `/mech-design-rules` |
 | `templates/` | 프로젝트 템플릿 |
 
@@ -149,6 +164,7 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 ```
 # 의존성: pyyaml, ezdxf (pip install ezdxf)
 python scripts/test_bus.py                  # Agent Bus·parts 246개 (가짜 에이전트·가짜 Codex, 네트워크 없음, 비용 0)
+python scripts/test_watch.py                # 감시 87개 (모델·네트워크 없음)
 python scripts/test_ds_figure.py            # 비교표·사양 요약 12개
 python scripts/test_check_spec_contract.py  # 전달 계약 검사
 python scripts/test_check_parts_verified.py # 부품 결과 검사기

@@ -92,6 +92,12 @@ python scripts/bus.py run  --project <p> --agents sch,parts
   - `멈추고 피드백으로 재개`: 대상이 `running`이면 대상 요청에 `interrupt` 표시를 남기고 진단 요청을 `done`으로. 실행기 tick이 표시를 보면 그 프로세스를 끝내고 같은 세션을 "사용자 수정 요청: <피드백>"으로 다시 연다(`interventions` +1, `attempt`는 그대로). **진행 중이던 단계는 다시 한다.** 죽은 것을 확인한 뒤에만 다시 연다(아니면 다음 tick에 다시). 멈추기 전에 실행이 스스로 끝났으면 결과를 정상 처리하고 표시만 버린다(`bus.log` "개입 표시 버림: 대상이 먼저 끝남"). 실행기가 다시 켜지면 `recover`가 표시 있는 `running` 요청을 같은 방식으로 피드백 재개한다.
   - `요청 취소`: 대상의 root 전체를 취소(`cancel`과 같음)하고 진단 요청을 `done`으로.
   - 대상이 없거나 `watch.*` 요청이면 "대상 없음", 이미 닫혔으면(멈춤은 `running`이 아니면) "대상이 이미 끝남"으로 진단 요청만 `done`. 어느 답이든 진단 요청은 다시 열리지 않는다.
+- **켜는 법:** `python scripts/watch.py run --projects-root <주 체크아웃>/projects` (한 번만 돌고 끝내려면 `--once`). 기본 `--projects-root`는 `<저장소>/projects`라서 git 워크트리에서 띄우면 워크트리의 `projects`를 보게 되니 주 체크아웃 경로를 직접 준다. 감시는 하나가 모든 프로젝트를 본다(루트 아래 `98-Bus`가 있는 폴더 전부). 잠금과 로그는 `<projects 루트>/_watch/`, 프로젝트별 상태는 `<프로젝트>/98-Bus/watch/status.json`. 두 번째 `run`은 "이미 실행 중"을 출력하고 끝난다. 다른 명령: `watch.py stats`(주제·단계 소요 통계), `watch.py tail <req_id> --project-dir <프로젝트>`(세션 기록 끝부분). 단계 id 목록은 `bus.py stage --list`, 주제별 목록은 `shared/bus/stages.yaml`, 지연 기준은 `shared/bus/watch.yaml`.
+- **꺼져 있을 때:** 실행기(`bus.py run --project <p> --agents …`)의 에이전트 목록에 `watch`가 없으면 `watch.diagnose`·`watch.review` 요청이 `open`으로 쌓이고 진단·분석이 안 된다. 감시 스크립트가 안 돌면 대시보드에 `감시 꺼짐` 표시가 뜨고 진행 값이 숨겨진다(`status.json`이 120초 넘게 갱신 안 됨). 알림·지연 진단·`status.json` 갱신 모두 멈추지만 요청 처리 자체는 영향이 없다.
+- **웹훅:** 디스코드 주소는 `shared/bus/watch.local.json`의 `discord_webhook` 키(git 제외, 에이전트가 만들지 않는다). 파일이 없으면 알림만 빠지고 나머지는 모두 동작한다.
+- **처음 켤 때:** 그 시점에 이미 닫힌 요청은 완료 분석에 보내지 않고, 지난 사건은 알림으로 쏟아 내지 않는다.
+- **교훈·제안:** 교훈은 `<projects 루트>/_watch/lessons/<에이전트>.md`(실행기가 그 에이전트의 첫 실행 지시문에 붙인다, `watch.yaml`의 `lessons_max`줄까지만). 정의·스크립트·규칙 변경 제안은 `<projects 루트>/_watch/proposals.yaml`에 쌓이고 자동으로 적용되지 않는다(사용자 승인 카드로만).
+- **외부 프로그램 보고:** Freerouting은 `pcb-core`의 호출 쪽에서 `bus_core.report(program="freerouting", note=…)`를 부르면 감시가 실행 중 프로그램으로 표시한다(Fusion·ngspice는 이미 보고한다). 화면 설명은 `dashboard/README.md`의 진행 표시.
 
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)
 - `attempt` 3, `depth` 3, 물린 쌍 왕복 3. 넘으면 `failed` 또는 `needs_approval`.

@@ -13,6 +13,7 @@
 ## 구조
 - 요구사항 에이전트 → 메인 감독 에이전트 → 서브에이전트(기구 / 회로·PCB / 부품 검증·시뮬레이션 / BOM / 펌웨어)
 - 서브에이전트는 게시판(`projects/<p>/98-Bus/`, `scripts/bus.py`, 설명 `shared/bus/bus.md`)으로 요청을 주고받는다. 메인은 최초 분할·감시·종합만 한다.
+- 감시: `scripts/watch.py run`(모델 없는 루프, 프로젝트 전부)이 진행률·지연을 계산해 대시보드·휴대폰에 알리고 지연이면 `watch` 에이전트에 진단을 올린다. 운영법 `shared/bus/bus.md` "감시·개입".
 - 실행 환경: Claude Code CLI (로컬 Windows PC). Claude Agent SDK는 쓰지 않는다.
 - 대시보드(`dashboard/`, 사용법 `dashboard/README.md`): 로컬 웹 서버가 게시판·결과 JSON·git을 읽어 표시하는 읽기 전용 화면. 외부 접속은 포트 8443 하나, HTTPS(자체 서명) + 로그인 (사용자 결정 2026-12-17).
 

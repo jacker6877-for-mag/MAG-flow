@@ -71,6 +71,7 @@ function progressLine(p) {
   if (!p || !watchOn()) return null;
   const d = (Array.isArray(p.delayed) ? p.delayed : []).map(x => DELAY[x] || String(x));
   return h('span', { class: 'prog' },
+    p.req_id ? h('span', { class: 'mono small' }, String(p.req_id)) : null,  // 옆 목표 글과 다른 요청일 수 있다
     h('span', { class: 'pname' }, `${p.stage_name || '단계 보고 없음'}${num(p.stage_no) && num(p.stage_total) && p.stage_total ? ` ${p.stage_no}/${p.stage_total}` : ''}`),
     num(p.pct) ? h('span', { class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': p.pct, 'aria-label': '진행률' },
       h('span', { style: `width:${Math.max(0, Math.min(100, p.pct))}%` })) : null,

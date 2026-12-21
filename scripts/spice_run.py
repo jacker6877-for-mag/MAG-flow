@@ -17,6 +17,9 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bus_core  # noqa: E402  진행 보고(환경 변수가 없으면 아무 일도 하지 않는다)
+
 NGSPICE = os.environ.get("NGSPICE", "C:/Users/Jacker_Desk/tools/ngspice-47/Spice64/bin/ngspice_con.exe")
 ROOT = Path(__file__).resolve().parent.parent / "shared" / "spice"
 LOG_ERR = re.compile(r"(?i)\b(error|singular matrix|timestep too small|no such|unknown subckt)\b")
@@ -38,6 +41,7 @@ def run(deck, out_dir, cmd=None, timeout=600):
     out_dir.mkdir(parents=True, exist_ok=True)
     cmd = cmd or [NGSPICE, "-b", "-o", str(log), str(deck)]
     errors = []
+    bus_core.report(program="ngspice", note="실행")
     try:
         proc = subprocess.run(cmd, cwd=out_dir, timeout=timeout, capture_output=True, text=True, errors="replace")
         if proc.returncode != 0:
@@ -47,6 +51,7 @@ def run(deck, out_dir, cmd=None, timeout=600):
     except OSError as e:
         errors.append(f"실행 실패: {e}")
 
+    bus_core.report(program="ngspice", note="끝")
     text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
     errors += [f"로그 오류: {ln.strip()}" for ln in text.splitlines() if LOG_ERR.search(ln)][:5]
     # out_dir은 실행 전에 비어 있음이 강제됐으므로 로그·.spiceinit을 뺀 파일이 곧 이번 실행의 산출물이다

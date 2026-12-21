@@ -146,6 +146,11 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(계획·상위
 - `summary`에 블록 수, 부품 수, 판정(`verdict`, pass·fail·unknown 개수, 검증 왕복 횟수), `parts_needed` 분류 수, 새 심볼 수를 적는다.
 - `checks[]`에 판정 파일의 `fail`·`unknown` 항목(남아 있으면)과 `deviations`를 옮긴다: L2 → `level: soft` + `reason`(사유).
 
+## 진행 보고
+단계가 바뀔 때마다 `python scripts/bus.py stage <단계 id>`를 부른다. 단계 id는 `shared/bus/stages.yaml`의 이 주제 목록에서 고른다.
+한 단계가 길면 그 안의 구분점에서 `python scripts/bus.py stage <단계 id> --note "<한 줄>"`로 다시 부른다(예: `--note "시트 2/4"`).
+이 명령은 실패해도 작업에 영향이 없다. 실패하면 무시하고 계속한다.
+
 ## 금지
 - 주문·결제. 공식 출처가 아닌 곳에서 받은 SPICE 모델·심볼을 "확인됨"으로 싣기.
 - 추측한 핀 번호·수치. 실패한 실행·이전 실행의 결과를 성공으로 보고.

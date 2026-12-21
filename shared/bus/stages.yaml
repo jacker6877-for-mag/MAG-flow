@@ -1,6 +1,79 @@
-sch.sheet:
+# 주제별 진행 단계 목록 (설계 4.1). 에이전트가 `python scripts/bus.py stage <id>`로 보고하고, watch.py가 "k/n단계"로 센다.
+# 한 단계 = 끝났는지 에이전트가 분명히 아는 구분점. 사용자가 답을 줘야 하는 대기는 따로 한 단계다.
+# 단계 id는 안정된 ASCII 식별자. 정의(.claude/agents/*.md)의 절차에서 뽑은 초안이다 (2026-12-21, 사용자 확인 전).
+# 정의가 없는 주제(bom·fw)는 빈 목록.
+parts.verify:      # parts.md 절차 1~10
+  - {id: candidates, name: 후보·이전 승인 확인}      # 1~2
+  - {id: datasheet, name: 데이터시트 읽기}           # 3
+  - {id: sales_judge, name: 판매 정보·판정}          # 4~5
+  - {id: package, name: 패키지·구매 정보}            # 6~9
+  - {id: compare, name: 비교표·Codex 대조}           # 비교표 절
+  - {id: ask_approval, name: 승인 질문(사용자 답 대기)}  # 승인 질문 절
+  - {id: finish, name: 검사·결과 정리}               # 10, 출력
+parts.select:      # parts.md 절차 0~10 (0 방식 카드가 앞에 붙는다)
+  - {id: method, name: 방식 카드(사용자 답 대기)}    # 0
+  - {id: candidates, name: 이전 승인 조회·후보 확보} # 1~2
+  - {id: datasheet, name: 데이터시트 읽기}           # 3
+  - {id: sales_judge, name: 판매 정보·판정}          # 4~5
+  - {id: package, name: 패키지·구매 정보·순위}       # 6~9
+  - {id: compare, name: 비교표·Codex 대조}           # 비교표 절
+  - {id: ask_approval, name: 승인 질문(사용자 답 대기)}  # 승인 질문 절
+  - {id: finish, name: 검사·결과 정리}               # 10, 출력
+mech.interface:    # shared/mech/interface.md 1~7
+  - {id: parts_list, name: 부품 목록}                # 1
+  - {id: part_models, name: 부품 모델 제작}          # 2
+  - {id: approve_models, name: 부품 모델 승인(사용자 답 대기)}  # 2의 8항 카드
+  - {id: placement, name: PCB 배치}                  # 3
+  - {id: write_interface, name: interface.yaml·외곽 DXF}  # 4~5
+  - {id: check, name: 검사}                          # 6
+  - {id: report, name: 결과·그림 정리}               # 7
+mech.detail:       # shared/mech/detail.md 1~7
+  - {id: features, name: 입력 점검·형상 계산}        # 1~2
+  - {id: modeling, name: 케이스 모델링}              # 3
+  - {id: check, name: 검사}                          # 4
+  - {id: views, name: 이미지·조립도·조립 검증}       # 5, 5-1
+  - {id: approve_case, name: 케이스 승인(사용자 답 대기)}  # 6
+  - {id: finalize, name: 최종 STEP 정리}             # 7
+mech.fit:          # shared/mech/fit.md 1~6
+  - {id: steps, name: 케이스·PCB 올리기}             # 1
+  - {id: measure, name: 측정·검사}                   # 2
+  - {id: report, name: fit_report 작성·판정}         # 3~4
+  - {id: decide, name: 조립 이슈 결정(사용자 답 대기)}  # 5~6
+mech.revise:       # shared/mech/revise.md 1~5
+  - {id: backup, name: 백업}                         # 1
+  - {id: map_notes, name: 메모와 부품 대응}          # 2
+  - {id: remodel, name: 해당 부품 다시 모델링}       # 3
+  - {id: interface, name: interface 개정·sch 재검증 요청}  # 4
+  - {id: approve, name: 수정 승인(사용자 답 대기)}   # 3의 승인 카드
+  - {id: finalize, name: STEP 정리}                  # 5
+sch.netlist:       # sch.md "회로도 초안"·"계획"·"검증 요청"
+  - {id: read, name: 입력 읽기}                      # 계획 1
+  - {id: plan, name: 계획 파일·자료 확인}            # 계획 2~3
+  - {id: skeleton, name: 프로젝트 뼈대}              # 계획 4
+  - {id: top_sheet, name: 상위 시트}                 # 계획 5
+  - {id: sheet_requests, name: 시트별 요청(하위 시트 대기)}  # 계획 6
+  - {id: integrate, name: 통합 점검}                 # 넘기기 전 점검
+  - {id: verify, name: 검증 요청(sch-verify 대기)}   # 검증 요청
+  - {id: finish, name: 넷리스트·결과}                # 결과
+sch.sheet:         # sch.md "시트 한 장"
   - {id: read, name: 자료 읽기}
   - {id: place, name: 블록 배치}
   - {id: wire, name: 배선}
   - {id: check, name: 검사}
   - {id: tidy, name: 정리}
+sch.revise:        # sch.md "수정"
+  - {id: read, name: 현재 파일 읽기·잠금 확인}
+  - {id: backup, name: 백업}
+  - {id: edit, name: 고치기}
+  - {id: check, name: 넘기기 전 점검}
+  - {id: verify, name: 검증 요청(sch-verify 대기)}
+sch.verify:        # sch-verify.md 순서 1~10
+  - {id: netlist, name: 해시·넷리스트}               # 1~2
+  - {id: erc, name: 범위·ERC·규칙 검사}              # 3~4
+  - {id: blocks, name: 블록별 데이터시트 검증}       # 5
+  - {id: spice, name: ngspice 시뮬레이션}            # 6
+  - {id: pins, name: 핀 후보 검토}                   # 7
+  - {id: verdict, name: 판정 파일 작성}              # 8~9
+  - {id: check_verdict, name: 판정 검사}             # 10
+bom: []            # 정의 없음
+fw: []             # 정의 없음

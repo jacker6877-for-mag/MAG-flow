@@ -3,8 +3,10 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import unittest
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
@@ -630,6 +632,88 @@ class TailTest(unittest.TestCase):
         rc, out = self.tail()
         self.assertEqual(rc, 0)
         self.assertEqual(out, ["세션 기록 없음"])
+
+STAGE_CMD = "Bash(python scripts/bus.py stage:*)"
+STAGE_AGENTS = ("parts", "mech", "sch", "sch-verify")
+REPO = Path(__file__).resolve().parent.parent
+
+
+class StagesTest(unittest.TestCase):
+    def setUp(self):
+        self.reg = bus_core.load_registry()
+
+    def test_every_topic_has_stages_entry(self):  # watch.*·gate.*·codex.*·stage.*(파이프라인이 만든 별칭) 제외
+        skip = ("watch.", "gate.", "codex.", "stage.")
+        for topic in self.reg["topics"]:
+            if not topic.startswith(skip):
+                self.assertIn(topic, self.reg["topic_stages"], topic)
+
+    def test_stage_ids_unique_per_topic(self):
+        for topic, stages in self.reg["topic_stages"].items():
+            ids = [s["id"] for s in stages]
+            self.assertEqual(len(ids), len(set(ids)), topic)
+            for s in stages:
+                self.assertRegex(s["id"], r"^[a-z][a-z0-9_]*$", topic)
+                self.assertTrue(s["name"], topic)
+
+    def test_agents_allow_stage_cmd(self):
+        for name in STAGE_AGENTS:
+            self.assertIn(STAGE_CMD, self.reg["agents"][name]["allowed_tools"], name)
+
+    def test_definitions_have_progress_section_and_tool(self):
+        for name in STAGE_AGENTS:
+            text = (REPO / ".claude" / "agents" / f"{name}.md").read_text(encoding="utf-8")
+            self.assertIn("## 진행 보고", text, name)
+            self.assertIn("python scripts/bus.py stage <단계 id>", text, name)
+            head = text.split("\n---", 2)[0]
+            tools = [ln for ln in head.splitlines() if ln.startswith("tools:")]
+            if tools:  # tools 줄이 있는 정의는 Bash 전체이거나 허용 목록에 명령이 있어야 호출이 거부되지 않는다
+                self.assertTrue(STAGE_CMD in tools[0] or re.search(r"[ ,]Bash(,|$)", tools[0]), name)
+
+
+class WrapperReportTest(unittest.TestCase):
+    """Fusion·ngspice 래퍼는 환경 변수가 있을 때만 시작·끝을 보고하고, 없으면 조용히 넘어간다."""
+
+    def setUp(self):
+        self.project = _tmp_project()
+        sys.path.insert(0, str(REPO / "scripts" / "fusion"))
+        self.addCleanup(sys.path.remove, str(REPO / "scripts" / "fusion"))
+
+    def test_spice_run_reports_start_and_end(self):
+        import spice_run
+        out = Path(self.project) / "out"
+        deck = Path(self.project) / "a.cir"
+        deck.write_text("* x\n.end\n")
+        with mock.patch.dict(os.environ, _env(self.project)):
+            spice_run.run(deck, out, cmd=[sys.executable, "-c", "open('v.csv','w').write('1')"])
+        notes = [(x.get("program"), x.get("note")) for x in _lines(self.project)]
+        self.assertEqual(notes, [("ngspice", "실행"), ("ngspice", "끝")])
+        self.assertIn("pid", _lines(self.project)[0])
+
+    def test_spice_run_without_env_is_silent(self):
+        import spice_run
+        out = Path(self.project) / "out"
+        deck = Path(self.project) / "a.cir"
+        deck.write_text("* x\n.end\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("BUS_")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            r = spice_run.run(deck, out, cmd=[sys.executable, "-c", "open('v.csv','w').write('1')"])
+        self.assertTrue(r["ok"])
+        self.assertFalse((bus_core.bus_dir(self.project) / "progress.jsonl").exists())
+
+    def test_run_fusion_reports_start_and_end(self):
+        import run_fusion
+        script = Path(self.project) / "s.py"
+        script.write_text("pass")
+        res = {"result": {"content": []}}
+        with mock.patch.dict(os.environ, _env(self.project)), \
+                mock.patch.object(run_fusion, "ensure_fusion"), mock.patch.object(run_fusion, "guard"), \
+                mock.patch.object(run_fusion, "close_agent_docs"), mock.patch.object(run_fusion.fmcp, "session", return_value="s"), \
+                mock.patch.object(run_fusion.fmcp, "rpc", return_value=(res, "s")), \
+                mock.patch.object(run_fusion, "take_shot", return_value={}), mock.patch.object(run_fusion, "save_shot", return_value=True):
+            run_fusion.main(str(script), "p.json", "c", "build", str(Path(self.project) / "o.png"))
+        notes = [(x.get("program"), x.get("note")) for x in _lines(self.project)]
+        self.assertEqual(notes, [("fusion", "build"), ("fusion", "끝")])
 
 
 if __name__ == "__main__":

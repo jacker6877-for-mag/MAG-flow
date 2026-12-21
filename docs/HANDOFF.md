@@ -340,6 +340,12 @@
       - 수정 16(`edits/16_codec_feed.json`, 백업 `261221_route_codec16`·`_placement`): U404·R310을 0.3mm 아래로, MIC OUT−·OUT+ 비아와 배선·WS 배선을 따라 내리고 VDD_AUDIO C401–비아를 0.25 → 0.5mm(좁은 합 3.77 → 1.94 = 코덱 핀 4 진입 0.2mm + 앰프 핀 7–8 연결). `placement.yaml`: U404 dy −9.7, R310 y 51.24, deviations에 `PL-GAP U404-SW501`(courtyard 0.23mm, 실제 단자부와는 1.18mm — dims.yaml body) 추가. DRC 미연결 0·간격 위반 0, 배치 검사 True 0 0. `emc_after16.json`, 그림 `issues/vdd_audio_codec_after16.png`.
       - 이번 수정 14~16에서 기구 고정 부품은 옮기지 않았으므로 mech.fit 재검사는 하지 않는다(위 규칙).
     - (2026-12-21) **pcb.verify 재실행 `R-20261221-0005`**: verdict fail(pass 17 / fail 16 / unknown 5), 판정 `02-PCB/_temp/R-20261221-0005/pcb_verdict.yaml`. 개선: VBUS 최소 폭 통과, E13 VDD_SYS 0.08·+BAT 0.94·VDD_AUDIO 1.94mm, 배치 실패 0. 새로 찾음(L1): U501·U403 SOT-23-6/5 랜드가 TI DBV 권장보다 안쪽(중심 0.1625). 그대로: U8.9 애뉼러 3, 끊긴 배선 4, SW501 코트야드 5, 회로 대조 161, D3·D4 랜드, 실크 399, E11 19줄·E24 6줄. 전원 선폭은 최소 폭으로 판정해 핀 진입 목(0.2mm) 때문에 VDD_SYS·+BAT·VDD_AUDIO가 여전히 fail → `pcb-verify.md` 6단계에 핀 진입 예외(패드 폭 이상·핀마다 1.0mm 이하면 pass)를 넣음. 이 문구로 다시 돌려 보지는 않았다.
+    - (2026-12-21) **수정 17·18, 풋프린트 요청**:
+      - `sch.revise` `R-20261221-0006` 게시(풋프린트 3건: SW501 코트야드 실제 외형, D3·D4 DYF0002A 랜드, U501·U403 DBV 랜드. 회로 연결은 그대로).
+      - 수정 17(`edits/17_usb_gap.json`, 백업 `261221_route_usb17`): +BAT 앞면 선을 x 113.6~119.6에서 y 69.6 → 70.0(비아 (115.395,70.0)로 이동). USB_DN과 간격 0.71 → 1.11mm(6mm 구간, Pour가 들어감). x 111.4~113.2는 VDD_LED 비아 (112.344,70.372) 때문에 0.71 그대로라 emc 수치(min_gap)는 안 바뀜. CHG_STAT2를 올려 USB 3W를 맞추는 것은 D503.1 패드에 막혀 포기.
+      - 수정 18(`edits/18_dangling.json`, 백업 `261221_route_dangling18`): 끊긴 배선 4건 정리 → DRC `track_dangling` 0. `pcb_fix.py prune`이 비아에 닿은 토막을 "연결을 나른다"로 남기던 것 수정(del이 상자 안 비아도 지워서 생긴 오판 → 비아를 다시 놓음).
+      - U8.9 애뉼러 3건은 배선 비아가 아니라 풋프린트 안 열 비아 패드(0.5/0.2mm, 4개)라 풋프린트 수정 대상.
+      - I2S 근접 줄(MCLK·BCLK·DIN·WS ↔ VDD_ESP32·VDD_AUDIO·VDD_CODEC_A)은 코덱 핀 2(MCLK)·3(DVDD)이 붙어 있고 뒷면 통로가 VDD_CODEC_A 대각선과 VDD_ESP32 가로선 사이 쐐기라 더 못 벌림 → 사유 카드 대상.
     - 다음(사용자 결정 대기): ① 풋프린트 3건(SW501 코트야드 = 결정됨, D3·D4 SOD-323 랜드, U501·U403 SOT-23 랜드)을 `sch.revise`로 올릴지 ② 회로 대조 161(PCB를 회로도에서 갱신) ③ 실크 399 ④ E11 남은 13줄(USB·I2S)·E24 6줄 ⑤ 끊긴 배선 4·U8.9 애뉼러 3. 그 뒤 `pcb.verify` 재실행. 새 프로젝트에서 `pcb.route` 게시판 실사용. master 병합은 사용자 확인 뒤.
     - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.

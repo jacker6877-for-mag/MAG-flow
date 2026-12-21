@@ -190,7 +190,11 @@ def prune(path, work):
         if not pick: break
         tried.add(pick); n, l, x0, y0, x1, y1 = pick
         shutil.copy(pcb, work / "stub_before.kicad_pcb")
-        if bad(edit([{"del": {"net": n, "layer": l, "box": [min(x0, x1) - 0.005, min(y0, y1) - 0.005, max(x0, x1) + 0.005, max(y0, y1) + 0.005]}}])):
+        box = [min(x0, x1) - 0.005, min(y0, y1) - 0.005, max(x0, x1) + 0.005, max(y0, y1) + 0.005]
+        # del은 상자 안의 그 넷 비아도 지운다 → 토막 끝의 비아는 다시 놓는다(안 그러면 "연결을 나른다"로 잘못 남는다)
+        back = [{"via": {"net": n, "at": [MM(t.GetPosition().x), MM(t.GetPosition().y)]}} for t in b.GetTracks() if t.GetClass() == "PCB_VIA"
+                and t.GetNetname() == n and box[0] <= MM(t.GetPosition().x) <= box[2] and box[1] <= MM(t.GetPosition().y) <= box[3]]
+        if bad(edit([{"del": {"net": n, "layer": l, "box": box}}] + back)):
             shutil.copy(work / "stub_before.kicad_pcb", pcb); edit([]); kept.append(pick)
         else: gone.append(pick)
     print(json.dumps({"removed": gone, "kept_carries_connection": kept}, ensure_ascii=False, indent=1))

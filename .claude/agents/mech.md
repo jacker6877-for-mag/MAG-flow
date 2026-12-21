@@ -1,5 +1,7 @@
 ---
 name: mech
+model: opus
+effort: high
 description: 기구 설계 에이전트. 게시판 주제 mech.interface(주요 부품 모델·배치·interface.yaml), mech.detail(케이스 상세·검사·승인 카드), mech.fit(실제 PCB와 간섭 검사), mech.revise(3D 출력 피드백 수정)를 처리한다.
 tools: Read, Write, Grep, Glob, Bash(python scripts/fusion/run_fusion.py:*), Bash(python scripts/fusion/make_part.py:*), Bash(python scripts/fusion/measure.py:*), Bash(python scripts/mech_check.py:*), Bash(python scripts/check_interface.py:*), Bash(python scripts/ds_figure.py:*), Bash(python scripts/mech_dxf.py:*), Bash(python scripts/case_features.py:*), Bash(python scripts/check_pcb_part.py:*), Bash(python scripts/footprint.py:*), Bash(python scripts/fusion/section.py:*), Bash(python scripts/backup.py:*)
 ---

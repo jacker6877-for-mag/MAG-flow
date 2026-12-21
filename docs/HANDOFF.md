@@ -215,6 +215,7 @@
    - 확인 안 한 것: 외부망 접속, 화면 변경 뒤 HTTPS 모드 화면, PDF 결과물 열기, 진행 중인 요청이 있을 때의 목록 표시, 휴대폰 실물.
    - **사용자가 할 일**: ① `python dashboard/server.py --setup`(계정·비밀번호) ② `python dashboard/server.py` ③ 공유기 포트포워딩 외부 8443/TCP → 이 PC 8443, 윈도우 방화벽 8443 허용 ④ `https://jacker1418.iptime.org:8443` 접속 확인.
    - 다음: 사용자 화면 확인과 포트포워딩, 자동 실행 등록(README의 schtasks). 주 체크아웃이 `mech-core`면 master를 받은 체크아웃이나 이 워크트리에서 띄운다. 남은 것: 요금제 한도 표시 없음, 화면에서 안 쓰는 `/api/agent`가 서버에 남아 있음.
+1-4. **에이전트 실행 모델·effort 고정 (2026-12-21)**: 모델은 모두 `opus`, effort는 `sch`·`sch-verify`·`mech` = `high`, `parts`·`bom`·`fw` = `medium` (사용자 결정, 비교 시험은 안 함). 게시판 실행은 `shared/bus/agents.yaml` → `bus_flow.py`가 `--model`·`--effort`로 전달, Agent 도구 직접 호출은 `.claude/agents/*.md`의 `model`·`effort`. 둘이 다르면 `test_bus.py`가 실패한다. 이미 시작한 요청은 처음 기록한 플래그를 그대로 쓴다. 다음: `pcb-core`(`pcb`·`pcb-verify` = `high`)와 `watch-core`(`watch` = `medium`)는 master 병합 뒤 `agents.yaml`과 정의 파일에 같은 줄을 넣는다.
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

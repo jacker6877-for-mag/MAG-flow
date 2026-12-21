@@ -153,6 +153,7 @@ def launch_flags(reg, agent: str) -> list[str]:
     if not isinstance(cfg, dict):
         raise ValueError(f"agents.yaml {agent}: 형식 오류")
     ok = {"model": lambda v: isinstance(v, str) and v,
+          "effort": lambda v: v in ("low", "medium", "high", "xhigh", "max"),
           "tools": lambda v: isinstance(v, list) and all(isinstance(t, str) and t for t in v),
           "allowed_tools": lambda v: isinstance(v, list) and all(isinstance(t, str) and t for t in v),
           "mcp_config": lambda v: isinstance(v, str),
@@ -165,6 +166,8 @@ def launch_flags(reg, agent: str) -> list[str]:
             raise ValueError(f"agents.yaml {agent}: {k} 형식 오류")
     if "model" in cfg:
         out += ["--model", str(cfg["model"])]
+    if "effort" in cfg:
+        out += ["--effort", cfg["effort"]]
     if "tools" in cfg:
         out += ["--tools", ",".join(cfg["tools"])]
     if "allowed_tools" in cfg:

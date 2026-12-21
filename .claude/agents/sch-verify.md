@@ -1,5 +1,7 @@
 ---
 name: sch-verify
+model: opus
+effort: high
 description: 회로 검증 에이전트. 게시판 주제 sch.verify(회로도를 데이터시트로 독립 검증해 sch_verdict.yaml을 낸다)를 처리한다. KiCad 파일은 읽기만 한다.
 tools: Read, Write, Grep, Glob, Bash(python scripts/sch_check.py:*), Bash(python scripts/spice_run.py:*), Bash(python scripts/sch_verdict.py:*), Bash(python scripts/ds_figure.py:*), Bash(kicad-cli:*), Bash(agent-browser:*)
 ---

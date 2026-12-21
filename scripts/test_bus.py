@@ -1096,11 +1096,11 @@ class TickTest(BusTestBase):
         self.assertIn("순환", got["card"]["question"])
 
     def test_launch_flags_map(self):
-        reg = {"agents": {"parts": {"model": "sonnet", "tools": ["Read", "Write"],
+        reg = {"agents": {"parts": {"model": "sonnet", "effort": "high", "tools": ["Read", "Write"],
                                     "mcp_config": "shared/bus/mcp/parts.json", "setting_sources": "project,local",
                                     "exclude_dynamic_sections": True}}}
         self.assertEqual(self.flow.launch_flags(reg, "parts"), [
-            "--model", "sonnet", "--tools", "Read,Write", "--strict-mcp-config", "--mcp-config",
+            "--model", "sonnet", "--effort", "high", "--tools", "Read,Write", "--strict-mcp-config", "--mcp-config",
             str(self.flow.REPO / "shared/bus/mcp/parts.json"), "--setting-sources", "project,local",
             "--exclude-dynamic-system-prompt-sections"])
 
@@ -1109,6 +1109,12 @@ class TickTest(BusTestBase):
         self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch,Bash(python scripts/ds_figure.py:*)")
         bom = self.flow.launch_flags(self.reg, "bom")  # bom·fw도 데이터시트 표 읽기 도구만 허용 (2026-12-15)
         self.assertEqual(bom[bom.index("--allowedTools") + 1], "Bash(python scripts/ds_figure.py:*)")
+
+    def test_agent_md_matches_registry(self):  # 직접 호출(.claude/agents)과 게시판 실행의 model·effort가 같다
+        for f in (self.flow.REPO / ".claude/agents").glob("*.md"):
+            meta = yaml.safe_load(f.read_text(encoding="utf-8").split("---")[1])
+            cfg = self.reg["agents"][meta["name"]]
+            self.assertEqual((meta.get("model"), meta.get("effort")), (cfg["model"], cfg["effort"]), f.name)
 
     def test_launch_flags_no_mcp(self):
         self.assertEqual(self.flow.launch_flags({"agents": {"parts": {"mcp_config": ""}}}, "parts"),
@@ -1187,7 +1193,7 @@ class TickTest(BusTestBase):
 
     def test_launch_flags_bad_types(self):
         for bad in ({"tools": "Read"}, {"tools": 5}, {"tools": ["Read", 3]}, {"allowed_tools": "WebSearch"}, {"allowed_tools": [""]}, {"mcp_config": ["a"]},
-                    {"model": ""}, {"exclude_dynamic_sections": "yes"}, "Read"):
+                    {"model": ""}, {"effort": "hgih"}, {"exclude_dynamic_sections": "yes"}, "Read"):
             with self.assertRaises(ValueError, msg=bad):
                 self.flow.launch_flags({"agents": {"parts": bad}}, "parts")
 

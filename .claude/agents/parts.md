@@ -1,5 +1,7 @@
 ---
 name: parts
+model: opus
+effort: medium
 description: 부품 검증·선정 에이전트. 게시판 주제 parts.verify(주어진 후보 판정)와 parts.select(조건에 맞는 부품 탐색·선정, Codex 교차 탐색)를 처리해 데이터시트 출처가 붙은 parts_verified_<req_id>.yaml을 만든다.
 tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
 ---

@@ -1,4 +1,4 @@
-"""감시·성능 측정. 명령: run [--projects-root 경로] [--once], stats [--projects-root 경로]. 모델을 부르지 않는다."""
+"""감시·성능 측정. 명령: run [--projects-root 경로] [--once], stats [--projects-root 경로], tail <req_id> --project-dir 경로 [--last N]. 모델을 부르지 않는다."""
 import argparse
 import functools
 import json
@@ -148,6 +148,59 @@ def session_mtime(project_root, claude_home, session_id) -> float | None:
                 continue
             best = m if best is None else max(best, m)
     return best
+
+
+def _call_arg(name, inp) -> str:
+    inp = inp if isinstance(inp, dict) else {}
+    v = next((inp[k] for k in ("command", "file_path", "path", "pattern", "url", "query", "description") if inp.get(k)),
+             json.dumps(inp, ensure_ascii=False))
+    return " ".join(str(v).split())[:120]
+
+
+def tail(project, req_id, last=40, claude_home=None, out=print) -> int:
+    """그 요청의 세션 기록(<세션>.jsonl 한 파일)에서 최근 도구 호출 한 줄씩 + 같은 명령 반복 요약. 출력 200줄 이하 (설계 4.6)."""
+    try:
+        sid = bus_core.load(project, req_id).get("session_id")
+    except FileNotFoundError:
+        out(f"요청 없음: {req_id}")
+        return 1
+    prefix = re.sub(r"[^A-Za-z0-9]", "-", str(Path(project).absolute().parent.parent))
+    try:  # 세션 ID는 파일 이름이 된다: 경로 문자가 든 값은 읽지 않는다
+        files = [d / f"{sid}.jsonl" for d in (Path(claude_home or Path.home() / ".claude") / "projects").iterdir()
+                 if d.name.startswith(prefix)] if sid and re.fullmatch(r"[\w-]+", str(sid)) else []
+    except OSError:
+        files = []
+    path = next((f for f in files if f.is_file()), None)
+    if path is None:
+        out("세션 기록 없음")
+        return 0
+    calls, order = {}, []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                j = json.loads(line)
+                at = _t(j["timestamp"].replace("Z", "+00:00"))
+                blocks = j["message"]["content"]
+                for b in blocks if isinstance(blocks, list) else []:
+                    if b.get("type") == "tool_use":
+                        calls[b["id"]] = {"at": at, "name": b["name"], "arg": _call_arg(b["name"], b.get("input")), "end": None}
+                        order.append(b["id"])
+                    elif b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
+                        calls[b["tool_use_id"]].update(end=at, err=bool(b.get("is_error")))
+            except (ValueError, KeyError, TypeError, AttributeError):  # 쓰는 도중인 마지막 줄 등
+                continue
+    rows, count = [], {}
+    for cid in order[-max(1, min(last, 150)):]:
+        c = calls[cid]
+        secs = f"{(c['end'] - c['at']).total_seconds():.0f}s {'error' if c['err'] else 'ok'}" if c["end"] else "- 미완"
+        rows.append(f"{c['at'].astimezone():%H:%M:%S} {c['name']} {c['arg']} {secs}")
+        count[(c["name"], c["arg"])] = count.get((c["name"], c["arg"]), 0) + 1
+    for line in rows:
+        out(line)
+    for (name, arg), n in sorted(count.items(), key=lambda kv: -kv[1])[:20]:
+        if n >= 3:
+            out(f"같은 명령 반복: {name} {arg} ×{n}")
+    return 0
 
 
 def detect(est, hist, topic, cfg, last_activity_age, program_alive, is_codex, is_watch) -> list[str]:
@@ -425,12 +478,19 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("stats", help="주제·단계별 소요 시간 표")
     s.add_argument("--projects-root", default=str(REPO / "projects"))
+    t = sub.add_parser("tail", help="요청의 세션 기록에서 최근 도구 호출")
+    t.add_argument("req_id")
+    t.add_argument("--project-dir", required=True)
+    t.add_argument("--last", type=int, default=40)
+    t.add_argument("--claude-home", default=None)
     r = sub.add_parser("run", help="감시 루프: status.json, 지연 감지, 진단·분석 요청")
     r.add_argument("--projects-root", default=str(REPO / "projects"))
     r.add_argument("--once", action="store_true", help="한 번만 돌고 끝낸다")
     a = ap.parse_args(argv)
     if a.cmd == "run":
         return run(a.projects_root, a.once)
+    if a.cmd == "tail":
+        return tail(a.project_dir, a.req_id, a.last, a.claude_home)
     stats(a.projects_root)
     return 0
 

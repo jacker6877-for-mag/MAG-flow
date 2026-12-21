@@ -835,16 +835,28 @@ def _companion_line(req, pre) -> str:
     return ""
 
 
+def _lessons(project, owner) -> str:
+    """감시 에이전트가 쓴 교훈(git 밖 <projects 루트>/_watch/lessons/<에이전트>.md)의 처음 lessons_max줄. 모델이 쓴 글이라 줄 수·길이를 제한하고, 읽기 실패는 빈 글."""
+    try:
+        n = (bus_core.load_registry().get("watch") or {}).get("lessons_max", 20)
+        text = (Path(project).parent / "_watch" / "lessons" / f"{owner}.md").read_text(encoding="utf-8")
+        return "\n".join([l.rstrip()[:300] for l in text.splitlines() if l.strip()][:n])
+    except (OSError, ValueError, TypeError):  # UnicodeDecodeError는 ValueError
+        return ""
+
+
 def _message(project, req):
     rid, tid, pre = req["req_id"], req["task_id"], _prefix(project)
     kind = req.get("resume_kind")
     if not kind:  # 첫 실행 (실패 뒤 재시도도 같은 지시)
+        lessons = _lessons(project, _owner(bus_core.load_registry(), req["topic"]))
         return (f"요청 파일: {pre}/98-Bus/02-Claimed/{rid}.json\ntask_id: {tid}\n"
                 f"결과를 {pre}/99-Agent/{tid}.json 에 schemas/agent-result.schema.json 형식으로 쓴다. "
                 "다른 담당의 값이 필요하면 requests[]에 적고 status: waiting 으로 끝낸다.\n"
                 f"artifacts[]·requests[].inputs 경로는 프로젝트 폴더({pre}) 기준 상대 경로로 쓴다.\n"
                 + _companion_line(req, pre)
-                + _input_lines(project, rid, [i["path"] for i in req.get("inputs", [])]))
+                + _input_lines(project, rid, [i["path"] for i in req.get("inputs", [])])
+                + (f"\n이전 실행의 교훈 (감시 에이전트 기록):\n{lessons}" if lessons else ""))
     parts = []
     if kind == "revise":
         parts.append(f"사용자 수정 요청: {req.get('answer_note')}")

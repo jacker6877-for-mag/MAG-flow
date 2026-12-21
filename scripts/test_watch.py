@@ -570,5 +570,67 @@ class LoopTest(BusTestBase):
         self.assertIsNone(watch.session_mtime(repo, self.home, None))
 
 
+class TailTest(unittest.TestCase):
+    """watch.py tail: 요청의 세션 기록에서 최근 도구 호출 (watch 설계 4.6)."""
+
+    def setUp(self):
+        self.p = _tmp_project()
+        self.home = self.p.parent / "home"
+        root = self.p.parent.parent
+        self.sdir = self.home / "projects" / watch.re.sub(r"[^A-Za-z0-9]", "-", str(root))
+        self.sdir.mkdir(parents=True)
+        req = {"req_id": "R-001", "root": "R-001", "topic": "sch.sheet", "status": "running", "history": [],
+               "session_id": "S1"}
+        bus_core.save(self.p, req)
+
+    def session(self, calls):
+        """calls: (도구, 입력, 결과 오류 여부, 걸린 초)."""
+        rows, t = [], datetime(2026, 12, 21, 1, 0, 0, tzinfo=timezone.utc)
+        for n, (name, inp, err, secs) in enumerate(calls):
+            rows.append({"type": "assistant", "timestamp": t.isoformat().replace("+00:00", "Z"),
+                         "message": {"content": [{"type": "tool_use", "id": f"t{n}", "name": name, "input": inp}]}})
+            t += timedelta(seconds=secs)
+            rows.append({"type": "user", "timestamp": t.isoformat().replace("+00:00", "Z"),
+                         "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{n}", "is_error": err,
+                                                  "content": "x"}]}})
+        (self.sdir / "S1.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n{깨진 줄", encoding="utf-8")
+
+    def tail(self, **kw):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = watch.tail(self.p, "R-001", claude_home=self.home, **kw)
+        return rc, buf.getvalue().splitlines()
+
+    def test_tail_lists_tool_calls(self):
+        self.session([("Bash", {"command": "python a.py\n--x"}, False, 3), ("Read", {"file_path": "a/b.txt"}, True, 1)])
+        rc, out = self.tail()
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(out), 2)
+        self.assertIn("Bash python a.py --x 3s ok", out[0])
+        self.assertIn("Read a/b.txt 1s error", out[1])
+
+    def test_tail_marks_repeats(self):
+        self.session([("Bash", {"command": "kicad-cli x"}, False, 1)] * 4 + [("Read", {"file_path": "z"}, False, 1)])
+        _, out = self.tail()
+        self.assertEqual(out[-1], "같은 명령 반복: Bash kicad-cli x ×4")
+
+    def test_tail_max_200_lines(self):
+        self.session([("Bash", {"command": f"c{n}"}, False, 1) for n in range(300)])
+        _, out = self.tail(last=1000)
+        self.assertLessEqual(len(out), 200)
+        self.assertIn("c299", out[-1])
+
+    def test_tail_command_truncated_to_120(self):
+        self.session([("Bash", {"command": "x" * 500}, False, 1)])
+        _, out = self.tail()
+        self.assertIn("x" * 120, out[0])
+        self.assertNotIn("x" * 121, out[0])
+
+    def test_tail_missing_session(self):
+        rc, out = self.tail()
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, ["세션 기록 없음"])
+
+
 if __name__ == "__main__":
     unittest.main()

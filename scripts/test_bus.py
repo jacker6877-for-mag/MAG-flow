@@ -3228,5 +3228,53 @@ class KicadFootprintsTest(unittest.TestCase):
             self.assertEqual(kicad_footprints.list_footprints(root), ["A:x", "B:y"])
 
 
+class LessonsTest(BusTestBase):
+    """첫 실행 지시문에 감시 에이전트가 쓴 교훈을 붙인다 (watch 설계 4.6). 재개에는 붙이지 않는다."""
+
+    def lessons(self, lines):
+        d = self.p.parent / "_watch" / "lessons"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "parts.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def req(self, **kw):
+        return {**self.post("parts.verify", [self.SPEC]), **kw}
+
+    def test_first_run_message_has_lessons(self):
+        self.lessons(["- 데이터시트는 tables.yaml부터 (R-001, 2026-12-20)"])
+        msg = self.flow._message(self.p, self.req())
+        self.assertTrue(msg.endswith("\n이전 실행의 교훈 (감시 에이전트 기록):\n- 데이터시트는 tables.yaml부터 (R-001, 2026-12-20)"))
+
+    def test_no_lessons_file_no_section(self):
+        self.assertNotIn("교훈", self.flow._message(self.p, self.req()))
+        self.assertEqual(self.flow._lessons(self.p, "parts"), "")
+
+    def test_lessons_capped_at_20_lines(self):
+        self.lessons([f"- 교훈 {n}" for n in range(30)])
+        got = self.flow._lessons(self.p, "parts").splitlines()
+        self.assertEqual((len(got), got[-1]), (20, "- 교훈 19"))
+
+    def test_resume_message_has_no_lessons(self):
+        self.lessons(["- 교훈"])
+        self.assertNotIn("교훈", self.flow._message(self.p, self.req(resume_kind="answer", answers=["예"])))
+
+    def test_unreadable_lessons_ignored(self):
+        d = self.p.parent / "_watch" / "lessons"
+        d.mkdir(parents=True)
+        (d / "parts.md").write_bytes(b"\xff\xfe\x00bad")
+        self.assertIsInstance(self.flow._lessons(self.p, "parts"), str)
+        (d / "parts.md").unlink()
+        (d / "parts.md").mkdir()  # 파일이 아니라 폴더
+        self.assertEqual(self.flow._lessons(self.p, "parts"), "")
+
+    def test_watch_registered_and_posts_open(self):
+        real = Path(self.flow.REPO) / ".claude" / "agents"
+        (bus_core.bus_dir(self.p) / "watch").mkdir(exist_ok=True)
+        (self.p / "98-Bus/watch/d.json").write_text("{}", encoding="utf-8")
+        ins = [{"kind": "watch_delay", "path": "98-Bus/watch/d.json"}]
+        req, err = self.flow.post(self.p, self.reg, "watch.diagnose", "watch", ins, "시험", agents_dir=real)
+        self.assertIsNone(err)
+        self.assertEqual(req["status"], "open")
+
+
 if __name__ == "__main__":
     unittest.main()

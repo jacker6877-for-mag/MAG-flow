@@ -33,9 +33,11 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/pcb_verify.py:*), Bash(pytho
    - 한 종류가 정확히 199건이면 KiCad가 끊었을 수 있다고 `note`에 적는다.
 4. **배치**: `python scripts/pcb_place.py check <B> --blocks <blocks.yaml> --interface <P>/01-Case/03-PCB/interface.yaml --placement <placement.yaml> -o <T>/place_check.json`. L1 실패는 `fail`, 사유 없는 L2도 `fail`. `kind: place`.
 5. **풋프린트**: `python scripts/pcb_verify.py footprint <B> --parts <P>/01-Case/03-PCB/parts -o <T>/footprint.json`
-   - `items[]`마다 `kind: footprint`, L1. `pass: false`면 `mismatch`를 `actual`에 적고, 차이가 허용되는 것인지 데이터시트 랜드 패턴 쪽을 직접 읽어 판정한다(KiCad 표준 풋프린트는 납땜 필렛용으로 패드가 데이터시트보다 길 수 있다 — 더 길거나 넓은 것은 근거 쪽을 적고 `pass`, 더 작거나 위치가 0.05mm 넘게 다르면 `fail`). `codex_checked: false`인 dims는 `note`에 "Codex 대조 없음".
+   - `items[]`마다 `kind: footprint`, L1. `pass: false`면 `mismatch`를 `actual`에 적고, 차이가 허용되는 것인지 데이터시트 랜드 패턴 쪽을 직접 읽어 판정한다(KiCad 표준 풋프린트는 납땜 필렛용으로 패드가 데이터시트보다 길 수 있다 — 더 길거나 넓은 것은 근거 쪽을 적고 `pass`, 더 작거나 위치가 0.05mm 넘게 다르면 `fail`). `codex_checked: false`인 dims는 아래 "Codex 대조" 대상이다.
    - `no_dims[]`: 패드 3개 이상인 부품(IC·커넥터)은 `<P>/02-PCB/05-Datasheet/`의 데이터시트에서 랜드 패턴 쪽을 찾아 패드 수·피치·핀 1을 대조한다(`basis`에 쪽). 데이터시트가 없으면 `unknown`. 저항·캡 같은 2패드 부품은 `passives.yaml`의 크기 코드와 풋프린트 이름이 같은지만 묶어서 한 항목으로 본다.
-   - 직접 읽은 랜드 패턴의 Codex 대조(`codex.footprint`)는 첫 판에서는 올리지 않는다. 그 항목 `note`에 "Codex 대조 없음(직접 판독)"이라 적는다.
+   - **Codex 대조 (사용자 결정 2026-12-22)**: 대상은 `items[]`에서 `codex_checked: false`인 부품과, `no_dims[]`에서 내가 랜드 패턴 쪽을 직접 읽은 부품이다(2패드 부품·데이터시트가 없어 `unknown`인 부품은 뺀다). 품번마다 한 번:
+     `python scripts/pcb_verify.py fpreq <B> <ref> --base <P> --datasheet 02-PCB/05-Datasheet/<부품 폴더>/<PDF> --pages <랜드 패턴 쪽> -o <T>/fp`
+     보드 패드가 `<T>/fp/<품번>.dims.yaml`로 나온다. 기구의 `parts` 폴더에는 아무것도 쓰지 않는다. 요청은 아래 "Codex 대조 요청과 재개"에서 올린다.
 6. **전원 선폭**: spec 전원 트리에서 레일별 최대 전류를 읽어 `python scripts/pcb_verify.py measure <B> --current <넷>=<A>,… --fab <fab.yaml> -o <T>/measure.json`. `pass: false`는 `kind: power`, L2(`PCB-S03`). `pass: null`(선 없음, Pour로 이음)은 `note`에 적고 `pass`로 치지 않는다 → `unknown`, `need: "Pour 폭 확인"`.
    - 핀 진입 예외(사용자 결정 2026-12-21): 최소 폭이 필요 폭보다 좁아도, 좁은 곳이 IC·커넥터 핀으로 들어가는 구간뿐이고 그 폭이 패드 폭 이상이며 좁은 길이가 핀마다 1.0 mm 이하면 `pass`로 낸다. `note`에 좁은 구간의 위치·폭·길이를 적는다(`emc.json`의 `E13` `narrow_mm`과 보드 파일의 그 넷 배선으로 확인). 하나라도 1.0 mm를 넘거나 패드 폭보다 좁으면 `fail`.
 7. **중요 넷** (`kind: critical`): `measure.json`의 `pairs`(차동쌍 길이 차)와 넷별 길이·비아 수를 쓴다. 기준은 그 부품 데이터시트·모듈 설계 지침의 쪽에서 읽는다(USB, 안테나 금지 영역, 오디오·마이크). 쪽을 못 찾으면 `unknown`.
@@ -45,9 +47,19 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/pcb_verify.py:*), Bash(pytho
 10. **판정 파일**: `<T>/pcb_verdict.yaml`을 계약 형식으로 쓴다. 여덟 `kind`마다 항목이 하나 이상 있어야 한다.
 11. **검사**: `python scripts/pcb_verify.py check <T>/pcb_verdict.yaml --base <P> --project-dir <K>`. 종료 0이 아니면 **판정 파일만** 고쳐 3회까지 다시 돌린다. 해시 문제는 판정 파일로 고칠 수 없으니 그대로 두고 `summary`에 적는다.
 
+## Codex 대조 요청과 재개
+- **첫 실행**: 순서 1~11을 끝내 판정 파일을 써 둔 뒤, `<T>/fp/`에 대조 입력이 하나라도 있으면 결과 JSON을 `status: waiting`으로 내고 품번마다 하위 요청을 싣는다:
+  `requests: [{topic: codex.footprint, inputs: [{kind: dims, path: 02-PCB/_temp/<req_id>/fp/<품번>.dims.yaml}], goal: "<ref> <품번> 랜드 패턴 독립 판독 (p<쪽>)"}]`
+  대조 입력이 없으면 바로 `done`.
+- **재개**(지시문 "하위 요청 결과:"에 `codex.footprint` 줄): `codex.footprint`를 다시 올리지 않는다. 품번마다 `<T>/fp/<품번>.fp_diff.json`(`ours` = 보드, `codex` = Codex가 읽은 데이터시트)을 읽는다.
+  - `mismatch`·`missing`이 없으면 그 풋프린트 항목 `note`에 "Codex 대조: 같음 N".
+  - 있으면 그 쪽을 `page`·`crop` 그림으로 다시 열어 어느 쪽이 맞는지 정한다. Codex도 틀린다(w·h를 바꿔 읽는 일이 잦다). 판정 기준은 순서 5와 같다: 보드 패드가 데이터시트보다 길거나 넓으면 `pass`, 더 작거나 위치가 0.05 mm 넘게 다르면 `fail`. `custom: true` 패드의 w·h 차이는 보지 않는다. `note`에 "Codex 대조: 같음 N, 불일치 N — <판정과 근거 쪽>", `files`에 `fp_diff.json`을 더한다.
+  - 하위 요청이 `failed`·`unhandled`·`cancelled`이거나 `fp_diff.json`이 없으면 `note`에 "Codex 대조 실패: <사유>"만 적고 직접 판독 결과를 그대로 둔다.
+  - 판정 파일을 고친 뒤 순서 9(해시 후)와 11(검사)을 다시 하고 `done`.
+
 ## 결과
 - 결과 JSON `<P>/99-Agent/<task_id>.json`, `schemas/agent-result.schema.json` 형식. 필수 `task_id, agent: pcb-verify, status, summary, created`.
-- `status: done` — 판정이 `fail`이어도 검증은 끝난 것이다. 필수 입력이 없을 때만 `blocked`.
+- `status: done` — 판정이 `fail`이어도 검증은 끝난 것이다. 필수 입력이 없을 때만 `blocked`. Codex 대조를 기다릴 때만 `waiting`(+ `requests[]`).
 - `artifacts[]`: `{type: pcb_verdict_yaml, path: 02-PCB/_temp/<req_id>/pcb_verdict.yaml, summary: "verdict: <pass|fail>, pass N, fail N, unknown N"}`.
 - `summary` 첫 문장: `verdict: pass|fail, pass N, fail N, unknown N`.
 - `checks[]`: `fail`·`unknown` 항목마다 `{name: "<id> <target>", level: hard(L1)|soft(L2), result: fail|warn, detail}`.

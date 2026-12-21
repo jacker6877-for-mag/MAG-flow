@@ -3,6 +3,7 @@
   python scripts/pcb_verify.py rules [<fab.yaml>] -o <이름.kicad_dru> [--capability <yaml>]
   python scripts/pcb_verify.py drc <board.kicad_pcb> --work <작업 폴더> [--fab <fab.yaml>] [--reasons <placement.yaml>] [-o drc.json]
   python scripts/pcb_verify.py footprint <board.kicad_pcb> --parts <01-Case/03-PCB/parts> [-o footprint.json]
+  python scripts/pcb_verify.py fpreq <board.kicad_pcb> <ref> --base <프로젝트 폴더> --datasheet <프로젝트 기준 PDF> --pages <쪽[,쪽]> -o <작업 폴더>/fp
   python scripts/pcb_verify.py measure <board.kicad_pcb> [--nets A,B] [--current NET=암페어,…] [--fab <fab.yaml>] [-o measure.json]
   python scripts/pcb_verify.py emc <board.kicad_pcb> --routing <routing.yaml> [-o emc.json]
   python scripts/pcb_verify.py hash <KiCad 프로젝트 폴더>
@@ -16,6 +17,8 @@ drc   : 프로젝트 폴더를 <작업 폴더>/drc/에 복사하고, 복사본�
         --reasons의 deviations[{id: <위반 종류>, target: <설명에 든 글자>, reason}]에 사유가 있는 회로 불일치·L2는 waived로 센다.
 footprint : 보드의 풋프린트 패드를 기구의 <품번>.dims.yaml(데이터시트 랜드 패턴)과 대조한다. 품번 = 풋프린트 Value.
         dims가 없는 부품은 no_dims로 낸다(pcb-verify가 데이터시트로 직접 본다). 어긋남이 있으면 종료 1.
+fpreq : 보드의 <ref> 패드를 codex.footprint 입력(<품번>.dims.yaml)으로 -o 폴더에 쓴다. Codex가 --pages의 랜드 패턴 쪽을 따로 읽어
+        같은 폴더에 <품번>.fp_diff.json을 낸다(ours = 보드, codex = 데이터시트). 기구의 parts 폴더에는 쓰지 않는다.
 measure : 넷별 최소 선폭·길이·비아 수·레이어. --current를 주면 IPC-2221 식으로 필요한 폭과 비교한다(PCB-S03).
         이름이 _P/_N, +/-, DP/DM으로 끝나는 쌍은 길이 차를 낸다. pcbnew가 필요해 KiCad 파이썬으로 다시 실행한다.
 emc   : 배선 규칙(rules/pcb-emc-rules.md) 측정. 내층 배선 수(E02), 전원 클래스의 좁은 구간(E13), 중요 넷(USB·Clock·Analog)이
@@ -133,6 +136,25 @@ def cmd_drc(pcb, work, fab, out, reasons=None):
 
 
 # ---------- footprint ----------
+
+def cmd_fpreq(pcb, ref, base, datasheet, pages, out):
+    fps, _ = board_footprints(pcb)
+    f = next((f for f in fps if f["ref"] == ref and f["pads"]), None)
+    if not f:
+        sys.exit(f"패드 있는 풋프린트 없음: {ref}")
+    if not (Path(base) / datasheet).is_file():
+        sys.exit(f"데이터시트 없음(프로젝트 기준 경로로 준다): {datasheet}")
+    pg = [int(n) for n in pages.split(",")]
+    # codex_agent는 패드의 p를 모아 그 쪽 그림을 Codex에 붙인다 — 쪽이 여럿이면 패드에 돌아가며 적어 모두 붙게 한다
+    pads = [{**{k: v for k, v in p.items() if k != "custom" or v}, "p": pg[i % len(pg)]} for i, p in enumerate(f["pads"])]
+    dst = Path(out) / f"{f['value']}.dims.yaml"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(yaml.safe_dump({"mpn": f["value"], "datasheet": Path(datasheet).as_posix(), "pads": pads,
+                                   "source": {"kind": "board", "ref": ref, "footprint": f["fpid"]}},
+                                  allow_unicode=True, sort_keys=False), encoding="utf-8")
+    print(json.dumps({"dims": str(dst), "mpn": f["value"], "pads": len(pads), "pages": pg}, ensure_ascii=False))
+    return 0
+
 
 def board_footprints(pcb):
     """보드 파일에서 풋프린트별 {ref, value, fpid, pads}. 패드는 풋프린트 좌표(Y 위 +, 풋프린트 회전을 뺀 값)"""
@@ -396,6 +418,8 @@ def main(argv):
         sys.exit(cmd_drc(argv[1], opt("--work"), opt("--fab"), opt("-o"), opt("--reasons")))
     elif argv[:1] == ["footprint"] and len(argv) >= 4 and "--parts" in argv:
         sys.exit(cmd_footprint(argv[1], opt("--parts"), opt("-o")))
+    elif argv[:1] == ["fpreq"] and len(argv) >= 3 and all(k in argv for k in ("--base", "--datasheet", "--pages", "-o")):
+        sys.exit(cmd_fpreq(argv[1], argv[2], opt("--base"), opt("--datasheet"), opt("--pages"), opt("-o")))
     elif argv[:1] == ["measure"] and len(argv) >= 2:
         cur = {k: float(v) for k, v in (kv.rsplit("=", 1) for kv in (opt("--current") or "").split(",") if kv)}
         sys.exit(cmd_measure(argv[1], set(filter(None, (opt("--nets") or "").split(","))), cur, opt("--fab"), opt("-o")))

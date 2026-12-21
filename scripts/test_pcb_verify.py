@@ -67,6 +67,16 @@ class PcbVerifyTest(unittest.TestCase):
             self.assertEqual(code, 1)   # 랜드 패턴 중심으로 맞춰 비교하므로 x도 같이 어긋난다
             self.assertIn({"pad": "1", "key": "w", "board": 0.6, "dims": 0.4}, out["items"][0]["mismatch"], out)
 
+            # Codex 대조 입력: 보드 패드(풋프린트 좌표)와 랜드 패턴 쪽이 dims 형식으로 나온다. 데이터시트가 없으면 쓰지 않는다
+            (d / "ds.pdf").write_bytes(b"%PDF")
+            code, out = self.run_tool("fpreq", pcb, "U1", "--base", d, "--datasheet", "ds.pdf", "--pages", "7", "-o", d / "fp")
+            import yaml
+            got = yaml.safe_load((d / "fp" / "PARTX.dims.yaml").read_text(encoding="utf-8"))
+            self.assertEqual((code, got["datasheet"], [(q["name"], q["x"], q["w"], q["p"]) for q in got["pads"]]),
+                             (0, "ds.pdf", [("1", -1.0, 0.6, 7), ("2", 1.0, 0.6, 7)]), out)
+            self.assertNotEqual(self.run_tool("fpreq", pcb, "U1", "--base", d, "--datasheet", "no.pdf", "--pages", "7", "-o", d / "fp2")[0], 0)
+            self.assertFalse((d / "fp2").exists())
+
             # 전원 선폭: 1A는 외층 1oz·10도에서 약 0.3mm가 필요하다. 0.2mm 선은 실패, 0.1A면 통과
             code, out = self.run_tool("measure", pcb, "--current", "=1")
             self.assertEqual((code, out["nets"][0]["min_width"], out["nets"][0]["pass"]), (1, 0.05, False), out)

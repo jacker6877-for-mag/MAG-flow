@@ -4,6 +4,7 @@
   python scripts/pcb_verify.py drc <board.kicad_pcb> --work <작업 폴더> [--fab <fab.yaml>] [--reasons <placement.yaml>] [-o drc.json]
   python scripts/pcb_verify.py footprint <board.kicad_pcb> --parts <01-Case/03-PCB/parts> [-o footprint.json]
   python scripts/pcb_verify.py measure <board.kicad_pcb> [--nets A,B] [--current NET=암페어,…] [--fab <fab.yaml>] [-o measure.json]
+  python scripts/pcb_verify.py emc <board.kicad_pcb> --routing <routing.yaml> [-o emc.json]
   python scripts/pcb_verify.py hash <KiCad 프로젝트 폴더>
   python scripts/pcb_verify.py check <pcb_verdict.yaml> --base <프로젝트 폴더> --project-dir <KiCad 프로젝트 폴더>
 
@@ -17,6 +18,10 @@ footprint : 보드의 풋프린트 패드를 기구의 <품번>.dims.yaml(데이
         dims가 없는 부품은 no_dims로 낸다(pcb-verify가 데이터시트로 직접 본다). 어긋남이 있으면 종료 1.
 measure : 넷별 최소 선폭·길이·비아 수·레이어. --current를 주면 IPC-2221 식으로 필요한 폭과 비교한다(PCB-S03).
         이름이 _P/_N, +/-, DP/DM으로 끝나는 쌍은 길이 차를 낸다. pcbnew가 필요해 KiCad 파이썬으로 다시 실행한다.
+emc   : 배선 규칙(rules/pcb-emc-rules.md) 측정. 내층 배선 수(E02), 전원 클래스의 좁은 구간(E13), 중요 넷(USB·Clock·Analog)이
+        전원 넷과 2.1 안에서 나란한 구간(E11)·USB 3W(E24), 중요 넷 비아–GND 비아 거리(E07), GND 비아가 없는 가장 큰 빈 원(E08).
+        같은 층 배선끼리만 잰다(패드·Zone 구리는 안 봄). E11의 pour_fits는 간격이 0.85 이상이라 사이에 GND Pour가 들어갈 수 있다는 뜻일 뿐,
+        실제 구리·비아 유무는 그림으로 확인한다. 측정만 하고 종료 코드는 0(판정은 pcb-verify).
 hash  : KiCad 파일의 {상대 경로: sha256} (sch_verdict.py와 같은 값).
 check : 판정 파일(shared/contracts/pcb.md) 형식·근거·해시 검사. 문제가 없으면 종료 0, 있으면 문장을 내고 1.
 """
@@ -234,6 +239,91 @@ def cmd_measure(pcb, nets, currents, fab, out):
     return 1 if any(i.get("pass") is False for i in items) else 0
 
 
+# ---------- emc ----------
+
+CRIT, POWER = ("USB", "Clock", "Analog"), ("PowerHi", "PowerLo")
+
+
+def seg_dist(px, py, x0, y0, x1, y1):
+    dx, dy = x1 - x0, y1 - y0
+    L = dx * dx + dy * dy
+    u = 0 if L == 0 else max(0, min(1, ((px - x0) * dx + (py - y0) * dy) / L))
+    return math.hypot(px - x0 - u * dx, py - y0 - u * dy)
+
+
+def emc_rows(segs, vias, routing, step=0.25, near=2.1, pour_gap=0.85):
+    """segs {층: [(넷, x0, y0, x1, y1, 폭)]}, vias [(넷, x, y)] → E13·E11·E24·E07 측정값. 표본을 step마다 찍어 가장자리 간격을 잰다"""
+    cls = {n: c for c in routing.get("classes") or [] for n in c["nets"]}
+    kind = lambda n: cls[n]["name"] if n in cls else ""
+    stem = lambda n: n.rstrip(")").rstrip("PN+-")
+    mate = {n: next((m for m in c["nets"] if m != n and stem(m) == stem(n)), None) for n, c in cls.items() if "dp_width" in c}
+    neck, rows = {}, {}
+    for layer, ss in segs.items():
+        for n, x0, y0, x1, y1, w in ss:
+            L = math.hypot(x1 - x0, y1 - y0)
+            if kind(n) in POWER and w < cls[n]["width"] - 1e-6:
+                neck[n] = neck.get(n, 0) + L
+            if kind(n) not in CRIT:
+                continue
+            k = max(1, round(L / step))
+            for i in range(k):
+                px, py = x0 + (i + 0.5) / k * (x1 - x0), y0 + (i + 0.5) / k * (y1 - y0)
+                g = {}
+                for o, a0, b0, a1, b1, ow in ss:
+                    if o not in (n, mate.get(n)):
+                        g[o] = min(g.get(o, 99), seg_dist(px, py, a0, b0, a1, b1) - w / 2 - ow / 2)
+                for o, d in g.items():
+                    rule = ("E11" if kind(o) in POWER and o != "GND" and d < near and g.get("GND", 99) >= d
+                            else "E24" if kind(n) == "USB" and o != "GND" and d < 3 * w else None)
+                    if rule:
+                        r = rows.setdefault((rule, n, o, layer), [0.0, 99.0])
+                        r[0] += L / k
+                        r[1] = min(r[1], d)
+    out = {"E13": [{"net": n, "narrow_mm": round(v, 2), "class_width": cls[n]["width"]} for n, v in sorted(neck.items())], "E11": [], "E24": []}
+    for (rule, n, o, layer), (L, d) in sorted(rows.items(), key=lambda kv: -kv[1][0]):
+        if L >= 1:   # 1 mm 미만의 스침은 뺀다
+            out[rule].append({"net": n, "other": o, "layer": layer, "parallel_mm": round(L, 1), "min_gap": round(d, 2),
+                              **({"pour_fits": d >= pour_gap} if rule == "E11" else {})})
+    gv = [(x, y) for n, x, y in vias if n == "GND"]
+    out["E07"] = [{"net": n, "at": [round(x, 2), round(y, 2)], "gnd_via": round(min((math.hypot(x - a, y - b) for a, b in gv), default=99), 2)}
+                  for n, x, y in sorted(vias) if kind(n) in CRIT]
+    return out
+
+
+def cmd_emc(pcb, routing, out):
+    try:
+        import pcbnew
+    except ImportError:
+        return subprocess.run([str(KICAD_CLI.with_name("python.exe")), __file__, *sys.argv[1:]]).returncode
+    b = pcbnew.LoadBoard(str(pcb))
+    mm, segs, vias = pcbnew.ToMM, {}, []
+    for t in b.GetTracks():
+        if t.Type() == pcbnew.PCB_VIA_T:
+            vias.append((t.GetNetname(), mm(t.GetPosition().x), mm(t.GetPosition().y)))
+        else:
+            segs.setdefault(b.GetLayerName(t.GetLayer()), []).append(
+                (t.GetNetname(), mm(t.GetStart().x), mm(t.GetStart().y), mm(t.GetEnd().x), mm(t.GetEnd().y), mm(t.GetWidth())))
+    res = {"board": Path(pcb).name, "inner_tracks": sum(len(v) for k, v in segs.items() if k not in ("F.Cu", "B.Cu")),
+           **emc_rows(segs, vias, yaml.safe_load(Path(routing).read_text(encoding="utf-8")))}
+    ps = pcbnew.SHAPE_POLY_SET()
+    b.GetBoardPolygonOutlines(ps, False)
+    bb, gv, void = ps.BBox(), [(x, y) for n, x, y in vias if n == "GND"], (0.0, None)
+    for ix in range(int(mm(bb.GetWidth())) + 1):          # 1 mm 격자로 GND 비아에서 가장 먼 보드 안의 점을 찾는다 (E08)
+        for iy in range(int(mm(bb.GetHeight())) + 1):
+            x, y = mm(bb.GetX()) + ix, mm(bb.GetY()) + iy
+            if ps.Contains(pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))):
+                d = min((math.hypot(x - a, y - c) for a, c in gv), default=99)
+                void = max(void, (d, [round(x, 1), round(y, 1)]))
+    res["E08"] = {"gnd_vias": len(gv), "largest_void_radius": round(void[0], 2), "at": void[1]}
+    res["summary"] = {"inner_tracks": res["inner_tracks"], "E13_nets": len(res["E13"]), "E11": len(res["E11"]),
+                      "E11_no_room_for_pour": sum(not r["pour_fits"] for r in res["E11"]), "E24": len(res["E24"]),
+                      "E07_over_1.0": sum(v["gnd_via"] > 1.0 for v in res["E07"]), "E07_over_5.08": sum(v["gnd_via"] > 5.08 for v in res["E07"])}
+    if out:
+        Path(out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(res, ensure_ascii=False, indent=1))
+    return 0
+
+
 # ---------- 판정 파일 ----------
 
 KINDS = ("drc", "parity", "place", "footprint", "power", "critical", "assembly", "silk")
@@ -309,6 +399,8 @@ def main(argv):
     elif argv[:1] == ["measure"] and len(argv) >= 2:
         cur = {k: float(v) for k, v in (kv.rsplit("=", 1) for kv in (opt("--current") or "").split(",") if kv)}
         sys.exit(cmd_measure(argv[1], set(filter(None, (opt("--nets") or "").split(","))), cur, opt("--fab"), opt("-o")))
+    elif argv[:1] == ["emc"] and len(argv) >= 4 and "--routing" in argv:
+        sys.exit(cmd_emc(argv[1], opt("--routing"), opt("-o")))
     elif argv[:1] == ["hash"] and len(argv) == 2:
         sys.path.insert(0, str(Path(__file__).parent))
         import sch_verdict

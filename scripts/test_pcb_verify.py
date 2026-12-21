@@ -98,6 +98,21 @@ class PcbVerifyTest(unittest.TestCase):
             code, out = self.run_tool("check", f, "--base", d, "--project-dir", d / "k")
             self.assertEqual((code, len(out["problems"])), (1, 3), out)
 
+    def test_emc_rows(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import pcb_verify
+        rt = {"classes": [{"name": "PowerHi", "width": 0.5, "nets": ["VIN", "GND"]}, {"name": "Clock", "width": 0.15, "nets": ["CLK"]},
+                          {"name": "USB", "width": 0.29, "dp_width": 0.29, "dp_gap": 0.2, "nets": ["USB_DP", "USB_DN"]}]}
+        segs = {"F.Cu": [("CLK", 0, 0, 10, 0, 0.15), ("VIN", 0, 1, 10, 1, 0.5), ("VIN", 10, 1, 12, 1, 0.2),   # 클록 옆 전원(간격 0.675), 전원 2 mm가 좁다
+                         ("USB_DP", 0, 5, 10, 5, 0.29), ("USB_DN", 0, 5.49, 10, 5.49, 0.29), ("SIG", 0, 4.4, 10, 4.4, 0.15)],   # 쌍끼리는 빼고, 옆 신호는 3W 안
+                "B.Cu": [("CLK", 0, 0, 10, 0, 0.15), ("GND", 0, 0.5, 10, 0.5, 0.5), ("VIN", 0, 1.2, 10, 1.2, 0.5)]}             # 사이에 GND 배선이 있으면 E11 아님
+        r = pcb_verify.emc_rows(segs, [("CLK", 0, 0), ("GND", 3, 4), ("SIG", 9, 9)], rt)
+        self.assertEqual(r["E13"], [{"net": "VIN", "narrow_mm": 2.0, "class_width": 0.5}])
+        self.assertEqual([(x["net"], x["other"], x["layer"], x["parallel_mm"], x["min_gap"], x["pour_fits"]) for x in r["E11"]],
+                         [("CLK", "VIN", "F.Cu", 10.0, 0.68, False)])
+        self.assertEqual([(x["net"], x["other"], x["min_gap"]) for x in r["E24"]], [("USB_DP", "SIG", 0.38)])
+        self.assertEqual(r["E07"], [{"net": "CLK", "at": [0, 0], "gnd_via": 5.0}])
+
 
 if __name__ == "__main__":
     unittest.main()

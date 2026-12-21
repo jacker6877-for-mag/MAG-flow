@@ -109,6 +109,11 @@ def cmd_setup(pcb, fab, routing):
         classes.append(k)
         patterns += [{"netclass": c["name"], "pattern": net} for net in c["nets"]]
     ns["classes"], ns["netclass_patterns"] = classes, patterns
+    # 보드 최소값을 공정 한계로 맞춘다. KiCad 기본값(선폭 0.2, 구멍 0.3)이 남으면 0.15 배선·0.2 구멍이 위반으로 나온다
+    cap = read_yaml(Path(__file__).resolve().parent.parent / "shared" / "pcb" / "jlcpcb_capability.yaml")
+    lim = {**cap["common"], **cap["profiles"][f"{'2layer' if n <= 2 else 'multilayer'}_{fab.get('outer_copper_oz', 1):g}oz"]}
+    d["board"]["design_settings"]["rules"].update(min_track_width=lim["track_width"], min_through_hole_diameter=lim["via_hole"],
+                                                  min_via_diameter=lim["via_diameter"], min_via_annular_width=lim["via_annular"])
     pro.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({"layers": n, "gnd_zones_added": made, "classes": [c["name"] for c in classes],
                       "nets_classed": len(patterns)}, ensure_ascii=False))

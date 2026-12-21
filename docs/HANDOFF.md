@@ -315,7 +315,15 @@
       - `pcb_verify.py drc`(JLC 규칙 + 회로 대조) 결과 `_temp/route/drc_after13.json`: 미연결 0. L1 173 = 회로 대조 161(Description 필드 빈 것 151, TP 6개 BOM 제외 설정, `{slash}` 넷 이름 4 — 배선과 무관, PCB를 회로도에서 갱신하면 없어질 것으로 보이나 확인 안 함) + SW501 코트야드 5(배치 때부터 있던 것) + track_dangling 4 + U8.9 애뉼러 3(0.149999 vs 0.15, 반올림). L2 399는 풋프린트 실크.
       - 헛수고 기록: KiCad 10 파이썬은 `board.Remove()`나 `BuildConnectivity()` 뒤에 `GetTracks()`·`GetConnectivity()`가 SwigPyObject를 돌려줘 못 쓴다. 한 프로세스 안에서 지우고 연결을 다시 세는 방식은 안 됨. `edit` 결과의 `copper`에는 코트야드 겹침도 들어 있으니 배선 위반만 볼 때는 걸러야 한다.
       - 백업 `261221_route_tidy13`(pro)·`13b`·`13c`. 커밋 `a311425`.
-    - 다음: [4/5] 최종 mech.fit 1회 + pcb-verify 실사용 → [5/5] pcb.md 배선 주제. 사용자 결정이 필요한 것: SW501 코트야드 겹침 5, C406(DACVREF) 배치, E11 중 간격이 좁아 실드가 안 들어가는 19곳의 처리 수준.
+    - (2026-12-21) **최종 간섭 검사·pcb-verify 실사용**:
+      - `mech.fit` `R-20261221-0002` done: 배선 끝난 PCB STEP(`02-PCB/_temp/route/step/interview-test.step`) 181몸체 ↔ 케이스 겹침 0, L1 없음. L2 2건(기판↔트레이 0.005, ↔탑캡 0.085)은 KiCad 기판 모델 1.51mm 탓, 이전 승인과 같음. `01-Case/03-PCB/fit_report.json`.
+      - `pcb.verify` `R-20261221-0004` done, **verdict fail**(pass 17 / fail 16 / unknown 5). `02-PCB/_temp/R-20261221-0004/pcb_verdict.yaml`. 공정 한계·미연결·배치는 통과.
+        - L1 fail: U8.9 열 비아 애뉼러 0.149999(<0.15) 3, 막다른 끝 4, SW501 코트야드 5, 회로 대조 161(빈 Description 151·TP BOM 제외 6·`{slash}` 넷 이름 4), **D3·D4(TSD05C) 풋프린트가 데이터시트 p.20 권장 랜드보다 작음**(패드 0.6×0.45, 중심 0.25 안쪽).
+        - L2 fail: 실크 399, **전원 선폭 4넷**(핀 진입의 좁은 구간: VDD_SYS·+BAT 0.2 < 필요 0.624, VDD_AUDIO 0.15 < 0.264, VBUS 0.15 < 0.169), PCB-E11 실드 불가 19줄, PCB-E24 6줄.
+        - unknown: Q1·Q2 SOT-23 풋프린트, USB 차동쌍 기준 쪽, E11 중 Pour 틈 있는 5줄, 오디오 분리, PCBA 간격.
+      - `pcb-verify.md`에 emc 단계 추가(커밋 `0fd2ff7`). 에이전트가 그대로 따라 E11·E24 항목을 냈다.
+      - 게시판 주의: `bus.py run --agents <한 에이전트> --once`가 도는 동안 다른 주제 요청을 올리면 `unhandled(받을 에이전트 없음)`로 밀리고 `retry`도 안 된다 → `cancel` 뒤 다시 `post`(`R-20261221-0003`이 그 경우).
+    - 다음: [5/5] `pcb.md`에 배선 주제(pcb.route) 반영 — 사용자 인터뷰(질문 하나씩). 보드 쪽 사용자 결정 대기: ① E11 실드 불가 19줄 처리 수준 ② 전원 핀 진입 좁은 구간 4넷 ③ SW501 코트야드 5 ④ D3·D4 풋프린트(sch 쪽) ⑤ 회로 대조 161(PCB 갱신) ⑥ C406 배치.
     - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.
     - 미확정: USB 90Ω 선폭·간격(0.27/0.20은 자체 계산, JLCPCB 계산기로 확정 필요). 못 연 자료는 규칙 문서 9절.

@@ -65,7 +65,10 @@
           "question": {"type": "string"},
           "options": {"type": "array", "items": {"type": "string"}, "minItems": 2},
           "multi": {"type": "boolean", "default": false},
-          "answer": {"type": ["array", "null"], "items": {"type": "string"}}
+          "answer": {"type": ["array", "null"], "items": {"type": "string"}},
+          "kind": {"enum": ["intervene"], "description": "watch 진단 카드. 질문 하나, options는 정확히 [\"계속 기다림\", \"멈추고 피드백으로 재개\", \"요청 취소\"]"},
+          "target": {"type": "string", "description": "kind=intervene: 멈출 요청 번호"},
+          "note": {"type": "string", "description": "kind=intervene: 재개 지시문에 넣을 피드백"}
         }
       }
     },

@@ -84,6 +84,15 @@ python scripts/bus.py run  --project <p> --agents sch,parts
 - **sch-verify** (주제 `sch.verify`): `sch`가 회로도를 그린 뒤 `requests[]`로 올린다. 입력은 `netlist`이고 회로도 경로는 goal에 적는다. 결과는 `sch_verdict.yaml`(`scripts/sch_verdict.py check`로 근거·해시 검사). `sch.verify`의 `returns`(`sch_verdict_yaml`)는 강제된다. 검증은 KiCad 묶음(`groups.kicad`)에 없다: MCP 없이 KiCad 파일을 읽기만 하고, 부모 `sch`가 `waiting`인 동안 돈다. 검증 중 같은 프로젝트의 다른 `sch` 요청이 KiCad 파일을 쓰면 해시가 달라져 결과가 사용자에게 간다(`sch`의 카드 B). 쌍 `[sch, sch-verify]`.
 - 시험: `python -m unittest scripts.test_sch_block scripts.test_sch_check scripts.test_spice_run scripts.test_sch_symbol_check` (kicad-cli·ngspice가 없으면 해당 시험은 건너뜀).
 
+## 감시·개입 (설계 `docs/superpowers/specs/2026-12-21-watch-agent-design.md`)
+- **진행 보고:** 실행기가 `BUS_PROJECT_DIR`·`BUS_REQ_ID`·`BUS_TOPIC`·`BUS_AGENT` 환경 변수를 넘긴다. 에이전트는 `python scripts/bus.py stage <단계> [--note ...]`로 `98-Bus/progress.jsonl`에 한 줄씩 남긴다(항상 종료 코드 0). `events.jsonl`은 상태 전이 전용이다. `scripts/watch.py`가 이것으로 진행률·지연을 계산하고, 지연이면 `watch.diagnose`, 늦게 끝난 요청은 `watch.review`를 `--from watch`로 올린다.
+- **`watch` 주제 예외:** `watch.*` 요청은 `watch` 에이전트가 실행 목록에 없어도 `unhandled` 카드가 되지 않고 `open`으로 기다린다(지연마다 카드가 쌓이지 않게).
+- **개입 카드:** `watch.diagnose` 결과의 `approvals[0]`에 `kind: intervene`, `target`(멈출 요청), `note`(피드백)가 있으면 질문이 하나이고 선택지가 정확히 `계속 기다림`, `멈추고 피드백으로 재개`, `요청 취소`여야 한다(아니면 결과 거부·재시도). `kind`는 `intervene`만 받는다. 답:
+  - `계속 기다림`: 진단 요청만 `done`. 대상은 그대로 돈다.
+  - `멈추고 피드백으로 재개`: 대상이 `running`이면 대상 요청에 `interrupt` 표시를 남기고 진단 요청을 `done`으로. 실행기 tick이 표시를 보면 그 프로세스를 끝내고 같은 세션을 "사용자 수정 요청: <피드백>"으로 다시 연다(`interventions` +1, `attempt`는 그대로). **진행 중이던 단계는 다시 한다.** 표시를 보기 전에 실행이 끝났으면 그 결과는 버리고 같은 재개를 한다. 실행기가 다시 켜져 프로세스를 모르면(복구로 다시 열린 경우) 표시는 버려진다(`bus.log`).
+  - `요청 취소`: 대상의 root 전체를 취소(`cancel`과 같음)하고 진단 요청을 `done`으로.
+  - 대상이 없거나 `watch.*` 요청이면 "대상 없음", 이미 닫혔으면(멈춤은 `running`이 아니면) "대상이 이미 끝남"으로 진단 요청만 `done`. 어느 답이든 진단 요청은 다시 열리지 않는다.
+
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)
 - `attempt` 3, `depth` 3, 물린 쌍 왕복 3. 넘으면 `failed` 또는 `needs_approval`.
 - 같은 root 아래 같은 topic + 같은 입력 해시 요청은 새로 만들지 않는다(순환 차단).

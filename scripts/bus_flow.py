@@ -27,6 +27,7 @@ _SCHEMA = json.loads((REPO / "schemas" / "agent-result.schema.json").read_text(e
 RESULT_REQUIRED = _SCHEMA["required"]
 RESULT_STATUS = set(_SCHEMA["properties"]["status"]["enum"])
 LIMIT_QUESTION = {"왕복 3회 초과": "왕복 3회 초과, 충돌 우선순위로 판단 필요", "깊이 초과": "깊이 초과, 사용자 판단"}
+INTERVENE_OPTIONS = ["계속 기다림", "멈추고 피드백으로 재개", "요청 취소"]  # watch 설계 4.5
 
 
 def codex_exe():
@@ -317,6 +318,12 @@ def _check_result(project, reg, req, owner):
             return None, "결과 JSON 오류: approvals 형식"
         if len(ap) > 1 and (not all(_is_str(q.get("id")) for q in ap) or len({q["id"] for q in ap}) < len(ap)):
             return None, "결과 JSON 오류: approvals 형식 (질문이 여럿이면 id가 모두 달라야 함)"
+        # kind는 answer()의 분기를 정한다: intervene 말고는 받지 않는다(limit·closed 흉내 금지)
+        if any("kind" in q for q in ap) and not (
+                len(ap) == 1 and first.get("kind") == "intervene" and first["options"] == INTERVENE_OPTIONS
+                and _is_str(first.get("target")) and first["target"].strip()
+                and _is_str(first.get("note")) and first["note"].strip()):
+            return None, "결과 JSON 오류: 개입 카드 형식 (질문 하나, kind intervene, target·note, 정해진 선택지 3개)"
         if req["topic"] == "parts.select" and any(q.get("id") == "method-select" for q in ap):  # 방식 카드: 근거 파일 필수
             err = _methods_missing(project, req["req_id"], need_choice=False)
             if err:
@@ -580,6 +587,8 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
     req = bus_core.load(project, rid)
     if req["status"] != "running":  # 실행 중 취소됨
         return
+    if req.get("interrupt"):  # 사용자가 멈춤을 골랐는데 표시를 보기 전에 실행이 끝났다: 답대로 재개한다
+        return _reopen_interrupted(project, req, _run_cost(req, cost))
     cost = _run_cost(req, cost)
     owner = _owner(reg, req["topic"])
     res, err = _check_result(project, reg, req, owner)
@@ -602,6 +611,8 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
         req["card"] = {"question": ap[0]["question"], "options": ap[0]["options"]}
         if ap[0].get("multi"):
             req["card"]["multi"] = True
+        if ap[0].get("kind") == "intervene":
+            req["card"].update(kind="intervene", target=ap[0]["target"].strip(), note=ap[0]["note"].strip())
         if len(ap) > 1:  # 질문이 여럿: 카드가 모두 보여 주고 질문마다 답을 받는다
             req["card"]["questions"] = [{"id": q["id"], "question": q["question"], "options": q["options"],
                                          "multi": bool(q.get("multi"))} for q in ap]
@@ -686,6 +697,31 @@ def _handle_cancelled(project, procs):
             del procs[rid]
         except Exception as e:
             _log(project, f"{rid} 취소 처리 오류: {e!r}")
+
+
+def _handle_interrupts(project, procs):
+    """개입 카드 답(멈추고 피드백으로 재개, watch 설계 4.5): 이 실행기가 띄운 프로세스만 끝내고 같은 세션을 피드백으로 재개한다.
+    죽이는 동안은 잠금을 잡지 않는다. 죽인 실행의 결과는 procs에서 빠져 버려진다. attempt는 올리지 않는다(실패가 아니다)."""
+    for rid, proc in list(procs.items()):
+        try:
+            if not bus_core.load(project, rid).get("interrupt"):
+                continue
+            _kill(proc)
+            with bus_core.state_lock(project):
+                req = bus_core.load(project, rid)
+                if req["status"] == "running" and req.get("interrupt"):  # 그 사이 취소됐으면 그대로
+                    _reopen_interrupted(project, req)
+            del procs[rid]
+        except Exception as e:  # procs에 남은 죽은 프로세스는 다음 tick의 _finish가 같은 재개를 한다
+            _log(project, f"{rid} 개입 처리 오류: {e!r}")
+
+
+def _reopen_interrupted(project, req, cost=None):
+    """호출자가 state_lock을 잡고 있어야 한다. 이번 실행의 결과는 보지 않고 같은 세션을 '사용자 수정 요청'으로 재개한다."""
+    stop = req["interrupt"]
+    req["resume_kind"], req["answer_note"] = "revise", stop["note"]
+    req["interventions"], req["interrupt"] = req.get("interventions", 0) + 1, None
+    bus_core.transition(project, req, "open", "user", f"개입: {stop['note'][:80]}", cost)
 
 
 def _resume_parents(project):
@@ -861,6 +897,8 @@ def _launch_one(project, reg, launcher, req, procs, agents=None, agents_dir: Pat
     if not bus_core.claim(project, rid):
         return False
     req = bus_core.load(project, rid)
+    if req.pop("interrupt", None):  # 실행기가 다시 켜져 멈출 프로세스를 몰랐다: 지난 실행의 표시가 이번 실행을 죽이지 않게 버린다
+        _log(project, f"{rid} 개입 표시 버림: 대상 실행이 이미 끝남")
     if changed:  # 새 해시를 기록하고 지시문에 알린다 (재시도 때도 알리도록 changed_inputs에 모은다)
         for i in req.get("inputs", []):
             i["sha256"] = changed.get(i["path"], i["sha256"])
@@ -925,11 +963,12 @@ def _launch_ready(project, reg, launcher, procs, agents=None, agents_dir: Path =
 
 
 def tick(project, reg, launcher, agents=None, procs=None, agents_dir: Path = AGENTS_DIR) -> dict:
-    """한 번 돈다: 끝난 실행 처리 → 취소 → 부모 재개 → 새 실행. state_lock은 기록하는 동안만 잡는다."""
+    """한 번 돈다: 끝난 실행 처리 → 취소 → 개입 → 부모 재개 → 새 실행. state_lock은 기록하는 동안만 잡는다."""
     project = Path(project)
     procs = {} if procs is None else procs
     _handle_finished(project, reg, procs, agents, agents_dir)
     _handle_cancelled(project, procs)
+    _handle_interrupts(project, procs)
     try:
         with bus_core.state_lock(project):
             _resume_parents(project)
@@ -986,10 +1025,15 @@ def recover(project) -> int:
 
 def cancel_root(project, root) -> int:
     with bus_core.state_lock(project):
-        todo = [r for r in bus_core.list_requests(project)
-                if (r.get("root") or r["req_id"]) == root and not bus_core.is_closed(r)]
-        for req in todo:
-            bus_core.transition(project, req, "cancelled", "user", "root 취소")
+        return _cancel_root(project, root)
+
+
+def _cancel_root(project, root) -> int:
+    """호출자가 state_lock을 잡고 있어야 한다."""
+    todo = [r for r in bus_core.list_requests(project)
+            if (r.get("root") or r["req_id"]) == root and not bus_core.is_closed(r)]
+    for req in todo:
+        bus_core.transition(project, req, "cancelled", "user", "root 취소")
     return len(todo)
 
 
@@ -1029,6 +1073,8 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
             else:
                 req["resolution"] = "skip"
                 bus_core.transition(project, req, "unhandled", "user", "이 값 없이 진행")
+        elif card.get("kind") == "intervene":
+            _answer_intervene(project, req, card, choices)
         elif card.get("kind") == "limit":
             _answer_limit(project, req, "취소" in choices)
         else:
@@ -1093,6 +1139,28 @@ def retry(project, req_id, note: str | None = None) -> dict:
             req["resume_kind"], req["answer_note"] = "revise", note.strip()
         bus_core.transition(project, req, "open", "user", f"사용자 재시도: {req['answer_note']}")
         return req
+
+
+def _answer_intervene(project, req, card, choices):
+    """watch 진단 카드 (watch 설계 4.5). 어느 답이든 진단 요청은 done으로 닫는다(watch를 다시 깨우지 않는다).
+    멈춤은 표시만 남기고 실행기 tick이 한다. 대상이 없거나·watch 요청이거나·이미 닫혔으면 대상은 건드리지 않는다."""
+    if len(choices) != 1:
+        raise ValueError(f"하나만 고르는 질문입니다: {choices}")
+    c, detail = choices[0], choices[0]
+    if c != "계속 기다림":
+        tgt = {r["req_id"]: r for r in bus_core.list_requests(project)}.get(card["target"])  # 경로로 쓰지 않는다
+        if tgt is None or tgt["topic"].startswith("watch."):
+            detail = f"대상 없음: {card['target']}"
+        elif bus_core.is_closed(tgt) or (c == "멈추고 피드백으로 재개" and tgt["status"] != "running"):
+            detail = "대상이 이미 끝남"
+        elif c == "멈추고 피드백으로 재개":
+            prev = (tgt.get("interrupt") or {}).get("note")  # 두 카드가 같은 대상을 멈추면 피드백을 합친다
+            tgt["interrupt"] = {"note": "; ".join(x for x in (prev, card["note"]) if x), "by": req["req_id"]}
+            bus_core.save(project, tgt)
+        else:
+            root = tgt.get("root") or tgt["req_id"]
+            detail = f"요청 취소: {root} {_cancel_root(project, root)}건"
+    bus_core.transition(project, req, "done", "user", detail)
 
 
 def _answer_limit(project, req, cancel):

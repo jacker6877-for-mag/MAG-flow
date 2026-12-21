@@ -323,7 +323,15 @@
         - unknown: Q1·Q2 SOT-23 풋프린트, USB 차동쌍 기준 쪽, E11 중 Pour 틈 있는 5줄, 오디오 분리, PCBA 간격.
       - `pcb-verify.md`에 emc 단계 추가(커밋 `0fd2ff7`). 에이전트가 그대로 따라 E11·E24 항목을 냈다.
       - 게시판 주의: `bus.py run --agents <한 에이전트> --once`가 도는 동안 다른 주제 요청을 올리면 `unhandled(받을 에이전트 없음)`로 밀리고 `retry`도 안 된다 → `cancel` 뒤 다시 `post`(`R-20261221-0003`이 그 경우).
-    - 다음: [5/5] `pcb.md`에 배선 주제(pcb.route) 반영 — 사용자 인터뷰(질문 하나씩). 보드 쪽 사용자 결정 대기: ① E11 실드 불가 19줄 처리 수준 ② 전원 핀 진입 좁은 구간 4넷 ③ SW501 코트야드 5 ④ D3·D4 풋프린트(sch 쪽) ⑤ 회로 대조 161(PCB 갱신) ⑥ C406 배치.
+    - (2026-12-21) **[5/5] 배선 주제 `pcb.route` 반영 + 수정 14**:
+      - 사용자 결정(인터뷰 5개): ① E11은 손배선 2회 → 배치 수정 → 남는 것만 사유 카드 ② 전원 핀 진입은 패드 폭까지, 좁은 길이 핀마다 1.0mm 이하 ③ SW501 코트야드 겹침 5건은 풋프린트 코트야드를 실제 외형(링)으로 다시 그린다(sch 쪽 요청) ④ 배선은 별도 주제 `pcb.route`, 배치 통과 뒤 묻지 않고 자동 시작 ⑤ 종료 조건은 pcb.verify L1 0건, 남은 L2는 사유 카드 한 장.
+      - 사용자 규칙(메모리 `pcb-issue-capture`): 판정을 요청할 때는 문제 영역을 표시하고 넷·IC 패드를 색으로 구별한 캡처를 붙인다 → `scripts/pcb_shot.py`(`--nets`·`--layer`·`--courtyard`·`--mark`, 시험 `test_pcb_shot`). Git Bash에서는 `/Audio/…` 넷 이름이 경로로 바뀌니 `MSYS2_ARG_CONV_EXCL="/Audio;/Power;/MCU;/UI"`.
+      - `.claude/agents/pcb.md`: "순서 (`pcb.route`)" 0~9, 카드 C(`pcb-route-l2`), pcb.place 10(배선으로 넘기기). 등록부 `topics.yaml`(pcb.route)·`agents.yaml`(허용 도구 `pcb_route.py`·`pcb_fix.py`·`pcb_shot.py`·`pcb_verify.py emc`), `bus.md`, 설계 문서 고도화 표, `test_bus.test_pcb_registered`.
+      - `scripts/pcb_fix.py`: scratchpad 도구(gnd·tidy·stubs·scan)를 하나로 — `scan`·`retvia`·`stitch`·`pour`·`solid`·`prune`·`selftest`. `--avoid`로 밑에 비아를 두지 않을 부품을 준다.
+      - 수정 14(`edits/14_power_neck.json`, 백업 `261221_route_neck14`): +BAT U4.2 진입 0.5까지 넓히고 목 0.94mm(좁은 합 4.37 → 0.94), VBUS J1 진입 0.5 + 목 0.3mm×0.97mm(NPTH 구멍·CC2 패드 사이 틈 1.05mm), VDD_AUDIO 코덱 급전 뒷면 0.15 → 0.5·앞면 0.25(좁은 합 7.7 → 4.59), U6.5 서멀 통째 연결. DRC 미연결 0·간격 위반 0, 배치 검사 True 0 0. `emc_after14.json`, `drc_after14.json`.
+      - 못 고친 것(그림 `02-PCB/_temp/route/issues/`): VDD_SYS C10→C8 연결 0.25mm×3.9mm(C10.2와 R7.1 패드 사이 틈 0.52mm), 코덱 핀 4 진입 0.15mm(핀 피치 0.4), DACVREF E11 6줄 — C406을 핀 14 옆에 둘 자리가 없음(동쪽에 C403·C405·R306·R307·C302, courtyard 피치 1.46mm라 3개 이상 연쇄 이동). `placement.yaml` deviations에 "DAC 출력(OUTP/OUTN) 미사용이라 남는 자리"로 기록돼 있음 → 사유 카드 대상.
+      - 실제 `pcb.route` 주제의 게시판 실행(opus)은 아직 안 돌렸다. interview-test는 손으로 한 수정 1~14가 그 절차의 근거다.
+    - 다음: ① 남은 L2 사유 카드에 대한 사용자 답 ② SW501 코트야드·D3/D4 랜드·회로 대조 161(Description·BOM 제외 필드)은 `sch.revise` 요청 ③ 새 프로젝트나 재배치 때 `pcb.route` 게시판 실사용 ④ master 병합은 사용자 확인 뒤.
     - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.
     - 미확정: USB 90Ω 선폭·간격(0.27/0.20은 자체 계산, JLCPCB 계산기로 확정 필요). 못 연 자료는 규칙 문서 9절.

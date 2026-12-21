@@ -53,6 +53,9 @@ topics:
   pcb.place:               # 부품 배치 (배선 없음) → PCB STEP·핀맵, mech.fit 요청
     owner: pcb
     needs: [netlist, interface]
+  pcb.route:               # 배선 (전원·중요 넷 손배선 → 나머지 자동 → GND 비아·Pour → pcb.verify 요청). goal에 보드·routing·fab 경로
+    owner: pcb
+    needs: [netlist, interface]
   pcb.verify:              # PCB 검증 (읽기 전용, 공정 한계·데이터시트 근거 판정). goal에 보드·blocks·placement·fab 경로
     owner: pcb-verify
     needs: [netlist]

@@ -30,7 +30,7 @@ agents:
   pcb:  # PCB 아트워크: 배치(판 1). KiCad 파이썬(pcbnew)으로 도는 pcb_place.py만 쓰고 MCP는 싣지 않는다 (설계 2026-12-17 5장)
     model: opus
     tools: [Read, Write, Edit, Grep, Glob, Bash]
-    allowed_tools: ["Bash(python scripts/pcb_place.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(kicad-cli:*)"]
+    allowed_tools: ["Bash(python scripts/pcb_place.py:*)", "Bash(python scripts/pcb_route.py:*)", "Bash(python scripts/pcb_fix.py:*)", "Bash(python scripts/pcb_shot.py:*)", "Bash(python scripts/pcb_verify.py emc:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(kicad-cli:*)"]
     mcp_config: ""
     setting_sources: "project,local"
   pcb-verify:  # PCB 검증: KiCad 파일은 읽기만 (Edit·MCP 없음), 판정은 pcb_verdict.yaml (설계 2026-12-18)

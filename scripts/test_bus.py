@@ -112,6 +112,9 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(self.reg["stages"]["pcb"]["owner"], "pcb")
         self.assertEqual(ag["mcp_config"], "")
         self.assertIn("Bash(python scripts/pcb_place.py:*)", ag["allowed_tools"])
+        self.assertEqual(self.reg["topics"]["pcb.route"], {"owner": "pcb", "needs": ["netlist", "interface"]})   # 배치 통과 뒤 pcb가 스스로 올린다
+        for tool in ("pcb_route.py", "pcb_fix.py", "pcb_shot.py", "pcb_verify.py emc"):
+            self.assertIn(f"Bash(python scripts/{tool}:*)", ag["allowed_tools"])
 
     def test_pcb_verify_registered(self):
         t, ag = self.reg["topics"]["pcb.verify"], self.reg["agents"]["pcb-verify"]

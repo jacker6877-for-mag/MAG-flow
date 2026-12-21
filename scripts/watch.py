@@ -30,9 +30,11 @@ def read_events(project) -> list[dict]:
     if path.exists():
         for ln in path.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
-                out.append(json.loads(ln))
+                j = json.loads(ln)
             except ValueError:
-                pass
+                continue
+            if isinstance(j, dict):  # 5·[] 같은 줄은 사건이 아니다
+                out.append(j)
     return out
 
 
@@ -103,7 +105,7 @@ def estimate(topic, progress, spans, hist, stages, cfg, now) -> dict:
            "elapsed": elapsed, "stage_elapsed": secs.get(cur, 0.0) if cur else 0.0, "pct": None, "eta": None}
     n = cfg["min_samples"]
     meds = [median(hist["stage"][(topic, i)]) if len(hist["stage"].get((topic, i), [])) >= n else None for i in ids]
-    if ids and None not in meds and reached >= 0:
+    if ids and None not in meds and reached >= 0 and sum(meds) > 0:  # 중앙값이 모두 0이면 비율을 낼 수 없다
         # 진행률이 뒤로 가지 않도록 가장 뒤에 도달한 단계를 기준으로 한다
         k = reached
         done = sum(meds[:k]) + min(secs.get(ids[k], 0.0), meds[k])
@@ -332,6 +334,8 @@ def messages(project, events, state, snap, cfg, now) -> list[str]:
     agents = {r["req_id"]: r["agent"] for r in snap["requests"]}
     for i, e in enumerate(events[off:], off):
         rid, topic, to = e.get("req_id"), e.get("topic"), e.get("to_status")
+        if to != "needs_approval" and str(topic).startswith("watch."):  # 감시 자신의 시작·끝은 알리지 않는다
+            continue
         if to == "running" and not any(x.get("req_id") == rid and x.get("to_status") == "running" for x in events[:i]):
             out.append(f"{name} ▶ {rid} {topic} 시작 ({agents.get(rid) or e.get('agent')})")
         elif to in ("done", "blocked", "failed"):
@@ -371,10 +375,16 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
     project, cfg = Path(project), reg["watch"]
     raw_send = send
 
+    failed = []
+
     def send(text):  # 보내기 실패가 tick을 멈추거나 상태 저장을 막으면 안 된다. 예외 글에 주소가 있을 수 있어 종류만 적는다
+        if failed:  # 한 번 실패하면 이 tick의 나머지는 보내지 않는다 (글마다 5초씩 늦어지지 않게)
+            return
         try:
-            raw_send(text)
+            if raw_send(text) is False:
+                failed.append(text)
         except Exception as e:
+            failed.append(text)
             _log(project.parent, f"{project.name} 알림 보내기 오류: {type(e).__name__}")
     for k, v in (("diagnosed", []), ("notified", []), ("reviewed", []), ("closed_count", None),
                  ("events_offset", None), ("last_summary", None)):
@@ -386,23 +396,29 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
     wdir.mkdir(exist_ok=True)
     bus_core._write_json(wdir / "status.json", snap)  # 임시 파일에 쓰고 os.replace: 대시보드가 반쯤 쓴 파일을 읽지 않는다
     progress = bus_core.read_progress(project)
+    # 닫히지 않은 진단의 대상. goal은 이 파일이 "<대상> <주제> 지연 진단: …"으로 쓴다
+    busy = {str(r.get("goal") or "").split(" ")[0] for r in bus_core.list_requests(project)
+            if r["topic"] == "watch.diagnose" and not bus_core.is_closed(r)}
 
     for r in snap["requests"]:
-        rid, key = r["req_id"], f"{r['req_id']}:{r['stage'] or '-'}"
-        if not r["delayed"] or key in st["diagnosed"]:  # 같은 요청·같은 단계에는 한 번만
+        rid = r["req_id"]
+        # 단계 초과는 단계마다 한 번, 요청 초과·무응답은 요청마다 한 번 (요청 초과는 한 번 걸리면 계속 참이다)
+        keys = [f"{rid}:{r['stage'] or '-'}" if rule == "stage_over" else f"{rid}:{rule}" for rule in r["delayed"]]
+        new = [k for k in keys if k not in st["diagnosed"]]
+        if not new or rid in busy:  # 같은 대상의 진단이 열려 있으면 그 답을 기다린다 (알림도 내지 않는다)
             continue
-        if key not in st["notified"]:  # 알림은 한 번. 진단 요청은 올라갈 때까지 다음 tick에 다시
+        if any(k not in st["notified"] for k in new):  # 알림은 한 번. 진단 요청은 올라갈 때까지 다음 tick에 다시
             send(delay_text(project, r, hist) + (" · watch가 실행 목록에 없어 진단 대기" if snap["watch_off"] else ""))
-            st["notified"].append(key)
-        if r["agent"] == "watch":  # watch 자신의 지연은 알림만
-            st["diagnosed"].append(key)
+            st["notified"] += [k for k in new if k not in st["notified"]]
+        if r["agent"] in ("watch", "codex"):  # watch 자신·Codex(재개가 피드백을 쓰지 않음)의 지연은 알림만
+            st["diagnosed"] += new
             continue
         n = sum(k.split(":")[0] == rid for k in st["diagnosed"]) + 1  # 다시 올릴 때 같은 이름
         if _ask(project, reg, "watch.diagnose", f"delay_{rid}_{n}.json",
                 {"req_id": rid, "topic": r["topic"], "agent": r["agent"], "rules": r["delayed"], "estimate": r,
                  "progress": [p for p in progress if p.get("req_id") == rid]},
                 f"{rid} {r['topic']} 지연 진단: {', '.join(r['delayed'])}"):
-            st["diagnosed"].append(key)
+            st["diagnosed"] += new
 
     owner = lambda r: reg["topics"].get(r["topic"], {}).get("owner")  # noqa: E731
     closed = [r for r in bus_core.list_requests(project) if bus_core.is_closed(r) and owner(r) != "watch"]
@@ -439,7 +455,7 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
         send(text)
 
     if snap["runner_off"] and "runner_off" not in st["notified"]:
-        send(f"! 실행기가 멈춰 있음 (실행 중 요청 {len(snap['requests'])}개)")
+        send(f"{project.name} ! 실행기가 멈춰 있음 (실행 중 요청 {len(snap['requests'])}개)")
         st["notified"].append("runner_off")
     elif not snap["runner_off"] and "runner_off" in st["notified"]:
         st["notified"].remove("runner_off")
@@ -457,8 +473,13 @@ def run(root, once=False, claude_home=None) -> int:
         return 1
     try:
         while True:
-            reg = bus_core.load_registry()
-            for pdir in sorted(root.iterdir()):
+            try:  # 사용자가 stages.yaml·watch.yaml을 고치다 오타를 내도 루프는 살아서 다음 주기에 다시 읽는다
+                reg = bus_core.load_registry()
+                pdirs = sorted(root.iterdir())
+            except Exception as e:
+                _log(root, f"등록부·폴더 읽기 오류, 다음 주기에 다시: {e!r}")
+                reg, pdirs = {}, []
+            for pdir in pdirs:
                 if pdir.name.startswith("_") or not (pdir / "98-Bus").is_dir():
                     continue
                 path = bus_core.bus_dir(pdir) / "watch" / "state.json"
@@ -474,7 +495,7 @@ def run(root, once=False, claude_home=None) -> int:
                     _log(root, f"{pdir.name} tick 오류: {e!r}")
             if once:
                 return 0
-            time.sleep(reg["watch"]["tick_secs"])
+            time.sleep((reg.get("watch") or {}).get("tick_secs", 30))  # watch.yaml이 없거나 키가 빠져도 30초(설계 4.4)
     finally:
         bus_core._release(lock)
 

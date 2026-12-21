@@ -100,9 +100,11 @@ def read_progress(project: Path) -> list[dict]:
     if path.exists():
         for ln in path.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
-                out.append(json.loads(ln))
+                j = json.loads(ln)
             except ValueError:
-                pass
+                continue
+            if isinstance(j, dict):  # 5·[] 같은 줄은 보고가 아니다
+                out.append(j)
     return out
 
 

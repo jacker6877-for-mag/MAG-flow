@@ -18,7 +18,11 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import bus_core  # noqa: E402  진행 보고(환경 변수가 없으면 아무 일도 하지 않는다)
+try:  # 진행 보고(환경 변수가 없으면 아무 일도 하지 않는다). 못 가져와도 래퍼는 그대로 동작한다
+    import bus_core  # noqa: E402
+except Exception:
+    import types
+    bus_core = types.SimpleNamespace(report=lambda **kw: False)
 
 NGSPICE = os.environ.get("NGSPICE", "C:/Users/Jacker_Desk/tools/ngspice-47/Spice64/bin/ngspice_con.exe")
 ROOT = Path(__file__).resolve().parent.parent / "shared" / "spice"

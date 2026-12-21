@@ -181,7 +181,10 @@ def cmd_cancel(a, project, reg):
 
 def cmd_stage(a):
     """진행 단계 보고. 감시용이라 어떤 경우에도 0을 돌려준다."""
-    stages = bus_core.load_registry()["topic_stages"].get(os.environ.get("BUS_TOPIC"))
+    try:
+        stages = bus_core.load_registry()["topic_stages"].get(os.environ.get("BUS_TOPIC"))
+    except Exception:  # 등록부를 못 읽어도 단계 줄은 기록한다 (단계 id 검사만 건너뜀)
+        stages = None
     if a.list:  # 이 요청 주제의 단계 id 목록. 아무것도 쓰지 않는다
         for s in stages or []:
             print(f"{s['id']}  {s['name']}")

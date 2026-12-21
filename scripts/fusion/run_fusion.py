@@ -21,7 +21,11 @@ from pathlib import Path
 import fmcp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import bus_core  # noqa: E402  진행 보고(환경 변수가 없으면 아무 일도 하지 않는다)
+try:  # 진행 보고(환경 변수가 없으면 아무 일도 하지 않는다). 못 가져와도 래퍼는 그대로 동작한다
+    import bus_core  # noqa: E402
+except Exception:
+    import types
+    bus_core = types.SimpleNamespace(report=lambda **kw: False)
 
 WAIT_S = 300  # Fusion 기동 + MCP 애드인 로드 대기 한도
 CALL_S = 240  # 스크립트 1회 실행 한도 (시안 약 5초, 히스토리 약 40초~2분)

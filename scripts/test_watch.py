@@ -100,6 +100,14 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("unknown", known)
         self.assertIs(unknown["unknown"], True)
 
+    def test_stage_cmd_writes_line_when_registry_broken(self):
+        with mock.patch.dict("os.environ", _env(self.project)), \
+                mock.patch.object(bus.bus_core, "load_registry", side_effect=ValueError("stages.yaml 오타")):
+            self.assertEqual(bus.main(["stage", "wire"]), 0)
+        (line,) = _lines(self.project)
+        self.assertEqual(line["stage"], "wire")
+        self.assertNotIn("unknown", line)
+
     def test_registry_watch_and_topic_stages(self):
         reg = bus_core.load_registry()
         self.assertEqual(reg["watch"]["min_samples"], 3)
@@ -372,7 +380,7 @@ class NotifyTest(BusTestBase):
         _ev(self.p, "R-001", 0, "running")
         st = {}
         watch.tick(self.p, self.reg, st, _m(20), self.p.parent / "h", send=boom)
-        self.assertEqual(st["notified"], ["R-001:-", "runner_off"])
+        self.assertEqual(st["notified"], ["R-001:silent", "runner_off"])
         self.assertTrue(self.topic("watch.diagnose"))
         self.assertNotIn("secret", log.read_text(encoding="utf-8"))
         self.assertIn("ValueError", log.read_text(encoding="utf-8"))
@@ -502,7 +510,7 @@ class LoopTest(BusTestBase):
         self.req("R-001")
         self.assertIs(self.tick(1)["runner_off"], True)
         self.tick(2)
-        self.assertEqual(self.sent, ["! 실행기가 멈춰 있음 (실행 중 요청 1개)"])
+        self.assertEqual(self.sent, [f"{self.p.name} ! 실행기가 멈춰 있음 (실행 중 요청 1개)"])
         (bus_core.bus_dir(self.p) / "bus.lock").write_text(str(os.getpid()), encoding="utf-8")
         self.assertIs(self.tick(3)["runner_off"], False)
         self.assertNotIn("runner_off", self.state["notified"])
@@ -609,6 +617,124 @@ class LoopTest(BusTestBase):
         self.assertIsNone(watch.session_mtime(repo, self.home, None))
 
 
+def _sr(rid="R-001", stage="read", delayed=("request_over",), agent="sch"):
+    """tick 시험용 status.json 요청 한 줄."""
+    return {"req_id": rid, "agent": agent, "topic": "sch.sheet", "stage": stage, "stage_name": stage, "stage_elapsed": 0,
+            "elapsed": 0, "delayed": list(delayed), "stage_no": 1, "stage_total": 5, "pct": None, "eta": None,
+            "note": None, "last_activity": None}
+
+
+class FinalFixTest(BusTestBase):
+    """최종 검토 수정: 진단·알림 반복(I-1), 감시 루프 견고성(묶음 4), 값싼 B 항목."""
+
+    def setUp(self):
+        super().setUp()
+        self.state, self.sent = {}, []
+
+    def tick(self, minute, *reqs, runner_off=False, send=None):
+        snap = {"at": "x", "runner_off": runner_off, "watch_off": False, "programs": [], "requests": list(reqs),
+                "stage_table": {}}
+        with mock.patch.object(watch, "snapshot", return_value=snap):
+            watch.tick(self.p, self.reg, self.state, _m(minute), self.p.parent / "h", send=send or self.sent.append)
+
+    def diags(self):
+        return [r for r in bus_core.list_requests(self.p) if r["topic"] == "watch.diagnose"]
+
+    def close_diags(self):
+        for r in self.diags():
+            r["status"] = "done"
+            bus_core.save(self.p, r)
+
+    def alerts(self):
+        return [s for s in self.sent if "지연" in s]
+
+    def test_request_over_once_per_request_across_stages(self):
+        self.tick(1, _sr(stage="read"))
+        self.close_diags()  # 사용자가 "계속 기다림"을 골랐다
+        for m, st in ((2, "place"), (3, "wire"), (4, "check")):
+            self.tick(m, _sr(stage=st))
+        self.assertEqual((len(self.alerts()), len(self.diags())), (1, 1))
+
+    def test_silent_once_per_request(self):
+        self.tick(1, _sr(stage="read", delayed=["silent"]))
+        self.close_diags()
+        self.tick(2, _sr(stage="wire", delayed=["silent"]))
+        self.assertEqual((len(self.alerts()), len(self.diags())), (1, 1))
+
+    def test_stage_over_once_per_stage(self):
+        self.tick(1, _sr(stage="read", delayed=["stage_over"]))
+        self.close_diags()
+        self.tick(2, _sr(stage="read", delayed=["stage_over"]))
+        self.tick(3, _sr(stage="wire", delayed=["stage_over"]))
+        self.assertEqual((len(self.alerts()), len(self.diags())), (2, 2))
+
+    def test_no_new_diagnose_while_one_is_open(self):
+        self.tick(1, _sr(stage="read", delayed=["silent"]))
+        self.tick(2, _sr(stage="wire", delayed=["stage_over"]))  # 새 규칙이지만 진단이 아직 열려 있다
+        self.assertEqual((len(self.alerts()), len(self.diags())), (1, 1))
+        self.close_diags()
+        self.tick(3, _sr(stage="wire", delayed=["stage_over"]))
+        self.assertEqual((len(self.alerts()), len(self.diags())), (2, 2))
+
+    def test_old_state_keys_do_not_break(self):
+        self.state = {"diagnosed": ["R-001:wire", "R-002:-"], "notified": ["R-001:wire", "runner_off"],
+                      "reviewed": [], "closed_count": 0, "events_offset": 0, "last_summary": None}
+        self.tick(1, _sr(stage="wire", delayed=["stage_over", "request_over"]))
+        self.assertEqual(len(self.diags()), 1)
+
+    def test_codex_owner_alert_only(self):
+        self.tick(1, _sr(agent="codex", delayed=["request_over"]))
+        self.assertEqual((len(self.alerts()), len(self.diags())), (1, 0))
+
+    def test_send_failure_skips_rest_of_tick(self):
+        calls = []
+
+        def fail(text):
+            calls.append(text)
+            return False
+        self.tick(1, _sr("R-001"), _sr("R-002"), runner_off=True, send=fail)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(self.diags()), 2)  # 진단 요청은 알림과 상관없이 올라간다
+
+    def test_runner_off_alert_has_project_prefix(self):
+        self.tick(1, _sr(delayed=[]), runner_off=True)
+        self.assertEqual(self.sent, [f"{self.p.name} ! 실행기가 멈춰 있음 (실행 중 요청 1개)"])
+
+    def test_watch_requests_no_start_end_messages(self):
+        watch.messages(self.p, [], self.state, {"requests": []}, self.reg["watch"], _m(0))
+        evs = [{"at": _m(1).isoformat(), "req_id": "R-009", "topic": t, "to_status": to}
+               for t, to in (("watch.review", "running"), ("watch.review", "done"), ("watch.diagnose", "needs_approval"))]
+        got = watch.messages(self.p, evs, self.state, {"requests": []}, self.reg["watch"], _m(1))
+        self.assertEqual(got, [f"{self.p.name} ? R-009 watch.diagnose 승인 필요 — PC에서 답해 주세요"])
+
+    def test_non_dict_json_lines_skipped(self):
+        for name in ("events.jsonl", "progress.jsonl"):
+            (bus_core.bus_dir(self.p) / name).write_text('5\n[]\n"x"\n{"at": "2026-12-21T10:00:00+00:00", "req_id": "R-001"}\n',
+                                                         encoding="utf-8")
+        self.assertEqual(len(watch.read_events(self.p)), 1)
+        self.assertEqual(len(bus_core.read_progress(self.p)), 1)
+
+    def test_estimate_zero_medians(self):
+        h = _hist([0] * 3, [0] * 3, [0] * 3)
+        e = watch.estimate("sch.sheet", _prog((0, "read")), [_span(0, None)], h, STAGES, CFG, _m(1))
+        self.assertIsNone(e["pct"])
+
+    def test_run_survives_registry_error_and_missing_watch_cfg(self):
+        real = bus_core.load_registry()
+
+        class Stop(Exception):
+            pass
+        regs = [ValueError("stages.yaml 오타"), {**real, "watch": {}}, real]
+        with mock.patch.object(watch.bus_core, "load_registry", side_effect=regs) as lr, \
+                mock.patch.object(watch.time, "sleep", side_effect=[None, None, Stop()]), self.assertRaises(Stop):
+            watch.run(self.p.parent)
+        self.assertEqual(lr.call_count, 3)
+        self.assertTrue((bus_core.bus_dir(self.p) / "watch" / "status.json").is_file())
+        log = (self.p.parent / "_watch" / "watch.log").read_text(encoding="utf-8")
+        self.assertIn("stages.yaml 오타", log)
+        self.assertFalse((self.p.parent / "_watch" / "watch.lock").exists())
+
+
 class TailTest(unittest.TestCase):
     """watch.py tail: 요청의 세션 기록에서 최근 도구 호출 (watch 설계 4.6)."""
 
@@ -679,11 +805,29 @@ class StagesTest(unittest.TestCase):
     def setUp(self):
         self.reg = bus_core.load_registry()
 
-    def test_every_topic_has_stages_entry(self):  # watch.*·gate.*·codex.*·stage.*(파이프라인이 만든 별칭) 제외
-        skip = ("watch.", "gate.", "codex.", "stage.")
+    def test_every_topic_has_stages_entry(self):  # watch.*·gate.*·codex.* 제외. stage.*도 항목이 있어야 한다
+        skip = ("watch.", "gate.", "codex.")
         for topic in self.reg["topics"]:
             if not topic.startswith(skip):
                 self.assertIn(topic, self.reg["topic_stages"], topic)
+
+    # 파이프라인 단계 → 같은 절차의 주제 (근거: sch.md "stage.schematic은 sch.netlist와 같게", mech.md "mech_fit은 mech.fit이",
+    # shared/mech/detail.md 제목 "단계 mech_detail")
+    STAGE_ALIAS = {"stage.schematic": "sch.netlist", "stage.mech_fit": "mech.fit", "stage.mech_detail": "mech.detail"}
+
+    def test_pipeline_stage_topics_share_lists(self):
+        ts = self.reg["topic_stages"]
+        for stage, topic in self.STAGE_ALIAS.items():
+            self.assertTrue(ts[stage], stage)
+            self.assertEqual(ts[stage], ts[topic], stage)
+
+    def test_stage_list_for_pipeline_topic(self):
+        env = {"BUS_PROJECT_DIR": str(_tmp_project()), "BUS_REQ_ID": "R-001", "BUS_TOPIC": "stage.schematic", "BUS_AGENT": "sch"}
+        out = io.StringIO()
+        with mock.patch.dict("os.environ", env), contextlib.redirect_stdout(out):
+            self.assertEqual(bus.main(["stage", "--list"]), 0)
+        self.assertEqual([ln.split()[0] for ln in out.getvalue().splitlines()],
+                         [s["id"] for s in self.reg["topic_stages"]["sch.netlist"]])
 
     def test_stage_ids_unique_per_topic(self):
         for topic, stages in self.reg["topic_stages"].items():
@@ -738,6 +882,18 @@ class WrapperReportTest(unittest.TestCase):
             r = spice_run.run(deck, out, cmd=[sys.executable, "-c", "open('v.csv','w').write('1')"])
         self.assertTrue(r["ok"])
         self.assertFalse((bus_core.bus_dir(self.project) / "progress.jsonl").exists())
+
+    def test_spice_run_works_without_bus_core(self):  # PyYAML 없음 등으로 bus_core를 못 가져와도 래퍼는 그대로
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("spice_run_nobus", REPO / "scripts" / "spice_run.py")
+        mod = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"bus_core": None}):
+            spec.loader.exec_module(mod)
+        out, deck = Path(self.project) / "out", Path(self.project) / "a.cir"
+        deck.write_text("* x\n.end\n")
+        with mock.patch.dict(os.environ, _env(self.project)):
+            r = mod.run(deck, out, cmd=[sys.executable, "-c", "open('v.csv','w').write('1')"])
+        self.assertTrue(r["ok"])
 
     def test_run_fusion_reports_start_and_end(self):
         import run_fusion

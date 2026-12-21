@@ -61,7 +61,7 @@
   - 한 줄: `{"at": _now(), "req_id": env.get("BUS_REQ_ID"), "topic": env.get("BUS_TOPIC"), "agent": env.get("BUS_AGENT"), "stage", "note", "program", "pid": os.getpid()}` 중 값이 있는 것만. `program`이 있을 때만 `pid`.
   - 어떤 예외도 밖으로 내지 않는다. 실패하면 `False`.
 - 만든다: `bus_core.read_progress(project) -> list[dict]` — 깨진 줄은 건너뛴다.
-- 만든다: `load_registry()`의 결과에 `reg["stages"]`(`{주제: [{id, name}]}`), `reg["watch"]`(지연 기준 dict). 파일이 없으면 빈 dict.
+- 만든다: `load_registry()`의 결과에 `reg["topic_stages"]`(`{주제: [{id, name}]}`), `reg["watch"]`(지연 기준 dict). 파일이 없으면 빈 dict.
 - 만든다: 실행기가 띄우는 프로세스의 환경 변수 `BUS_PROJECT_DIR`(절대 경로), `BUS_REQ_ID`, `BUS_TOPIC`, `BUS_AGENT`(담당 이름).
 
 `shared/bus/watch.yaml`:
@@ -118,7 +118,7 @@ def test_launcher_env(self):                # fake_launcher로 띄운 프로세�
 - 시험: `scripts/test_watch.py`의 `MeasureTest`
 
 **주고받는 것:**
-- 쓴다: `bus_core.read_progress`, `bus_core.list_requests`, `reg["stages"]`, `reg["watch"]`, `98-Bus/events.jsonl`(필드 `at`, `req_id`, `topic`, `from_status`, `to_status`, `cost_usd`).
+- 쓴다: `bus_core.read_progress`, `bus_core.list_requests`, `reg["topic_stages"]`, `reg["watch"]`, `98-Bus/events.jsonl`(필드 `at`, `req_id`, `topic`, `from_status`, `to_status`, `cost_usd`).
 - 만든다 (모두 `scripts/watch.py`, 시각은 `datetime`, 길이는 초 `float`):
   - `read_events(project) -> list[dict]` — 깨진 줄 건너뜀.
   - `running_spans(events, req_id) -> list[tuple[datetime, datetime | None]]` — `to_status == "running"`부터 다음 전이까지. 끝나지 않았으면 끝이 `None`.

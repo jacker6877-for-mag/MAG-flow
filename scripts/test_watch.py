@@ -366,6 +366,78 @@ class LoopTest(BusTestBase):
         self.assertTrue((self.wdir / "status.json").is_file())
         self.assertFalse(lock.exists())
 
+    def diag_count(self):
+        return len(self.topic_reqs("watch.diagnose"))
+
+    def test_diagnose_retried_after_post_error_alert_once(self):
+        self.req("R-001")
+        with mock.patch.object(watch.bus_flow, "post", side_effect=TimeoutError("state.lock")):
+            self.tick(20)
+        self.assertEqual(self.diag_count(), 0)
+        self.tick(21)
+        (d,) = self.topic_reqs("watch.diagnose")
+        self.assertEqual(d["inputs"][0]["path"], "98-Bus/watch/delay_R-001_1.json")
+        self.assertEqual(len([s for s in self.sent if "지연" in s]), 1)
+        self.assertIn("올리기 오류", (self.p.parent / "_watch" / "watch.log").read_text(encoding="utf-8"))
+
+    def test_rejected_post_not_retried(self):
+        self.req("R-001")
+        with mock.patch.object(watch.bus_flow, "post", return_value=(None, "깊이 초과")) as post:
+            self.tick(20)
+            self.tick(21)
+        self.assertEqual(post.call_count, 1)
+        self.assertIn("거절: 깊이 초과", (self.p.parent / "_watch" / "watch.log").read_text(encoding="utf-8"))
+
+    def test_review_retried_after_post_error(self):
+        self.req("R-001")
+        self.tick(20)
+        self.close("R-001", 21)
+        with mock.patch.object(watch.bus_flow, "post", side_effect=TimeoutError("state.lock")):
+            self.tick(22)
+        self.assertEqual(self.topic_reqs("watch.review"), [])
+        self.tick(23)
+        self.tick(24)
+        self.assertEqual(len(self.topic_reqs("watch.review")), 1)
+
+    def test_cumulative_review_retried_after_post_error(self):
+        for n in range(19):
+            self.req(f"R-{n:03d}", status="done")
+        self.tick(1)
+        self.req("R-019", status="done")
+        with mock.patch.object(watch.bus_flow, "post", side_effect=TimeoutError("state.lock")):
+            self.tick(2)
+        self.tick(3)
+        self.tick(4)
+        (rv,) = self.topic_reqs("watch.review")
+        self.assertEqual(rv["goal"], "누적 분석: 닫힌 요청 20건")
+
+    def test_state_kept_when_tick_raises_after_post(self):
+        self.req("R-001")
+        real = watch.read_events
+        calls = []
+
+        def flaky(project):  # history·snapshot 호출은 정상, 진단을 올린 뒤 완료 처리의 호출(세 번째)에서 실패
+            calls.append(1)
+            if len(calls) == 3:
+                raise OSError("읽기 실패")
+            return real(project)
+        with mock.patch.object(watch, "read_events", side_effect=flaky), self.assertRaises(OSError):
+            watch.tick(self.p, self.reg, self.state, _m(20), self.home, send=self.sent.append)
+        self.assertEqual((len(calls), self.diag_count()), (3, 1))
+        self.tick(21)
+        self.assertEqual(self.diag_count(), 1)
+        self.assertEqual(len([s for s in self.sent if "지연" in s]), 1)
+
+    def test_run_saves_state_when_tick_raises(self):
+        def broken(project, reg, state, *a, **k):
+            state["notified"] = ["R-001:wire"]
+            raise RuntimeError("도중 오류")
+        with mock.patch.object(watch, "tick", side_effect=broken):
+            self.assertEqual(watch.run(self.p.parent, once=True), 0)
+        got = json.loads((self.wdir / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(got["notified"], ["R-001:wire"])
+        self.assertIn("tick 오류", (self.p.parent / "_watch" / "watch.log").read_text(encoding="utf-8"))
+
     def test_session_mtime(self):
         repo = self.p.parent / "repo"
         d = self.home / "projects" / (watch.re.sub(r"[^A-Za-z0-9]", "-", str(repo)) + "--claude-worktrees-x")

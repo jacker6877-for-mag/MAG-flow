@@ -230,23 +230,29 @@ def _log(root, msg) -> None:
         f.write(f"{datetime.now().isoformat(timespec='seconds')} {msg}\n")
 
 
-def _ask(project, reg, topic, name, data, goal) -> None:
-    """입력 파일을 98-Bus/watch/<name>에 쓰고 게시판에 요청을 올린다. 거절돼도 감시는 계속한다."""
-    bus_core._write_json(bus_core.bus_dir(project) / "watch" / name, data)
+def _ask(project, reg, topic, name, data, goal) -> bool:
+    """입력 파일을 98-Bus/watch/<name>에 쓰고 게시판에 요청을 올린다.
+    올렸거나 게시판이 거절했으면 True(거절은 다시 해도 같으니 한 번 기록하고 끝), 예외(잠금 대기 초과 등)면 False: 다음 tick에 다시."""
     kind = "watch_delay" if topic == "watch.diagnose" else "watch_review"
     try:
+        bus_core._write_json(bus_core.bus_dir(project) / "watch" / name, data)
         req, why = bus_flow.post(project, reg, topic, "watch", [{"kind": kind, "path": f"98-Bus/watch/{name}"}], goal)
         if req is None:
             _log(Path(project).parent, f"{Path(project).name} {topic} 올리기 거절: {why}")
+        return True
     except Exception as e:
-        _log(Path(project).parent, f"{Path(project).name} {topic} 올리기 오류: {e!r}")
+        _log(Path(project).parent, f"{Path(project).name} {topic} 올리기 오류, 다음 주기에 다시: {e!r}")
+        return False
 
 
 def tick(project, reg, state, now, claude_home, send=notify) -> dict:
-    """한 프로젝트를 한 번 본다: status.json 쓰기, 지연 처리, 완료 처리, 실행기 멈춤 알림. 바뀐 state를 돌려준다."""
+    """한 프로젝트를 한 번 본다: status.json 쓰기, 지연 처리, 완료 처리, 실행기 멈춤 알림.
+    state를 그 자리에서 고친다: 도중에 예외가 나도 호출자가 그때까지의 기록(알림·올린 요청)을 저장할 수 있다."""
     project, cfg = Path(project), reg["watch"]
-    st = {"diagnosed": [], "notified": [], "reviewed": [], "closed_count": None, "events_offset": 0,
-          "last_summary": None, **state}
+    for k, v in (("diagnosed", []), ("notified", []), ("reviewed", []), ("closed_count", None),
+                 ("events_offset", 0), ("last_summary", None)):
+        state.setdefault(k, v)
+    st = state
     hist = history(project.parent)
     snap = snapshot(project, reg, hist, now, claude_home)
     wdir = bus_core.bus_dir(project) / "watch"
@@ -258,14 +264,18 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
         rid, key = r["req_id"], f"{r['req_id']}:{r['stage'] or '-'}"
         if not r["delayed"] or key in st["diagnosed"]:  # 같은 요청·같은 단계에는 한 번만
             continue
-        st["diagnosed"].append(key)
-        send(f"! {rid} {r['topic']} 지연: {', '.join(r['delayed'])}")
-        if r["agent"] != "watch":  # watch 자신의 지연은 알림만
-            n = len(list(wdir.glob(f"delay_{rid}_*.json"))) + 1
-            _ask(project, reg, "watch.diagnose", f"delay_{rid}_{n}.json",
-                 {"req_id": rid, "topic": r["topic"], "agent": r["agent"], "rules": r["delayed"], "estimate": r,
-                  "progress": [p for p in progress if p.get("req_id") == rid]},
-                 f"{rid} {r['topic']} 지연 진단: {', '.join(r['delayed'])}")
+        if key not in st["notified"]:  # 알림은 한 번. 진단 요청은 올라갈 때까지 다음 tick에 다시
+            send(f"! {rid} {r['topic']} 지연: {', '.join(r['delayed'])}")
+            st["notified"].append(key)
+        if r["agent"] == "watch":  # watch 자신의 지연은 알림만
+            st["diagnosed"].append(key)
+            continue
+        n = sum(k.split(":")[0] == rid for k in st["diagnosed"]) + 1  # 다시 올릴 때 같은 이름
+        if _ask(project, reg, "watch.diagnose", f"delay_{rid}_{n}.json",
+                {"req_id": rid, "topic": r["topic"], "agent": r["agent"], "rules": r["delayed"], "estimate": r,
+                 "progress": [p for p in progress if p.get("req_id") == rid]},
+                f"{rid} {r['topic']} 지연 진단: {', '.join(r['delayed'])}"):
+            st["diagnosed"].append(key)
 
     owner = lambda r: reg["topics"].get(r["topic"], {}).get("owner")  # noqa: E731
     closed = [r for r in bus_core.list_requests(project) if bus_core.is_closed(r) and owner(r) != "watch"]
@@ -276,27 +286,27 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
         rid, topic = r["req_id"], r["topic"]
         if rid in st["reviewed"]:  # reviewed = 완료 판정을 마친 요청 (분석을 올렸든 안 올렸든)
             continue
-        st["reviewed"].append(rid)
         total = sum((e - s).total_seconds() for s, e in running_spans(events, rid) if e is not None)
         tp = hist["topic"].get(topic, [])
         runs = r.get("runs", 0) - r.get("interventions", 0)
-        why = (["지연 판정"] if any(k.split(":")[0] == rid for k in st["diagnosed"]) else []) \
+        why = (["지연 판정"] if any(k.split(":")[0] == rid for k in st["notified"]) else []) \
             + ([f"실행 {runs}회"] if runs >= 3 else []) \
             + (["주제 중앙값 초과"] if len(tp) >= cfg["min_samples"] and total > median(tp) * cfg["request_factor"] else [])
-        if why:
-            _ask(project, reg, "watch.review", f"review_{rid}.json",
-                 {"req_id": rid, "topic": topic, "agent": owner(r), "status": r["status"], "reasons": why,
-                  "runs": r.get("runs", 0), "interventions": r.get("interventions", 0), "elapsed": total,
-                  "diagnosed": [k for k in st["diagnosed"] if k.split(":")[0] == rid],
-                  "progress": [p for p in progress if p.get("req_id") == rid]},
-                 f"{rid} {topic} 완료 분석: {', '.join(why)}")
+        data = {"req_id": rid, "topic": topic, "agent": owner(r), "status": r["status"], "reasons": why,
+                "runs": r.get("runs", 0), "interventions": r.get("interventions", 0), "elapsed": total,
+                "diagnosed": [k for k in st["diagnosed"] if k.split(":")[0] == rid],
+                "progress": [p for p in progress if p.get("req_id") == rid]}
+        if not why or _ask(project, reg, "watch.review", f"review_{rid}.json", data, f"{rid} {topic} 완료 분석: {', '.join(why)}"):
+            st["reviewed"].append(rid)  # 올렸거나 거절됐으면 끝. 예외면 다음 tick에 다시
     n, every = len(closed), cfg["review_every"]
     if n // every > st["closed_count"] // every:
         table = []
         stats(project.parent, out=table.append)  # 통계 표는 모든 프로젝트를 합친 것 (설계 4.6)
-        _ask(project, reg, "watch.review", f"review_all_{n}.json", {"closed": n, "stats": table},
-             f"누적 분석: 닫힌 요청 {n}건")
-    st["closed_count"] = n
+        if _ask(project, reg, "watch.review", f"review_all_{n}.json", {"closed": n, "stats": table},
+                f"누적 분석: 닫힌 요청 {n}건"):
+            st["closed_count"] = n
+    else:
+        st["closed_count"] = n
 
     if snap["runner_off"] and "runner_off" not in st["notified"]:
         send(f"! 실행기가 멈춰 있음 (실행 중 요청 {len(snap['requests'])}개)")
@@ -324,8 +334,11 @@ def run(root, once=False, claude_home=None) -> int:
                 path = bus_core.bus_dir(pdir) / "watch" / "state.json"
                 try:  # 한 프로젝트의 오류로 다른 프로젝트와 다음 주기가 멈추면 안 된다
                     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-                    state = tick(pdir, reg, state, datetime.now().astimezone(), claude_home)
-                    bus_core._write_json(path, state)
+                    try:
+                        tick(pdir, reg, state, datetime.now().astimezone(), claude_home)
+                    finally:  # tick 도중 예외여도 이미 보낸 알림·올린 요청을 기록해 되풀이하지 않는다
+                        path.parent.mkdir(exist_ok=True)
+                        bus_core._write_json(path, state)
                 except Exception as e:
                     _log(root, f"{pdir.name} tick 오류: {e!r}")
             if once:

@@ -46,6 +46,12 @@ button.ghost { background: transparent; }
 .arow .badge { justify-self: start; }
 .arow .nm { font-weight: 600; font-size: 14px; }
 .arow .txt { grid-column: 1 / -1; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.arow .prog { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.prog .pname { font-weight: 600; }
+.prog .bar { display: inline-block; width: 120px; height: 8px; border-radius: 4px; background: var(--muted-bg); overflow: hidden; }
+.prog .bar > span { display: block; height: 100%; background: var(--accent); }
+.watch { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.prog-ext { display: inline-flex; align-items: center; gap: 6px; }
 .half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .row.trow { grid-template-columns: 92px auto minmax(0, 1fr); }
 #tasks { max-height: 560px; }

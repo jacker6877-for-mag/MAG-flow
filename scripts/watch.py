@@ -248,7 +248,7 @@ def snapshot(project, reg, hist, now, claude_home) -> dict:
     events, progress = read_events(project), bus_core.read_progress(project)
     reqs = bus_core.list_requests(project)
     programs = _programs(progress, now, cfg)
-    out = []
+    out, table = [], {}
     for r in reqs:
         if r["status"] not in ("running", "claimed"):
             continue
@@ -256,7 +256,12 @@ def snapshot(project, reg, hist, now, claude_home) -> dict:
         owner = reg["topics"].get(topic, {}).get("owner")
         prog = [p for p in progress if p.get("req_id") == rid and not p.get("program")]
         spans = running_spans(events, rid)
-        est = estimate(topic, prog, spans, hist, reg["topic_stages"].get(topic, []), cfg, now)
+        stages = reg["topic_stages"].get(topic, [])
+        est = estimate(topic, prog, spans, hist, stages, cfg, now)
+        secs = stage_secs(prog, spans, now)  # 대시보드 단계표: 이번 소요와 평소(중앙값, 기록 부족이면 None)
+        table[rid] = [{"stage": s["id"], "name": s["name"], "secs": secs.get(s["id"], 0.0),
+                       "median": median(hist["stage"][(topic, s["id"])])
+                       if len(hist["stage"].get((topic, s["id"]), [])) >= cfg["min_samples"] else None} for s in stages]
         # 마지막 활동: 세션 기록 수정, 단계 보고, 이번 실행 시작 중 가장 늦은 것
         times = [_t(p["at"]) for p in prog] + [s for s, _ in spans[-1:]]
         m = session_mtime(project.parent.parent, claude_home, r.get("session_id"))  # 실행기는 <주 체크아웃>에서 돈다
@@ -271,7 +276,8 @@ def snapshot(project, reg, hist, now, claude_home) -> dict:
     watch_off = any(r["status"] == "open" and r["topic"].startswith("watch.") and r.get("history")
                     and (now - _t(r["history"][-1]["at"])).total_seconds() > 60 for r in reqs)
     return {"at": now.isoformat(timespec="seconds"), "runner_off": bool(out) and not _runner_alive(project),
-            "watch_off": watch_off, "requests": out, "programs": programs}
+            "watch_off": watch_off, "requests": out, "programs": programs,
+            "stage_table": table}
 
 
 def _log(root, msg) -> None:

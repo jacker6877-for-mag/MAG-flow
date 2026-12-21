@@ -422,6 +422,19 @@ class LoopTest(BusTestBase):
         self.assertLessEqual(REQ_KEYS, set(r))
         self.assertEqual((r["req_id"], r["agent"], r["elapsed"], r["delayed"]), ("R-001", "sch", 300, []))
 
+    def test_status_stage_table_for_running_request(self):
+        self.req("R-001")
+        with open(bus_core.bus_dir(self.p) / "progress.jsonl", "w", encoding="utf-8") as f:
+            for m, st in ((0, "read"), (2, "place")):
+                f.write(json.dumps({"at": _m(m).isoformat(), "req_id": "R-001", "stage": st}) + "\n")
+        snap = self.tick(5)
+        rows = snap["stage_table"]["R-001"]
+        self.assertEqual([r["stage"] for r in rows], ["read", "place", "wire", "check", "tidy"])
+        self.assertEqual((rows[0]["secs"], rows[1]["secs"], rows[2]["secs"]), (120, 180, 0))
+        self.assertEqual(set(rows[0]), {"stage", "name", "secs", "median"})
+        self.assertIsNone(rows[0]["median"])  # 기록 3건 미만
+        self.assertEqual(snap["stage_table"].keys(), {"R-001"})
+
     def test_status_json_atomic(self):
         self.req("R-001")
         self.tick(1)

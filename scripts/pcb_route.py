@@ -240,7 +240,8 @@ def cmd_edit(pcb, edits, work):
     d = json.loads(out.read_text(encoding="utf-8"))
     show = lambda x: " | ".join(i["description"] + str(i["pos"]) for i in x["items"])
     bad = [v for v in d["violations"] if v["type"] in ("clearance", "shorting_items", "tracks_crossing", "hole_clearance",
-                                                         "copper_edge_clearance", "courtyards_overlap", "solder_mask_bridge")]
+                                                         "copper_edge_clearance", "courtyards_overlap", "solder_mask_bridge",
+                                                         "track_dangling", "via_dangling")]
     print(json.dumps({"unconnected": [show(x) for x in d.get("unconnected_items", [])],
                       "copper": [v["type"] + ": " + show(v) for v in bad]}, ensure_ascii=False, indent=1))
 

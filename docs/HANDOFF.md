@@ -306,7 +306,16 @@
       - 남은 것: E07 목표(1.0) 밖 11개(1.2~3.24, 상한 5.08 안) — 코덱·Q2 주변에 비아 자리 없음. 스티칭 자리 없음 61곳(대부분 U301 모듈·스위치 밑, 피하도록 둠). `starved_thermal` 7(R5·R6·D3·J1 A12/B1·U8.9·J4.2, 배선으로는 연결됨).
       - DACVREF는 손대지 않음: C406이 코덱 반대편(핀 14에서 7.5mm)이라 42mm를 돈다. 코덱 밑 뒷면이 MCLK·VDD_ESP32로 차서 짧은 길이 없음 → 배선이 아니라 C406 배치 문제. DAC 출력을 안 쓰는 보드라 영향은 작지만 배치 수정 후보로 남김.
       - 주의: Write 도구는 기본 저장소 쪽 `projects/` 경로를 훅이 막는다. 프로젝트 도구는 scratchpad에 쓰고 `cp`로 옮겼다.
-    - 다음: [3/5] 보드 규칙·DRC 정리(track_width 199 = 보드 최소 0.2 vs 배선 0.15, U8 드릴 4, SW501 코트야드 5, starved_thermal 7) + `pcb_verify.py`에 audit·prox 검사 옮기기 → [4/5] 최종 mech.fit·pcb-verify → [5/5] pcb.md 배선 주제.
+    - (2026-12-21) **수정 13 — 보드 규칙·DRC 정리, 자동 측정**: 
+      - `pcb_route.py setup`이 `.kicad_pro` 보드 최소값을 `jlcpcb_capability.yaml`로 맞춘다(선폭 0.09, 구멍 0.15, 비아 0.25, 애뉼러 0.05). KiCad 기본값 때문에 나던 track_width 199·drill 4가 없어짐.
+      - 서멀 스포크 1개뿐인 GND 패드 8개(R5.2·R6.2·D3.1·J1.A12·J1.B1·U8.9·J4.2·U6.11)를 Pour에 통째 연결(`_temp/route/tidy.py solid`).
+      - 막다른 배선 13개 삭제(`_temp/route/stubs.py`: DRC가 낸 것을 `edit` del로 하나씩 지워 보고 미연결이 생기면 되돌림). DACVREF 5.3mm·VDD_AUDIO 4.5mm·CHG_STAT2 3.4mm 가지 포함. 남은 4개(BCLK B 1.99, DACVREF F 1.37, CHG_STAT2 B 3.33, CHG_CE B 2.80)는 가운데에 T로 물린 연결을 날라 통째로 못 지움 — 끝만 잘라야 함.
+      - 엔코더·스위치 밑에도 스티칭 허용 → 22개 추가. GND 비아 156, 전체 비아 300. 가장 큰 빈 원 8.9 → 7.7mm(U301 모듈 밑, (142.6,56.6)).
+      - `python scripts/pcb_verify.py emc <pcb> --routing <routing.yaml>` 추가(E02·E07·E08·E11·E13·E24 측정, 시험 `test_emc_rows`). 실제 보드: inner 0, E11 24(그중 Pour가 못 들어가는 간격 19), E24 6, E07 목표 밖 11·상한 초과 0, 전원 좁은 구간 9넷(0.05~7.7mm, 핀 진입). 결과 `_temp/route/emc_after13.json`.
+      - `pcb_verify.py drc`(JLC 규칙 + 회로 대조) 결과 `_temp/route/drc_after13.json`: 미연결 0. L1 173 = 회로 대조 161(Description 필드 빈 것 151, TP 6개 BOM 제외 설정, `{slash}` 넷 이름 4 — 배선과 무관, PCB를 회로도에서 갱신하면 없어질 것으로 보이나 확인 안 함) + SW501 코트야드 5(배치 때부터 있던 것) + track_dangling 4 + U8.9 애뉼러 3(0.149999 vs 0.15, 반올림). L2 399는 풋프린트 실크.
+      - 헛수고 기록: KiCad 10 파이썬은 `board.Remove()`나 `BuildConnectivity()` 뒤에 `GetTracks()`·`GetConnectivity()`가 SwigPyObject를 돌려줘 못 쓴다. 한 프로세스 안에서 지우고 연결을 다시 세는 방식은 안 됨. `edit` 결과의 `copper`에는 코트야드 겹침도 들어 있으니 배선 위반만 볼 때는 걸러야 한다.
+      - 백업 `261221_route_tidy13`(pro)·`13b`·`13c`. 커밋 `a311425`.
+    - 다음: [4/5] 최종 mech.fit 1회 + pcb-verify 실사용 → [5/5] pcb.md 배선 주제. 사용자 결정이 필요한 것: SW501 코트야드 겹침 5, C406(DACVREF) 배치, E11 중 간격이 좁아 실드가 안 들어가는 19곳의 처리 수준.
     - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.
     - 미확정: USB 90Ω 선폭·간격(0.27/0.20은 자체 계산, JLCPCB 계산기로 확정 필요). 못 연 자료는 규칙 문서 9절.

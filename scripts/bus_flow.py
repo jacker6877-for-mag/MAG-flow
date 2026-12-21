@@ -178,11 +178,17 @@ def launch_flags(reg, agent: str) -> list[str]:
     return out
 
 
+def _launch_env(project, req) -> dict:
+    """실행한 프로세스가 진행 보고(bus_core.report)에 쓰는 요청 신원."""
+    return {**os.environ, "BUS_PROJECT_DIR": str(Path(project).resolve()), "BUS_REQ_ID": req["req_id"],
+            "BUS_TOPIC": req["topic"], "BUS_AGENT": _owner(bus_core.load_registry(), req["topic"]) or ""}
+
+
 def claude_launcher(project, req, message) -> subprocess.Popen:
     if _owner(bus_core.load_registry(), req["topic"]) == "codex":
         cmd = [sys.executable, str(Path(__file__).resolve().parent / "codex_agent.py"),
                str(project), req["req_id"], req["task_id"]]
-        return subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE)
+        return subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE, env=_launch_env(project, req))
     exe = shutil.which("claude")
     if not exe:
         raise FileNotFoundError("claude 실행 파일을 찾을 수 없음 (PATH)")
@@ -195,7 +201,7 @@ def claude_launcher(project, req, message) -> subprocess.Popen:
     # 프로젝트가 저장소 밖(워크트리에서 주 체크아웃의 projects/)이면 작업 폴더로 더해야 읽고 쓸 수 있다
     extra = [] if Path(project).resolve().is_relative_to(REPO.resolve()) else ["--add-dir", str(Path(project).resolve())]
     cmd = [exe, "-p", *head, *req.get("launch", []), *extra, "--output-format", "json", "--permission-mode", "acceptEdits", message]
-    return subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE)
+    return subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE, env=_launch_env(project, req))
 
 
 def fake_launcher(project, req, message) -> subprocess.Popen:
@@ -204,7 +210,7 @@ def fake_launcher(project, req, message) -> subprocess.Popen:
                            ensure_ascii=False) + "\n")
     cmd = [sys.executable, str(Path(__file__).resolve().parent / "fake_agent.py"),
            str(project), req["req_id"], req["task_id"]]
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, env=_launch_env(project, req))
 
 
 def _log(project, msg) -> None:

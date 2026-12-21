@@ -1,0 +1,6 @@
+sch.sheet:
+  - {id: read, name: 자료 읽기}
+  - {id: place, name: 블록 배치}
+  - {id: wire, name: 배선}
+  - {id: check, name: 검사}
+  - {id: tidy, name: 정리}

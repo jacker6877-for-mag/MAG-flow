@@ -89,12 +89,19 @@ def read_netlist(path):
         comps[c.get("ref")] = {
             "value": c.findtext("value") or "", "footprint": c.findtext("footprint") or "",
             "path": (sheet.get("tstamps") if sheet is not None else "/") + (c.findtext("tstamps") or ""),
+            "fields": {f.get("name"): f.text or "" for f in c.iter("field") if f.get("name") != "Footprint"},
+            "props": {q.get("name") for q in c.findall("property")},
         }
     pins = {}   # (ref, pin) → net
     for n in root.iter("net"):
         for node in n.iter("node"):
-            pins[(node.get("ref"), node.get("pin"))] = n.get("name")
+            pins[(node.get("ref"), node.get("pin"))] = esc_net(n.get("name"))
     return comps, pins
+
+
+def esc_net(name):
+    """핀 이름에서 온 자동 넷 이름(Net-(U4-TS/MR))의 '/'는 KiCad 안에서 {slash}다. XML 넷리스트는 풀어서 적으므로 되돌린다"""
+    return name.replace("/", "{slash}") if name.startswith("Net-(") else name
 
 
 def cmd_load(netlist, pcb, refresh=()):   # refresh: 이름은 같지만 라이브러리에서 고쳐진 풋프린트를 다시 읽을 부품 번호
@@ -107,6 +114,9 @@ def cmd_load(netlist, pcb, refresh=()):   # refresh: 이름은 같지만 라이�
     out = {"added": [], "replaced": [], "kept": 0, "no_footprint": [],
            "not_in_netlist": sorted(r for r, f in on_board.items() if r not in comps and not f.IsBoardOnly())}
     nets = {}
+    for n in board.GetNetInfo().NetsByName().values():   # 이전에 '/'로 올린 자동 넷 이름을 회로도 표기로(배선은 그 넷에 그대로 붙어 있다)
+        if esc_net(str(n.GetNetname())) != str(n.GetNetname()):
+            n.SetNetname(esc_net(str(n.GetNetname())))
 
     def net(name):
         if name not in nets:
@@ -140,6 +150,14 @@ def cmd_load(netlist, pcb, refresh=()):   # refresh: 이름은 같지만 라이�
             board.Add(fp)
         fp.SetReference(ref)
         fp.SetValue(c["value"])
+        for k, v in c["fields"].items():   # 회로도 필드(Description·Datasheet·MPN…)를 풋프린트에 — DRC 회로 대조가 본다
+            if fp.HasField(k):
+                fp.GetField(k).SetText(v)
+            elif v:
+                fp.SetField(k, v)
+                fp.GetField(k).SetVisible(False)
+        a = fp.GetAttributes() & ~(pcbnew.FP_EXCLUDE_FROM_BOM | pcbnew.FP_DNP)
+        fp.SetAttributes(a | (pcbnew.FP_EXCLUDE_FROM_BOM if "exclude_from_bom" in c["props"] else 0) | (pcbnew.FP_DNP if "dnp" in c["props"] else 0))
         fp.SetPath(pcbnew.KIID_PATH(c["path"]))
         for pad in fp.Pads():
             name = pins.get((ref, pad.GetNumber()))

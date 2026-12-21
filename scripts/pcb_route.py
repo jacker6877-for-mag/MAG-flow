@@ -15,6 +15,8 @@ status: 층별 배선 수·비아 수·미연결 수. 내층에 배선이 있으
 주의  : 클래스 clearance는 패드에도 적용된다. 키우면 좁은 핀에서 못 빠져나온다(0.3 → 클록 15/18 미배선, 2026-12-19 시험).
         자동 배선에서는 간격을 최소값으로 통일하고 3W·전원 이격은 배선 뒤 검사 + 에이전트 수정으로 맞춘다.
 edit  : 에이전트 수정. edits.json은 [{move: {ref, dx, dy, rot}}, {del: {net|"*", box:[x0,y0,x1,y1], layer?, touch?}}, {track: {net, layer, width, pts:[[x,y],...]}}, {via: {net, at:[x,y]}}] (mm).
+        그 밖에 {nudge: {net, at:[x,y], d:[dx,dy]}}(그 넷의 마디 = at에서 0.01 안의 배선 끝·비아를 d만큼 옮긴다),
+        {width: {net, from, to, box?}}(폭이 from인 배선을 to로). 순서: move → nudge·width → 나머지(적힌 순서).
         del은 양 끝이 box 안에 있는(touch면 한 끝이라도) 그 넷의 배선·비아를 지운다. 적용 뒤 Zone을 채우고 DRC를 돌려 미연결·간격·단락을 출력한다.
 routing.yaml: {default: {width, clearance}, classes: [{name, stage, width, clearance, nets: [...], dp_width, dp_gap}]}
 결과는 JSON으로 출력한다. 보드 백업은 부르는 쪽이 먼저 한다(scripts/backup.py). 잠금 파일(~*.lck)이 있으면 쓰지 않고 종료 코드 2.
@@ -186,7 +188,25 @@ def cmd_edit(pcb, edits, work):
     tracks = [(t, mm(t.GetStart().x), mm(t.GetStart().y), mm(t.GetEnd().x), mm(t.GetEnd().y), t.GetNetname(),
                None if t.GetClass() == "PCB_VIA" else b.GetLayerName(t.GetLayer())) for t in b.GetTracks()]
     ops = json.loads(Path(edits).read_text(encoding="utf-8"))
-    for e in sorted(ops, key=lambda e: "move" not in e):  # move를 먼저: 배선을 지운(Remove) 뒤에는 부품 읽기도 깨진다
+    # move → nudge·width → 나머지 순서: 배선을 지운(Remove) 뒤에는 부품·배선 읽기가 깨진다
+    for e in sorted(ops, key=lambda e: 0 if "move" in e else 1 if "nudge" in e or "width" in e else 2):
+        if "nudge" in e:  # 그 넷의 마디(at에서 0.01 mm 안의 배선 끝·비아)를 d만큼 옮긴다. 붙어 있던 배선이 함께 따라온다
+            d = e["nudge"]; p, dv = pt(d["at"]), pt(d["d"])
+            near = lambda q: abs(q.x - p.x) <= 10000 and abs(q.y - p.y) <= 10000
+            for t in (r[0] for r in tracks if r[5] == d["net"]):
+                if t.GetClass() == "PCB_VIA":
+                    if near(t.GetPosition()): t.SetPosition(t.GetPosition() + dv)
+                else:
+                    if near(t.GetStart()): t.SetStart(t.GetStart() + dv)
+                    if near(t.GetEnd()): t.SetEnd(t.GetEnd() + dv)
+            continue
+        if "width" in e:  # 그 넷에서 폭이 from인 배선을 to로. box가 있으면 양 끝이 그 안에 있는 것만
+            d = e["width"]; x0, y0, x1, y1 = d.get("box", [-1e9, -1e9, 1e9, 1e9])
+            inside = lambda q: x0 <= mm(q.x) <= x1 and y0 <= mm(q.y) <= y1
+            for t in (r[0] for r in tracks if r[5] == d["net"] and r[6]):
+                if abs(mm(t.GetWidth()) - d["from"]) < 1e-3 and inside(t.GetStart()) and inside(t.GetEnd()):
+                    t.SetWidth(pcbnew.FromMM(d["to"]))
+            continue
         if "del" in e:
             d = e["del"]; x0, y0, x1, y1 = d["box"]
             for r in list(tracks):

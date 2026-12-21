@@ -38,6 +38,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/pcb_verify.py:*), Bash(pytho
    - 직접 읽은 랜드 패턴의 Codex 대조(`codex.footprint`)는 첫 판에서는 올리지 않는다. 그 항목 `note`에 "Codex 대조 없음(직접 판독)"이라 적는다.
 6. **전원 선폭**: spec 전원 트리에서 레일별 최대 전류를 읽어 `python scripts/pcb_verify.py measure <B> --current <넷>=<A>,… --fab <fab.yaml> -o <T>/measure.json`. `pass: false`는 `kind: power`, L2(`PCB-S03`). `pass: null`(선 없음, Pour로 이음)은 `note`에 적고 `pass`로 치지 않는다 → `unknown`, `need: "Pour 폭 확인"`.
 7. **중요 넷** (`kind: critical`): `measure.json`의 `pairs`(차동쌍 길이 차)와 넷별 길이·비아 수를 쓴다. 기준은 그 부품 데이터시트·모듈 설계 지침의 쪽에서 읽는다(USB, 안테나 금지 영역, 오디오·마이크). 쪽을 못 찾으면 `unknown`.
+   - 배선 규칙(`rules/pcb-emc-rules.md`): `<K>/agent/routing.yaml`이 있으면 `python scripts/pcb_verify.py emc <B> --routing <K>/agent/routing.yaml -o <T>/emc.json`. 항목은 `kind: critical`, L2, 규칙 ID마다 하나: `inner_tracks` > 0이면 `PCB-E02` fail, `E07`에 5.08 초과가 있으면 `PCB-E07` fail(1.0 초과는 개수만 `actual`에), `E11` 줄 가운데 `pour_fits: false`가 있으면 `PCB-E11` fail(넷 쌍·길이·간격을 `actual`에), `E24` 줄이 있으면 `PCB-E24` fail, `E13`은 6의 전원 선폭 판정에 참고로 붙인다. 도구는 같은 층 배선끼리만 잰다. `pour_fits: true`인 줄은 사이에 실제 GND 구리와 비아가 있는지 확인할 수 없으면 `unknown`.
 8. **조립** (`kind: assembly`): `kicad-cli pcb export pos --format csv --units mm -o <T>/pos.csv <B>`가 나오는지, 아래면 부품이 `fab.yaml`의 `assembly.sides`와 맞는지. 공정 능력 파일의 `assembly` 값이 `null`이면 간격 판정은 `unknown`.
 9. **해시 후**: `python scripts/pcb_verify.py hash <K>` → `hashes.after`.
 10. **판정 파일**: `<T>/pcb_verdict.yaml`을 계약 형식으로 쓴다. 여덟 `kind`마다 항목이 하나 이상 있어야 한다.

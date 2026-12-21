@@ -335,7 +335,11 @@
       - DACVREF E11 6줄: **사유 승인**(사용자 2026-12-21) — DAC 출력(OUTP/OUTN) 미사용이라 C406은 지금 자리, 배선 그대로. `placement.yaml` deviations의 `C406→U401.14`가 근거. 그림 `issues/dacvref_F.png`·`dacvref_B.png`.
       - 전원 가지 폭: 사용자 답 "부품을 옮겨 넓힌다". 수정 15(`edits/15_branch_width.json`, 백업 `261221_route_branch15`·`_placement`): R7(−0.15, +0.3)·R10(+0.3)·C25(+0.3) 이동, TS/MR 비아·GND 비아 0.3 아래로, VDD_SYS C10→C8 연결 0.25 → 0.5mm(좁은 합 4.24 → 0.08), 코덱 핀 4 진입 0.15 → 0.2mm. `placement.yaml`의 R7·R10·C25 좌표 갱신. DRC 미연결 0·간격 위반 0, 배치 검사 True 0 0. 2패드 수동 부품만 옮겨 중간 mech.fit 생략(최종 재검사 필요). `emc_after15.json`: E13 +BAT 0.94, VBUS 3.85(0.45mm 구간 2.8 + 목 0.97), VDD_AUDIO 3.77, VDD_SYS 0.08.
       - **못 옮긴 것**: R310(코덱 VDD_AUDIO 캡–비아 0.25mm×1.8mm). 0.25mm 내리면 U404 코트야드와 겹치고 MIC OUT− 비아·WS 배선과 간격 위반, 오른쪽은 R308과 겹침 — 사본 DRC로 확인. 사용자 재판정 필요(그림 `issues/vdd_audio_codec_after14.png`).
-    - 다음: ① R310 건 사용자 재판정 ② 최종 `mech.fit` 재검사(R7·R10·C25 이동) + `pcb.verify` 재실행 ③ SW501 코트야드·D3/D4 랜드·회로 대조 161은 `sch.revise` 요청 ④ 새 프로젝트나 재배치 때 `pcb.route` 게시판 실사용 ⑤ master 병합은 사용자 확인 뒤.
+    - (2026-12-21) **수정 16 — 코덱 VDD_AUDIO 급전 0.5mm, 간섭 검사 범위 규칙**:
+      - 사용자 답(R310 건): U404 쪽까지 다시 배치. 함께 준 규칙: **간섭 검사(mech.fit)는 기구 에이전트가 미리 배치한 부품(기구 고정 부품)을 옮길 때만 필요, R·L·C와 IC 이동에는 필요 없음** → 메모리 `mech-fit-final-only` 갱신, `pcb.md` pcb.place 8·pcb.route 7·8·9 문구 수정(최종 mech.fit은 기구 고정 부품이 움직였을 때만).
+      - 수정 16(`edits/16_codec_feed.json`, 백업 `261221_route_codec16`·`_placement`): U404·R310을 0.3mm 아래로, MIC OUT−·OUT+ 비아와 배선·WS 배선을 따라 내리고 VDD_AUDIO C401–비아를 0.25 → 0.5mm(좁은 합 3.77 → 1.94 = 코덱 핀 4 진입 0.2mm + 앰프 핀 7–8 연결). `placement.yaml`: U404 dy −9.7, R310 y 51.24, deviations에 `PL-GAP U404-SW501`(courtyard 0.23mm, 실제 단자부와는 1.18mm — dims.yaml body) 추가. DRC 미연결 0·간격 위반 0, 배치 검사 True 0 0. `emc_after16.json`, 그림 `issues/vdd_audio_codec_after16.png`.
+      - 이번 수정 14~16에서 기구 고정 부품은 옮기지 않았으므로 mech.fit 재검사는 하지 않는다(위 규칙).
+    - 다음: ① `pcb.verify` 재실행(수정 14~16 반영 확인) ② SW501 코트야드를 실제 외형으로(`sch.revise` 요청, 사용자 결정) — D3/D4 랜드·회로 대조 161은 사용자 결정 전 ③ 새 프로젝트나 재배치 때 `pcb.route` 게시판 실사용 ④ master 병합은 사용자 확인 뒤.
     - (이전) 다음: USB 90Ω 선폭·간격 JLCPCB 계산기 확정 → `pcb-verify`에 PCB-E 자동 검사 → 배선 방식 설계.
     - (이전 목록, 모두 결정됨) **결정 대기(사용자)**: ① 2W가 쌍 안 간격인지 이웃과의 간격인지 ② GNDA를 GND로 합칠지(회로 변경, `sch` 일) ③ VDD_AUDIO 분기 ④ PCB-S06 vs 한 층 배선 우선순위 ⑤ 실드 비아 구체화 ⑥ 스택업 7628 vs 3313 ⑦ PCB-S10 문구.
     - 미확정: USB 90Ω 선폭·간격(0.27/0.20은 자체 계산, JLCPCB 계산기로 확정 필요). 못 연 자료는 규칙 문서 9절.

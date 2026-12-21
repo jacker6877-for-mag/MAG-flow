@@ -57,7 +57,7 @@ tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(
    - 핀맵 `python scripts/pcb_place.py pinmap <입력 netlist 경로> <MCU 부품 번호> -o <K>/agent/pinmap.yaml` (마지막으로 올린 넷리스트의 핀 배정이다. 5-1에서 재배정했으면 새 넷리스트로 낸다).
    - PCB STEP `kicad-cli pcb export step --drill-origin --subst-models --force -o <T>/<프로젝트명>.step <B>`. 원점은 interface (0,0)이다.
 8. **간섭 검사 요청** (사용자 규칙 2026-12-18: 작은 부품만 옮겼으면 중간 간섭 검사를 하지 않는다. 간섭 검사는 최종에 한 번):
-   - 이전 배치(요청 시작 때의 보드)와 비교해 자리·회전·면·풋프린트가 바뀐 부품이 **2패드 수동 부품(저항·캐패시터·비드)뿐**이면 `mech.fit`을 요청하지 않는다. 단계 백업(9의 명령) 뒤 `done`, `summary`에 "간섭 검사 생략(작은 부품만 이동: <부품 번호>), 최종 검사에서 확인"이라 적는다.
+   - 이전 배치(요청 시작 때의 보드)와 비교해 자리·회전·면·풋프린트가 바뀐 부품에 **기구 고정 부품(`interface.yaml`의 `fixed_parts`)이 없으면** `mech.fit`을 요청하지 않는다(사용자 규칙 2026-12-21: 간섭 검사는 기구가 미리 배치한 부품을 옮길 때만, R·L·C와 IC 이동에는 필요 없음). 단계 백업(9의 명령) 뒤 `done`, `summary`에 "간섭 검사 생략(작은 부품만 이동: <부품 번호>), 최종 검사에서 확인"이라 적는다.
    - 그 밖의 부품(IC·커넥터·스위치·LED·인덕터 등)이 바뀌었거나 이 보드의 첫 배치면, 결과 JSON에 하위 요청을 싣고 `status: waiting`으로 끝낸다:
    `requests: [{topic: mech.fit, inputs: [{kind: interface, path: 01-Case/03-PCB/interface.yaml}, {kind: pcb_step, path: 02-PCB/_temp/<req_id>/<프로젝트명>.step}], goal: "배치만 끝난 PCB(배선 없음)의 부품 높이·케이스 간섭 검사"}]`
 9. **이어받으면**: 재개 지시문의 "하위 요청 결과:" 아래 줄의 결과 JSON을 Read한다. `sch.revise` 결과면 5-1의 "이어받으면"으로 간다. `mech.fit` 결과면(`cancelled`면 사용자가 중간 검사를 뺀 것이니 간섭 없음과 같이 처리하고 `summary`에 "간섭 검사 생략"이라 적는다):
@@ -80,13 +80,13 @@ tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(
 6. **정리**: DRC의 `starved_thermal` 패드는 `pcb_fix.py solid <B> <REF.PAD …>`, 막다른 배선은 `pcb_fix.py prune <B> --work <W>`(남긴 것은 `checks[]`에).
 7. **측정과 되돌이**: `python scripts/pcb_verify.py emc <B> --routing <routing.yaml> -o <T>/emc.json`.
    - `inner_tracks` > 0, `E07` 5.08 초과는 고친다.
-   - `E11`의 `pour_fits: false` 줄과 `E24` 줄은 3으로 돌아가 떼어 놓는다. 같은 줄을 2번 고쳐도 안 풀리면 **배치 수정**(사용자 결정 2026-12-21): 원인 부품을 `placement.yaml`에서 옮기고 `pcb_place.py apply`·`check` 뒤 그 부품 넷을 다시 배선한다. 옮긴 것이 2패드 수동 부품뿐이면 중간 `mech.fit`은 하지 않는다. 그래도 남으면 9의 카드에 올린다.
+   - `E11`의 `pour_fits: false` 줄과 `E24` 줄은 3으로 돌아가 떼어 놓는다. 같은 줄을 2번 고쳐도 안 풀리면 **배치 수정**(사용자 결정 2026-12-21): 원인 부품을 `placement.yaml`에서 옮기고 `pcb_place.py apply`·`check` 뒤 그 부품 넷을 다시 배선한다. 기구 고정 부품은 옮기지 않으므로 `mech.fit`은 하지 않는다. 그래도 남으면 9의 카드에 올린다.
    - `E13`의 좁은 구간이 핀마다 1.0을 넘으면 넓은 배선을 핀 가까이 끌고 온다.
-8. **검증 요청**: `python scripts/pcb_place.py check …`(배치 검사, pcb.place 5와 같은 명령)가 통과인지 본 뒤 PCB STEP(pcb.place 7의 명령)을 내고 `status: waiting` + `requests`에 `{topic: pcb.verify, inputs: [{kind: netlist, …}], goal: "<B>, blocks <경로>, placement <경로>, fab <경로>"}`와 `{topic: mech.fit, inputs: [interface, pcb_step], goal: "배선까지 끝난 PCB의 최종 간섭 검사. 케이스·부품 모델은 고치지 않는다"}`(최종 한 번).
+8. **검증 요청**: `python scripts/pcb_place.py check …`(배치 검사, pcb.place 5와 같은 명령)가 통과인지 본 뒤 PCB STEP(pcb.place 7의 명령)을 내고 `status: waiting` + `requests`에 `{topic: pcb.verify, inputs: [{kind: netlist, …}], goal: "<B>, blocks <경로>, placement <경로>, fab <경로>"}`. 이 요청 안에서 기구 고정 부품의 자리가 바뀌었을 때만(보통은 없다) `{topic: mech.fit, inputs: [interface, pcb_step], goal: "배선까지 끝난 PCB의 간섭 검사. 케이스·부품 모델은 고치지 않는다"}`를 함께 올린다.
 9. **이어받으면**: `<P>/02-PCB/_temp/<pcb.verify req_id>/pcb_verdict.yaml`을 Read한다.
    - L1 `fail`이 있으면 배선·배치로 고칠 수 있는 것은 고치고 8부터 다시(게시판 왕복 한도 3회). 회로·풋프린트 쪽 문제(랜드 패턴, 코트야드, 회로 불일치)는 고치지 않고 `sch.revise`를 요청한다(예: 코트야드는 실제 외형으로 — 사용자 결정 2026-12-21).
    - L1이 0이면 종료 조건이다(사용자 결정 2026-12-21). 남은 L2 `fail`·`unknown`은 **카드 C** 한 장에 모은다. 이슈마다 `python scripts/pcb_shot.py <B> <T>/issues/<이름>.png <x0> <y0> <x1> <y1> --nets <관련 넷> [--layer …] [--courtyard …] --mark <x0,y0,x1,y1,번호 설명>`로 그림을 만들어 질문에 그림 경로·넷 쌍·길이·간격·못 고친 사유를 적는다(사용자 규칙 2026-12-21: 판정 요청에는 문제 영역을 표시하고 넷·IC 패드를 색으로 구별한 그림을 붙인다).
-   - L2도 0이고 `mech.fit`이 통과면 단계 백업 `backup.py backup <P>/02-PCB PCB_route 04-Project/<프로젝트명>` → `done`.
+   - L2도 0이면(`mech.fit`을 올렸으면 그것도 통과) 단계 백업 `backup.py backup <P>/02-PCB PCB_route 04-Project/<프로젝트명>` → `done`.
 - `done`의 `artifacts[]`: `kicad_pcb`, `routing_yaml`, `emc_json`(`<T>/emc.json`), `pcb_step`, `edits`(`<T>/edits/`). `summary` 첫 문장: `배선 <통과|미통과>, 미연결 N, L1 N, L2 N(사유 N), 비아 N(GND N)`.
 
 **카드** (`approvals[]` + `status: needs_approval`, 형식 `schemas/agent-result.schema.json`의 `{id, question, options}`). 질문에는 `<T>/placement.png` 경로와 남은 위반 목록을 적는다.

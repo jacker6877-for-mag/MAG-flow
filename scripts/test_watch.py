@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -13,7 +14,7 @@ import bus  # noqa: E402
 import bus_core  # noqa: E402
 import bus_flow  # noqa: E402
 import watch  # noqa: E402
-from test_bus import _tmp_project  # noqa: E402
+from test_bus import BusTestBase, _dead_pid, _tmp_project  # noqa: E402
 
 
 def _env(project):
@@ -192,6 +193,190 @@ class MeasureTest(unittest.TestCase):
         got = watch.stage_secs(bus_core.read_progress(p), [(datetime.now().astimezone() - timedelta(seconds=5), None)],
                                datetime.now().astimezone())
         self.assertEqual(list(got), ["read"])
+
+
+W = {"min_samples": 3, "stage_factor": 2, "request_factor": 2, "silent_secs": 600}
+
+
+def _est(stage_elapsed=0, elapsed=0, stage="wire"):
+    return {"stage": stage, "stage_elapsed": stage_elapsed, "elapsed": elapsed}
+
+
+def _dh(wire=(), topic=()):
+    return {"stage": {("sch.sheet", "wire"): list(wire)}, "topic": {"sch.sheet": list(topic)}, "cost": {}}
+
+
+class DetectTest(unittest.TestCase):
+    def detect(self, est, hist, age=0, alive=False, codex=False, is_watch=False):
+        return watch.detect(est, hist, "sch.sheet", W, age, alive, codex, is_watch)
+
+    def test_stage_over_needs_min_samples(self):
+        self.assertEqual(self.detect(_est(10000), _dh([100, 100])), [])
+
+    def test_stage_over_uses_max_of_factor_and_history(self):
+        h = _dh([100, 100, 500])
+        self.assertEqual(self.detect(_est(450), h), [])
+        self.assertEqual(self.detect(_est(501), h), ["stage_over"])
+
+    def test_request_over(self):
+        h = _dh(topic=[100, 100, 100])
+        self.assertEqual(self.detect(_est(elapsed=200), h), [])
+        self.assertEqual(self.detect(_est(elapsed=201), h), ["request_over"])
+        self.assertEqual(self.detect(_est(elapsed=1000), _dh(topic=[100, 100])), [])
+
+    def test_silent(self):
+        self.assertEqual(self.detect(_est(), _dh(), age=601), ["silent"])
+        self.assertEqual(self.detect(_est(), _dh(), age=600), [])
+        self.assertEqual(self.detect(_est(), _dh(), age=601, alive=True), [])
+
+    def test_codex_never_silent(self):
+        self.assertEqual(self.detect(_est(), _dh(), age=10000, codex=True), [])
+
+    def test_watch_owner_only_silent(self):
+        h = _dh([100] * 3, [100] * 3)
+        self.assertEqual(self.detect(_est(1000, 1000), h, age=601), ["stage_over", "request_over", "silent"])
+        self.assertEqual(self.detect(_est(1000, 1000), h, age=601, is_watch=True), ["silent"])
+        self.assertEqual(self.detect(_est(1000, 1000), h, is_watch=True), [])
+
+
+REQ_KEYS = {"req_id", "agent", "topic", "stage", "stage_no", "stage_total", "note", "elapsed", "pct", "eta",
+            "delayed", "last_activity"}
+
+
+class LoopTest(BusTestBase):
+    def setUp(self):
+        super().setUp()
+        self.home = self.p.parent / "claude_home"
+        self.state, self.sent = {}, []
+        self.wdir = bus_core.bus_dir(self.p) / "watch"
+
+    def req(self, rid, topic="sch.sheet", status="running", minute=0, runs=1):
+        bus_core.save(self.p, {"req_id": rid, "root": rid, "topic": topic, "status": status, "runs": runs,
+                               "session_id": None, "history": [{"at": _m(minute).isoformat(), "status": status}]})
+        if status == "running":
+            _ev(self.p, rid, minute, "running")
+
+    def close(self, rid, minute):
+        r = bus_core.load(self.p, rid)
+        r["status"] = "done"
+        bus_core.save(self.p, r)
+        _ev(self.p, rid, minute, "done")
+
+    def tick(self, minute):
+        self.state = watch.tick(self.p, self.reg, self.state, _m(minute), self.home, send=self.sent.append)
+        return json.loads((self.wdir / "status.json").read_text(encoding="utf-8"))
+
+    def topic_reqs(self, topic):
+        return [r for r in bus_core.list_requests(self.p) if r["topic"] == topic]
+
+    def test_tick_writes_status_json(self):
+        self.req("R-001")
+        snap = self.tick(5)
+        self.assertIn("at", snap)
+        (r,) = snap["requests"]
+        self.assertLessEqual(REQ_KEYS, set(r))
+        self.assertEqual((r["req_id"], r["agent"], r["elapsed"], r["delayed"]), ("R-001", "sch", 300, []))
+
+    def test_status_json_atomic(self):
+        self.req("R-001")
+        self.tick(1)
+        before = (self.wdir / "status.json").read_text(encoding="utf-8")
+        with mock.patch("os.replace", side_effect=OSError("쓰기 실패")), self.assertRaises(OSError):
+            self.tick(2)
+        self.assertEqual((self.wdir / "status.json").read_text(encoding="utf-8"), before)
+        self.assertEqual(list(self.wdir.glob("*.tmp")), [])
+
+    def test_delay_posts_diagnose_once(self):
+        self.req("R-001")
+        self.tick(20)
+        self.tick(21)
+        (d,) = self.topic_reqs("watch.diagnose")
+        self.assertEqual(d["goal"], "R-001 sch.sheet 지연 진단: silent")
+        self.assertEqual(d["from"], "watch")
+        (i,) = d["inputs"]
+        self.assertEqual((i["kind"], i["path"]), ("watch_delay", "98-Bus/watch/delay_R-001_1.json"))
+        body = json.loads((self.p / i["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((body["req_id"], body["rules"]), ("R-001", ["silent"]))
+        self.assertEqual(len([s for s in self.sent if "지연" in s]), 1)
+
+    def test_no_diagnose_for_watch_requests(self):
+        self.req("R-001", topic="watch.diagnose")
+        self.tick(20)
+        self.assertEqual([r["req_id"] for r in self.topic_reqs("watch.diagnose")], ["R-001"])
+        self.assertEqual(len([s for s in self.sent if "지연" in s]), 1)
+
+    def test_review_posted_for_delayed_closed(self):
+        self.req("R-001")
+        self.tick(20)
+        self.close("R-001", 21)
+        self.tick(22)
+        self.tick(23)
+        (rv,) = self.topic_reqs("watch.review")
+        self.assertTrue(rv["goal"].startswith("R-001 sch.sheet 완료 분석"), rv["goal"])
+        self.assertEqual(rv["inputs"][0]["path"], "98-Bus/watch/review_R-001.json")
+        self.assertTrue((self.wdir / "review_R-001.json").is_file())
+
+    def test_review_not_posted_for_normal_closed(self):
+        self.req("R-001")
+        self.tick(1)
+        self.close("R-001", 2)
+        self.tick(3)
+        self.assertEqual(self.topic_reqs("watch.review"), [])
+        self.assertIn("R-001", self.state["reviewed"])
+
+    def test_old_closed_not_reviewed_on_first_tick(self):
+        self.req("R-001", status="done", runs=5)
+        self.tick(1)
+        self.assertEqual(self.topic_reqs("watch.review"), [])
+
+    def test_cumulative_review_every_20(self):
+        for n in range(19):
+            self.req(f"R-{n:03d}", status="done")
+        self.tick(1)
+        self.req("R-019", status="done")
+        self.tick(2)
+        self.tick(3)
+        (rv,) = self.topic_reqs("watch.review")
+        self.assertEqual(rv["goal"], "누적 분석: 닫힌 요청 20건")
+        self.assertTrue((self.wdir / "review_all_20.json").is_file())
+
+    def test_runner_off_flag_and_single_alert(self):
+        self.req("R-001")
+        self.assertIs(self.tick(1)["runner_off"], True)
+        self.tick(2)
+        self.assertEqual(self.sent, ["! 실행기가 멈춰 있음 (실행 중 요청 1개)"])
+        (bus_core.bus_dir(self.p) / "bus.lock").write_text(str(os.getpid()), encoding="utf-8")
+        self.assertIs(self.tick(3)["runner_off"], False)
+        self.assertNotIn("runner_off", self.state["notified"])
+
+    def test_watch_off_flag(self):
+        self.req("R-001", topic="watch.diagnose", status="open", minute=0)
+        self.assertIs(self.tick(0.5)["watch_off"], False)
+        self.assertIs(self.tick(2)["watch_off"], True)
+
+    def test_second_run_refused(self):
+        root = self.p.parent
+        (root / "_watch").mkdir()
+        lock = root / "_watch" / "watch.lock"
+        lock.write_text(str(os.getpid()), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(watch.run(root, once=True), 1)
+        lock.write_text(str(_dead_pid()), encoding="utf-8")  # 죽은 pid의 잠금은 가져간다
+        self.assertEqual(watch.run(root, once=True), 0)
+        self.assertTrue((self.wdir / "status.json").is_file())
+        self.assertFalse(lock.exists())
+
+    def test_session_mtime(self):
+        repo = self.p.parent / "repo"
+        d = self.home / "projects" / (watch.re.sub(r"[^A-Za-z0-9]", "-", str(repo)) + "--claude-worktrees-x")
+        (d / "S1" / "subagents").mkdir(parents=True)
+        (d / "S1.jsonl").write_text("", encoding="utf-8")
+        (d / "S1" / "subagents" / "a.jsonl").write_text("", encoding="utf-8")
+        os.utime(d / "S1.jsonl", (1000, 1000))
+        os.utime(d / "S1" / "subagents" / "a.jsonl", (2000, 2000))
+        self.assertEqual(watch.session_mtime(repo, self.home, "S1"), 2000)
+        self.assertIsNone(watch.session_mtime(repo, self.home, "S2"))
+        self.assertIsNone(watch.session_mtime(repo, self.home, None))
 
 
 if __name__ == "__main__":

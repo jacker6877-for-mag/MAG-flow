@@ -1,7 +1,9 @@
-"""감시·성능 측정. 명령: stats [--projects-root 경로]. 모델을 부르지 않는다."""
+"""감시·성능 측정. 명령: run [--projects-root 경로] [--once], stats [--projects-root 경로]. 모델을 부르지 않는다."""
 import argparse
 import json
+import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -9,6 +11,7 @@ from statistics import median
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bus_core  # noqa: E402
+import bus_flow  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -124,12 +127,225 @@ def stats(root, out=print) -> None:
                 out(f"  {st:<26}{len(sv):>5}{_fmt(median(sv)):>9}{_fmt(max(sv)):>9}{'':>12}")
 
 
+def session_mtime(project_root, claude_home, session_id) -> float | None:
+    """세션 기록(<세션>.jsonl, <세션>/subagents/*.jsonl) 중 가장 최근 수정 시각. dashboard/data.py session_index와 같은 규칙."""
+    if not session_id:
+        return None
+    prefix = re.sub(r"[^A-Za-z0-9]", "-", str(Path(project_root)))
+    best = None
+    try:
+        dirs = [d for d in (Path(claude_home) / "projects").iterdir() if d.name.startswith(prefix)]
+    except OSError:
+        return None
+    for d in dirs:
+        for f in [d / f"{session_id}.jsonl", *(d / session_id).rglob("*.jsonl")]:
+            try:
+                m = f.stat().st_mtime
+            except OSError:
+                continue
+            best = m if best is None else max(best, m)
+    return best
+
+
+def detect(est, hist, topic, cfg, last_activity_age, program_alive, is_codex, is_watch) -> list[str]:
+    """지연 규칙 (설계 4.4). 기록이 min_samples 미만이면 시간 규칙은 판정하지 않는다."""
+    out, n = [], cfg["min_samples"]
+    st = hist["stage"].get((topic, est["stage"]), [])
+    if not is_watch and est["stage"] and len(st) >= n and est["stage_elapsed"] > max(median(st) * cfg["stage_factor"], max(st)):
+        out.append("stage_over")
+    tp = hist["topic"].get(topic, [])
+    if not is_watch and len(tp) >= n and est["elapsed"] > median(tp) * cfg["request_factor"]:
+        out.append("request_over")
+    # Codex는 Claude 세션 기록이 없어 무응답을 알 수 없다 (설계 4.1)
+    if not is_codex and last_activity_age is not None and last_activity_age > cfg["silent_secs"] and not program_alive:
+        out.append("silent")
+    return out
+
+
+def _programs(progress, now, cfg) -> list[dict]:
+    """외부 프로그램(pid별 마지막 보고). "끝"을 보고했으면 빼고, 죽은 지 silent_secs 지난 것도 뺀다."""
+    by_pid = {}
+    for p in progress:
+        if p.get("program") and p.get("pid"):
+            by_pid.setdefault(p["pid"], []).append(p)
+    out = []
+    for pid, lines in by_pid.items():
+        last = lines[-1]
+        alive = bus_core.pid_alive(pid)
+        if last.get("note") == "끝" or (not alive and (now - _t(last["at"])).total_seconds() > cfg["silent_secs"]):
+            continue
+        out.append({"program": last["program"], "pid": pid, "req_id": last.get("req_id"), "note": last.get("note"),
+                    "elapsed": (now - _t(lines[0]["at"])).total_seconds(), "alive": alive})
+    return out
+
+
+def _runner_alive(project) -> bool:
+    try:
+        return bus_core.pid_alive(int((bus_core.bus_dir(project) / "bus.lock").read_text(encoding="utf-8").strip()))
+    except (OSError, ValueError):
+        return False
+
+
+def snapshot(project, reg, hist, now, claude_home) -> dict:
+    """status.json 내용 (설계 4.8)."""
+    project, cfg = Path(project), reg["watch"]
+    events, progress = read_events(project), bus_core.read_progress(project)
+    reqs = bus_core.list_requests(project)
+    programs = _programs(progress, now, cfg)
+    out = []
+    for r in reqs:
+        if r["status"] not in ("running", "claimed"):
+            continue
+        rid, topic = r["req_id"], r["topic"]
+        owner = reg["topics"].get(topic, {}).get("owner")
+        prog = [p for p in progress if p.get("req_id") == rid and not p.get("program")]
+        spans = running_spans(events, rid)
+        est = estimate(topic, prog, spans, hist, reg["topic_stages"].get(topic, []), cfg, now)
+        # 마지막 활동: 세션 기록 수정, 단계 보고, 이번 실행 시작 중 가장 늦은 것
+        times = [_t(p["at"]) for p in prog] + [s for s, _ in spans[-1:]]
+        m = session_mtime(project.parent.parent, claude_home, r.get("session_id"))  # 실행기는 <주 체크아웃>에서 돈다
+        if m is not None:
+            times.append(datetime.fromtimestamp(m).astimezone())
+        last = max(times, default=None)
+        alive = any(g["alive"] for g in programs if g["req_id"] == rid)
+        delayed = detect(est, hist, topic, cfg, (now - last).total_seconds() if last else None, alive,
+                         owner == "codex", owner == "watch")
+        out.append({"req_id": rid, "agent": owner, "topic": topic, **est, "delayed": delayed,
+                    "last_activity": last.isoformat() if last else None})
+    watch_off = any(r["status"] == "open" and r["topic"].startswith("watch.") and r.get("history")
+                    and (now - _t(r["history"][-1]["at"])).total_seconds() > 60 for r in reqs)
+    return {"at": now.isoformat(timespec="seconds"), "runner_off": bool(out) and not _runner_alive(project),
+            "watch_off": watch_off, "requests": out, "programs": programs}
+
+
+def notify(text, url=None) -> bool:
+    """알림을 보낸다. 보낼 곳(웹훅)은 작업 4가 붙인다: 지금은 보낼 곳이 없어 False."""
+    return False
+
+
+def _log(root, msg) -> None:
+    d = Path(root) / "_watch"
+    d.mkdir(exist_ok=True)
+    with open(d / "watch.log", "a", encoding="utf-8") as f:
+        f.write(f"{datetime.now().isoformat(timespec='seconds')} {msg}\n")
+
+
+def _ask(project, reg, topic, name, data, goal) -> None:
+    """입력 파일을 98-Bus/watch/<name>에 쓰고 게시판에 요청을 올린다. 거절돼도 감시는 계속한다."""
+    bus_core._write_json(bus_core.bus_dir(project) / "watch" / name, data)
+    kind = "watch_delay" if topic == "watch.diagnose" else "watch_review"
+    try:
+        req, why = bus_flow.post(project, reg, topic, "watch", [{"kind": kind, "path": f"98-Bus/watch/{name}"}], goal)
+        if req is None:
+            _log(Path(project).parent, f"{Path(project).name} {topic} 올리기 거절: {why}")
+    except Exception as e:
+        _log(Path(project).parent, f"{Path(project).name} {topic} 올리기 오류: {e!r}")
+
+
+def tick(project, reg, state, now, claude_home, send=notify) -> dict:
+    """한 프로젝트를 한 번 본다: status.json 쓰기, 지연 처리, 완료 처리, 실행기 멈춤 알림. 바뀐 state를 돌려준다."""
+    project, cfg = Path(project), reg["watch"]
+    st = {"diagnosed": [], "notified": [], "reviewed": [], "closed_count": None, "events_offset": 0,
+          "last_summary": None, **state}
+    hist = history(project.parent)
+    snap = snapshot(project, reg, hist, now, claude_home)
+    wdir = bus_core.bus_dir(project) / "watch"
+    wdir.mkdir(exist_ok=True)
+    bus_core._write_json(wdir / "status.json", snap)  # 임시 파일에 쓰고 os.replace: 대시보드가 반쯤 쓴 파일을 읽지 않는다
+    progress = bus_core.read_progress(project)
+
+    for r in snap["requests"]:
+        rid, key = r["req_id"], f"{r['req_id']}:{r['stage'] or '-'}"
+        if not r["delayed"] or key in st["diagnosed"]:  # 같은 요청·같은 단계에는 한 번만
+            continue
+        st["diagnosed"].append(key)
+        send(f"! {rid} {r['topic']} 지연: {', '.join(r['delayed'])}")
+        if r["agent"] != "watch":  # watch 자신의 지연은 알림만
+            n = len(list(wdir.glob(f"delay_{rid}_*.json"))) + 1
+            _ask(project, reg, "watch.diagnose", f"delay_{rid}_{n}.json",
+                 {"req_id": rid, "topic": r["topic"], "agent": r["agent"], "rules": r["delayed"], "estimate": r,
+                  "progress": [p for p in progress if p.get("req_id") == rid]},
+                 f"{rid} {r['topic']} 지연 진단: {', '.join(r['delayed'])}")
+
+    owner = lambda r: reg["topics"].get(r["topic"], {}).get("owner")  # noqa: E731
+    closed = [r for r in bus_core.list_requests(project) if bus_core.is_closed(r) and owner(r) != "watch"]
+    if st["closed_count"] is None:  # 처음 감시: 이미 닫힌 요청은 분석하지 않는다 (opus 비용)
+        st["reviewed"], st["closed_count"] = [r["req_id"] for r in closed], len(closed)
+    events = read_events(project)
+    for r in closed:
+        rid, topic = r["req_id"], r["topic"]
+        if rid in st["reviewed"]:  # reviewed = 완료 판정을 마친 요청 (분석을 올렸든 안 올렸든)
+            continue
+        st["reviewed"].append(rid)
+        total = sum((e - s).total_seconds() for s, e in running_spans(events, rid) if e is not None)
+        tp = hist["topic"].get(topic, [])
+        runs = r.get("runs", 0) - r.get("interventions", 0)
+        why = (["지연 판정"] if any(k.split(":")[0] == rid for k in st["diagnosed"]) else []) \
+            + ([f"실행 {runs}회"] if runs >= 3 else []) \
+            + (["주제 중앙값 초과"] if len(tp) >= cfg["min_samples"] and total > median(tp) * cfg["request_factor"] else [])
+        if why:
+            _ask(project, reg, "watch.review", f"review_{rid}.json",
+                 {"req_id": rid, "topic": topic, "agent": owner(r), "status": r["status"], "reasons": why,
+                  "runs": r.get("runs", 0), "interventions": r.get("interventions", 0), "elapsed": total,
+                  "diagnosed": [k for k in st["diagnosed"] if k.split(":")[0] == rid],
+                  "progress": [p for p in progress if p.get("req_id") == rid]},
+                 f"{rid} {topic} 완료 분석: {', '.join(why)}")
+    n, every = len(closed), cfg["review_every"]
+    if n // every > st["closed_count"] // every:
+        table = []
+        stats(project.parent, out=table.append)  # 통계 표는 모든 프로젝트를 합친 것 (설계 4.6)
+        _ask(project, reg, "watch.review", f"review_all_{n}.json", {"closed": n, "stats": table},
+             f"누적 분석: 닫힌 요청 {n}건")
+    st["closed_count"] = n
+
+    if snap["runner_off"] and "runner_off" not in st["notified"]:
+        send(f"! 실행기가 멈춰 있음 (실행 중 요청 {len(snap['requests'])}개)")
+        st["notified"].append("runner_off")
+    elif not snap["runner_off"] and "runner_off" in st["notified"]:
+        st["notified"].remove("runner_off")
+    return st
+
+
+def run(root, once=False, claude_home=None) -> int:
+    """루트 아래 98-Bus가 있는 모든 프로젝트를 tick_secs마다 본다. 이미 실행 중이면 1."""
+    root = Path(root)
+    claude_home = Path(claude_home or Path.home() / ".claude")
+    (root / "_watch").mkdir(parents=True, exist_ok=True)
+    lock = root / "_watch" / "watch.lock"
+    if not bus_core._try_lock(lock):  # 죽은 pid의 잠금은 가져간다
+        print(f"이미 실행 중: {lock}")
+        return 1
+    try:
+        while True:
+            reg = bus_core.load_registry()
+            for pdir in sorted(root.iterdir()):
+                if pdir.name.startswith("_") or not (pdir / "98-Bus").is_dir():
+                    continue
+                path = bus_core.bus_dir(pdir) / "watch" / "state.json"
+                try:  # 한 프로젝트의 오류로 다른 프로젝트와 다음 주기가 멈추면 안 된다
+                    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+                    state = tick(pdir, reg, state, datetime.now().astimezone(), claude_home)
+                    bus_core._write_json(path, state)
+                except Exception as e:
+                    _log(root, f"{pdir.name} tick 오류: {e!r}")
+            if once:
+                return 0
+            time.sleep(reg["watch"]["tick_secs"])
+    finally:
+        bus_core._release(lock)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="watch")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("stats", help="주제·단계별 소요 시간 표")
     s.add_argument("--projects-root", default=str(REPO / "projects"))
+    r = sub.add_parser("run", help="감시 루프: status.json, 지연 감지, 진단·분석 요청")
+    r.add_argument("--projects-root", default=str(REPO / "projects"))
+    r.add_argument("--once", action="store_true", help="한 번만 돌고 끝낸다")
     a = ap.parse_args(argv)
+    if a.cmd == "run":
+        return run(a.projects_root, a.once)
     stats(a.projects_root)
     return 0
 

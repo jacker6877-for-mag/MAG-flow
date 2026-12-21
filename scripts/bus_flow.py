@@ -910,7 +910,9 @@ def _launch_ready(project, reg, launcher, procs, agents=None, agents_dir: Path =
         blocked = busy | {a for g in reg["groups"].values() if busy & set(g) for a in g}
         try:
             if not owner_available(reg, owner, agents, agents_dir):  # 이번 실행에서 꺼짐 (설계 7.3)
-                if not req.get("runs"):  # 한 번도 안 돈 요청만 카드로. 돈 적 있으면 세션을 잃지 않게 open으로 둔다
+                # 한 번도 안 돈 요청만 카드로. 돈 적 있으면 세션을 잃지 않게 open으로 둔다.
+                # watch 주제는 지연마다 카드가 쌓이지 않게 open으로 두고 watch를 켤 때까지 기다린다 (watch 설계 4.9)
+                if not req.get("runs") and not req["topic"].startswith("watch."):
                     _unhandled_card(req)
                     bus_core.transition(project, req, "unhandled", "bus", req["detail"])
                 continue

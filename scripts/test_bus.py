@@ -17,7 +17,7 @@ import yaml  # noqa: E402
 import bus_core  # noqa: E402
 from test_fixtures_parts import BASE, approved  # noqa: E402
 
-AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "parts", "bom", "fw", "codex", "user"}
+AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "parts", "bom", "fw", "codex", "user", "watch"}
 
 
 class RegistryTest(unittest.TestCase):
@@ -763,6 +763,16 @@ class TickTest(BusTestBase):
         self.assertIn("받을 에이전트가 없습니다", got["card"]["question"])
         self.assertEqual(self.get(again)["status"], "open")
         self.assertFalse((bus_core.bus_dir(self.p) / "fake_messages.jsonl").exists())  # 실행 안 됨
+
+    def test_watch_topic_stays_open_when_owner_off(self):
+        (self.agents_dir / "watch.md").write_text("시험", encoding="utf-8")
+        (self.p / "98-Bus" / "watch").mkdir()
+        (self.p / "98-Bus" / "watch" / "delay_R-1_1.json").write_text("{}", encoding="utf-8")
+        req = self.post("watch.diagnose", [{"kind": "watch_delay", "path": "98-Bus/watch/delay_R-1_1.json"}], frm="watch")
+        self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents={"sch"},
+                                 agents_dir=self.agents_dir, timeout=10)
+        got = self.get(req)  # 한 번도 안 돌았어도 watch 주제는 unhandled 카드로 바꾸지 않는다 (설계 4.9)
+        self.assertEqual((got["status"], got["runs"]), ("open", 0))
 
     def test_user_root_closed_card(self):
         import contextlib

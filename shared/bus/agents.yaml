@@ -39,3 +39,9 @@ agents:
     allowed_tools: ["Bash(python scripts/ds_figure.py:*)"]  # Bash는 데이터시트 표 읽기 도구만 (CLAUDE.md 데이터시트 읽기)
     mcp_config: ""
     setting_sources: "project,local"
+  watch:  # 지연 진단·완료 후 분석. 지연·완료 때만 실행 (설계 watch 4.9)
+    model: opus
+    tools: [Read, Write, Grep, Glob, Bash]
+    allowed_tools: ["Bash(python scripts/watch.py:*)"]
+    mcp_config: ""
+    setting_sources: "project,local"

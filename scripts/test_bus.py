@@ -2576,24 +2576,47 @@ class InterveneTest(BusTestBase):
         self.assertNotIn("interrupt", self.get(diag))
         self.assertEqual((self.get(target)["status"], self.get(target).get("interrupt")), ("running", None))
 
-    def test_finished_before_kill_still_resumes(self):  # 답 뒤 tick 전에 실행이 끝나도 사용자의 답대로 재개한다
+    def test_finished_before_kill_keeps_result(self):  # 멈추기 전에 스스로 끝난 실행의 결과는 잃지 않는다, 표시만 버린다
         blocked = {"$sleep": 1, "status": "blocked", "missing": [{"kind": "goal", "why": "x"}]}
         target, diag = self.diagnose(None, first=blocked)
         self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
         self.procs[target["req_id"]].wait(10)
-        self.tick_until(lambda: self.get(target)["status"] == "done")
+        self.tick()
         t = self.get(target)
-        self.assertEqual((t["interventions"], t.get("interrupt"), t["attempt"], t["runs"]), (1, None, 0, 2))
-        self.assertIn(f"사용자 수정 요청: {self.NOTE}", self.messages()[-1])
+        self.assertEqual((t["status"], t.get("interventions", 0), t.get("interrupt"), t["runs"]), ("blocked", 0, None, 1))
+        self.assertEqual(t["result"], f"99-Agent/{t['task_id']}.json")
+        log = (bus_core.bus_dir(self.p) / "bus.log").read_text(encoding="utf-8")
+        self.assertIn(f"{target['req_id']} 개입 표시 버림: 대상이 먼저 끝남", log)
 
-    def test_stale_interrupt_dropped_on_relaunch(self):  # 실행기가 다시 켜져 프로세스를 모르면 표시가 다음 실행을 죽이지 않는다
+    def test_kill_unconfirmed_not_reopened(self):  # 죽음을 확인하기 전에는 같은 세션을 다시 띄우지 않는다
+        target, diag = self.diagnose(None)
+        proc = self.procs[target["req_id"]]
+        self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
+
+        def alive(timeout=None):
+            raise subprocess.TimeoutExpired("fake", timeout)
+        from unittest import mock
+        with mock.patch.object(self.flow, "_kill"):
+            proc.wait = alive
+            self.tick()
+        del proc.wait
+        t = self.get(target)
+        self.assertEqual((t["status"], t["runs"], t.get("interventions", 0)), ("running", 1, 0))
+        self.assertIs(self.procs[target["req_id"]], proc)
+        self.tick()  # 이번에는 죽는다
+        t = self.get(target)
+        self.assertEqual((t["interventions"], t["attempt"], t["runs"]), (1, 0, 2))
+
+    def test_recover_keeps_feedback(self):  # 실행기가 다시 켜져도 사용자가 고른 멈춤·피드백을 지킨다
         target, diag = self.diagnose(None)
         self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
         self.flow._kill(self.procs.pop(target["req_id"]))
         self.assertEqual(self.flow.recover(self.p), 1)
-        self.tick_until(lambda: self.get(target)["status"] == "done")
         t = self.get(target)
-        self.assertEqual((t.get("interventions", 0), t.get("interrupt"), t["runs"]), (0, None, 2))
+        self.assertEqual((t["status"], t["resume_kind"], t["interventions"], t["attempt"], t.get("interrupt")),
+                         ("open", "revise", 1, 0, None))
+        self.tick_until(lambda: self.get(target)["status"] == "done")
+        self.assertIn(f"사용자 수정 요청: {self.NOTE}", self.messages()[-1])
 
     def test_diagnose_not_reopened_after_answer(self):
         for c in self.OPTS:

@@ -587,8 +587,8 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
     req = bus_core.load(project, rid)
     if req["status"] != "running":  # 실행 중 취소됨
         return
-    if req.get("interrupt"):  # 사용자가 멈춤을 골랐는데 표시를 보기 전에 실행이 끝났다: 답대로 재개한다
-        return _reopen_interrupted(project, req, _run_cost(req, cost))
+    if req.pop("interrupt", None):  # 멈추기 전에 실행이 스스로 끝났다: 결과를 잃지 않게 정상 처리하고 표시만 버린다
+        _log(project, f"{rid} 개입 표시 버림: 대상이 먼저 끝남")
     cost = _run_cost(req, cost)
     owner = _owner(reg, req["topic"])
     res, err = _check_result(project, reg, req, owner)
@@ -647,7 +647,7 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
 
 def _handle_finished(project, reg, procs, agents, agents_dir):
     for rid, proc in list(procs.items()):
-        if proc.poll() is None:
+        if proc.poll() is None or getattr(proc, "bus_interrupted", False):  # 개입으로 죽인 실행은 _handle_interrupts가 재개한다
             continue
         cost = _cost(proc)
         try:
@@ -701,27 +701,35 @@ def _handle_cancelled(project, procs):
 
 def _handle_interrupts(project, procs):
     """개입 카드 답(멈추고 피드백으로 재개, watch 설계 4.5): 이 실행기가 띄운 프로세스만 끝내고 같은 세션을 피드백으로 재개한다.
-    죽이는 동안은 잠금을 잡지 않는다. 죽인 실행의 결과는 procs에서 빠져 버려진다. attempt는 올리지 않는다(실패가 아니다)."""
+    죽이는 동안은 잠금을 잡지 않는다. 죽인 실행의 결과는 procs에서 빠져 버려진다. attempt는 올리지 않는다(실패가 아니다).
+    스스로 끝난 실행은 건드리지 않는다(_finish가 결과를 처리하고 표시를 버린다). 죽였다는 사실은 proc.bus_interrupted로 남긴다."""
     for rid, proc in list(procs.items()):
         try:
-            if not bus_core.load(project, rid).get("interrupt"):
+            if not getattr(proc, "bus_interrupted", False):
+                if proc.poll() is not None or not bus_core.load(project, rid).get("interrupt"):
+                    continue
+                proc.bus_interrupted = True
+            _kill(proc)  # 이미 죽었으면 아무것도 안 한다
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:  # 죽은 것을 확인하기 전에는 같은 세션을 다시 띄우지 않는다
+                _log(project, f"{rid} 개입: 프로세스가 아직 살아 있음, 다음 tick에 다시")
                 continue
-            _kill(proc)
             with bus_core.state_lock(project):
                 req = bus_core.load(project, rid)
                 if req["status"] == "running" and req.get("interrupt"):  # 그 사이 취소됐으면 그대로
                     _reopen_interrupted(project, req)
             del procs[rid]
-        except Exception as e:  # procs에 남은 죽은 프로세스는 다음 tick의 _finish가 같은 재개를 한다
+        except Exception as e:  # procs에 남겨 다음 tick에 다시 (bus_interrupted라 _finish가 결과로 처리하지 않는다)
             _log(project, f"{rid} 개입 처리 오류: {e!r}")
 
 
-def _reopen_interrupted(project, req, cost=None):
+def _reopen_interrupted(project, req):
     """호출자가 state_lock을 잡고 있어야 한다. 이번 실행의 결과는 보지 않고 같은 세션을 '사용자 수정 요청'으로 재개한다."""
     stop = req["interrupt"]
     req["resume_kind"], req["answer_note"] = "revise", stop["note"]
     req["interventions"], req["interrupt"] = req.get("interventions", 0) + 1, None
-    bus_core.transition(project, req, "open", "user", f"개입: {stop['note'][:80]}", cost)
+    bus_core.transition(project, req, "open", "user", f"개입: {stop['note'][:80]}")
 
 
 def _resume_parents(project):
@@ -897,7 +905,7 @@ def _launch_one(project, reg, launcher, req, procs, agents=None, agents_dir: Pat
     if not bus_core.claim(project, rid):
         return False
     req = bus_core.load(project, rid)
-    if req.pop("interrupt", None):  # 실행기가 다시 켜져 멈출 프로세스를 몰랐다: 지난 실행의 표시가 이번 실행을 죽이지 않게 버린다
+    if req.pop("interrupt", None):  # 안전망: 지난 실행에 남은 표시가 이번 실행을 죽이지 않게 버린다
         _log(project, f"{rid} 개입 표시 버림: 대상 실행이 이미 끝남")
     if changed:  # 새 해시를 기록하고 지시문에 알린다 (재시도 때도 알리도록 changed_inputs에 모은다)
         for i in req.get("inputs", []):
@@ -1015,7 +1023,9 @@ def recover(project) -> int:
                 _log(project, f"{lock.stem} 고아 claim 잠금 정리 (요청 파일 없음)")
         limit = bus_core.load_registry()["limits"]["attempt"]
         for req in stuck:
-            if req.get("attempt", 0) < limit - 1:
+            if req["status"] == "running" and req.get("interrupt"):  # 사용자가 멈춤을 골랐다: 피드백으로 재개, attempt 그대로
+                _reopen_interrupted(project, req)
+            elif req.get("attempt", 0) < limit - 1:
                 _reopen(project, req, "재시작 복구")
             else:  # 마지막 허용 시도 중에 죽었다
                 req["detail"] = "재시작 복구: 시도 상한 초과"

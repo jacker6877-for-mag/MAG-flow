@@ -17,7 +17,7 @@ import yaml  # noqa: E402
 import bus_core  # noqa: E402
 from test_fixtures_parts import BASE, approved  # noqa: E402
 
-AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "parts", "bom", "fw", "codex", "user", "watch"}
+AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "pcb", "pcb-verify", "parts", "bom", "fw", "codex", "user", "watch"}
 
 
 class RegistryTest(unittest.TestCase):
@@ -39,7 +39,8 @@ class RegistryTest(unittest.TestCase):
     def test_pairs(self):
         self.assertEqual(set(self.reg["pairs"]), {
             frozenset({"mech", "sch"}), frozenset({"sch", "parts"}), frozenset({"sch", "fw"}),
-            frozenset({"sch", "sch-verify"})})
+            frozenset({"sch", "sch-verify"}), frozenset({"sch", "pcb"}), frozenset({"mech", "pcb"}),
+            frozenset({"pcb", "pcb-verify"})})
 
     def test_owners_valid(self):
         for name, t in self.reg["topics"].items():
@@ -104,6 +105,24 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(st["parts_ref"], {"owner": "parts", "needs": ["gate_1"], "gives": ["parts_ref"]})
         self.assertEqual(st["schematic"]["needs"], ["interface", "parts_candidates", "parts_ref"])
 
+    def test_pcb_registered(self):
+        t, ag = self.reg["topics"]["pcb.place"], self.reg["agents"]["pcb"]
+        self.assertEqual(t, {"owner": "pcb", "needs": ["netlist", "interface"]})
+        self.assertEqual(self.reg["groups"]["kicad"], ["sch", "pcb"])   # 같은 KiCad 프로젝트를 동시에 쓰지 않는다
+        self.assertEqual(self.reg["stages"]["pcb"]["owner"], "pcb")
+        self.assertEqual(ag["mcp_config"], "")
+        self.assertIn("Bash(python scripts/pcb_place.py:*)", ag["allowed_tools"])
+        self.assertEqual(self.reg["topics"]["pcb.route"], {"owner": "pcb", "needs": ["netlist", "interface"]})   # 배치 통과 뒤 pcb가 스스로 올린다
+        for tool in ("pcb_route.py", "pcb_fix.py", "pcb_shot.py", "pcb_verify.py emc"):
+            self.assertIn(f"Bash(python scripts/{tool}:*)", ag["allowed_tools"])
+
+    def test_pcb_verify_registered(self):
+        t, ag = self.reg["topics"]["pcb.verify"], self.reg["agents"]["pcb-verify"]
+        self.assertEqual(t, {"owner": "pcb-verify", "needs": ["netlist"], "returns": "pcb_verdict_yaml"})
+        self.assertNotIn("pcb-verify", self.reg["groups"]["kicad"])   # 읽기만 한다
+        self.assertNotIn("Edit", ag["tools"])
+        self.assertIn("Bash(python scripts/pcb_verify.py:*)", ag["allowed_tools"])
+
     def test_sch_verify_registered(self):
         t, ag = self.reg["topics"]["sch.verify"], self.reg["agents"]["sch-verify"]
         self.assertEqual(t["owner"], "sch-verify")
@@ -139,7 +158,7 @@ class RegistryTest(unittest.TestCase):
         a = self.reg["artifacts"]
         self.assertEqual(
             (a["interface.yaml"]["writer"], a["pinmap.yaml"]["writer"], a["spec.yaml"]["writer"]),
-            ("mech", "sch", "requirements"))
+            ("mech", "pcb", "requirements"))
 
 
 def _tmp_project() -> Path:
@@ -1393,7 +1412,7 @@ class PipelineTest(unittest.TestCase):
         self.p = _tmp_project()
         self.agents_dir = self.p.parent / "agents"
         self.agents_dir.mkdir()
-        for name in ("parts", "mech", "sch", "fw", "bom"):
+        for name in ("parts", "mech", "sch", "pcb", "fw", "bom"):
             (self.agents_dir / f"{name}.md").write_text("시험", encoding="utf-8")
         self.write("00-Spec/spec.yaml", "name: 시험\n")
 
@@ -1499,7 +1518,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(bus_core.load(self.p, req["req_id"])["status"], "done")
         state = self.pl.load_state(self.p)
         self.assertNotIn("pcb", state["review"])
-        self.assertEqual(state["artifacts"]["pinmap"]["by"], "sch")  # 내용이 같아도(False) 기록 성공
+        self.assertEqual(state["artifacts"]["pinmap"]["by"], "pcb")  # 내용이 같아도(False) 기록 성공
         self.assertNotIn("pcb", self.ready())
 
     def test_rerun_missing_gives_keeps_review(self):

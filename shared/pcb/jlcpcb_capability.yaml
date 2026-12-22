@@ -1,0 +1,64 @@
+# JLCPCB 경성(FR-4) PCB 공정 능력 — pcb_verify.py rules가 KiCad 설계 규칙(.kicad_dru)으로 바꾼다.
+# 모든 값의 출처는 아래 source 한 쪽이다(쪽 안의 절 이름을 항목 note에 적음). 단위 mm.
+# 값이 없는 항목(null)은 규칙을 만들지 않고 pcb-verify가 unknown으로 판정한다. 추측으로 채우지 않는다.
+source:
+  url: https://jlcpcb.com/capabilities/pcb-capabilities
+  checked: "2026-12-18"
+  how: 페이지 글자를 읽음(Rigid PCB Manufacturing Capabilities). 표의 그림(Patterns)은 보지 않음
+defaults: {layers: 4, thickness: 1.6, outer_copper_oz: 1, inner_copper_oz: 0.5}   # 내층 0.5oz가 기본 (Finished Inner Layer Copper)
+profiles:            # 층수·외층 구리 두께별. 키 = <2layer|multilayer>_<oz>oz
+  multilayer_1oz:
+    track_width: 0.09        # Traces: Min. track width and spacing (1 oz), Multilayer 0.09/0.09
+    clearance: 0.09
+    pth_annular: 0.15        # Traces: PTH annular ring, Multilayer 1oz absolute minimum 0.15 (권장 0.20)
+    pth_annular_recommended: 0.20
+  2layer_1oz:
+    track_width: 0.10        # 1- and 2-layer 0.10/0.10
+    clearance: 0.10
+    pth_annular: 0.18        # 2-layer 1oz absolute minimum 0.18 (권장 0.25)
+    pth_annular_recommended: 0.25
+  multilayer_2oz: {track_width: 0.15, clearance: 0.15, pth_annular: 0.254, pth_annular_recommended: 0.254}
+  2layer_2oz: {track_width: 0.16, clearance: 0.16, pth_annular: 0.254, pth_annular_recommended: 0.254}
+common:
+  via_hole: 0.15             # Drilling: Min. Via hole size/diameter 0.15/0.25 (0.1/0.2는 두께 1mm 이하 + ENIG/OSP)
+  via_diameter: 0.25
+  via_hole_preferred: 0.2    # ② Preferred Min. Via hole size 0.2. 구멍 0.2~0.25에 지름 0.45 미만이면 추가 비용
+  via_annular: 0.05          # ① Via diameter should be 0.1mm larger than via hole size (0.15 preferred) → 한쪽 0.05
+  npth_hole: 0.50            # Min. Non-plated holes
+  via_hole_to_hole: 0.2      # Via Hole-to-Hole Spacing
+  pad_hole_to_hole: 0.45     # Pad Hole-to-Hole Spacing
+  via_hole_to_track: 0.2     # Traces: Via hole to Track
+  pth_hole_to_track: 0.28    # PTH to Track (권장 0.35)
+  npth_hole_to_track: 0.2    # NPTH to Track
+  smd_pad_to_pad: 0.15       # SMD pad to pad clearance (different nets)
+  pad_to_track: 0.1          # Pad to track clearance (1oz)
+  copper_to_edge: 0.2        # Outline: Routed, copper clearance from routed board edges
+  copper_to_vcut: 0.4        # Outline: V-Cut
+  mask_bridge: 0.10          # Soldermask bridge 1oz 녹·적·황·청·보라 (흑·백 0.13, 2oz 0.20)
+  silk_line: 0.15            # Legend: Minimum Line Width
+  silk_height: 1.0           # Legend: Minimum text height 40 mil
+  silk_to_pad: 0.15          # Legend: Pad To Silkscreen
+user_hard:
+  zone_to_edge: 0.3          # PCB-H05 GND Pour는 Outline에서 0.3mm 이상 (rules/soft-rules.md)
+power:
+  temp_rise_c: 10            # PCB-S03 전원 선폭 계산(IPC-2221)의 허용 온도 상승. 시작값, 사용자 피드백으로 고친다
+assembly:                    # PCBA 한계 (조회 2026-12-22, 두 쪽 모두 "Last updated on Sep 09, 2026")
+  part_to_part:              # 권장 최소 부품 간격 mm — https://jlcpcb.com/help/article/minimum-spacing-for-smd-components
+    # 줄 = 한 부품, 값 = 상대 부품별 간격. 표는 대칭이라 큰 쪽 이름의 줄에서 찾는다. chip 1005 = 0402, 1608 = 0603
+    chip_0201: {chip_0201: 0.15, chip_0402: 0.15, chip_0603: 0.18, chip_0805: 0.18, chip_1206: 0.25, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    chip_0402: {chip_0402: 0.15, chip_0603: 0.18, chip_0805: 0.18, chip_1206: 0.25, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    chip_0603: {chip_0603: 0.18, chip_0805: 0.18, chip_1206: 0.25, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    chip_0805: {chip_0805: 0.18, chip_1206: 0.25, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    chip_1206: {chip_1206: 0.35, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    QFN: {QFN: 1.0, QFP: 1.0, SOP: 1.0, SOT: 1.0, BGA: 1.5}
+    QFP: {QFP: 1.25, SOP: 1.25, SOT: 1.0, BGA: 1.5}
+    SOP: {SOP: 0.5, SOT: 0.4, BGA: 1.0}
+    SOT: {SOT: 0.4, BGA: 1.0}
+    BGA: {BGA: 2.0}
+  part_to_edge: null         # 두 쪽에 부품–외곽 거리 숫자는 없다. "부품과 외곽 사이를 넓히려고 Edge Rail을 붙인다, 폭 5 mm 이상"만 있음
+  fiducial:                  # https://jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order
+    required_for: standard   # "Edge rails and fiducials are required for standard PCB assembly". Economic PCBA에 대한 요구는 쪽에 없음
+    diameter: 1.0            # 권장. 솔더마스크 개구는 구리 지름의 2배
+    count: [3, 4]
+    to_edge: 3.35            # 보드 외곽에서 최소 (금지 영역 포함)
+    edge_rail_min: 5.0

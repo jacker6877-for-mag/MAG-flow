@@ -236,8 +236,9 @@
      - **unknown**: U401 ES8311(데이터시트에 권장 랜드 패턴 없음), U402 MAX98357AETE+T(랜드 패턴은 별도 문서 Maxim 90-0031).
      - 사람이 볼 것: J4 Molex 53047·SW501 EC21A는 도면이 구멍 치수만 줘서 구멍 위치·드릴만 맞춘 pass. MIC401 IM73A135는 링 패드(custom)를 그림으로 본 pass.
    - 시험에서 고친 것: 중심 차이가 정확히 0.05일 때 부동소수 오차로 fail(BQ25185), custom 패드가 원점 맞춤을 틀어지게 함(IM73A135), 정의 보완(패키지 도면 번호로 쪽 찾기, 핀 번호 출처, 선택 비아·구멍 도면·같이 쓰는 랜드, `block` 없음).
-   - 안 한 것: 게시판으로 `sch.verify` 전체 실행과 `codex.footprint` waiting → 재개(실제 `claude -p`·Codex 비용, 실행 전 사용자 승인). `fp cmp`는 pcb 검증 때 Codex가 남긴 판독 7종으로만 시험했다.
-   - **다음**: ① 사용자 확인 뒤 master 병합 ② `pcb-core`에서 `pcb-verify`의 랜드 패턴 대조(순서 5·Codex 대조)를 빼고 `parts`의 풋프린트 선택 문구를 제조사 권장 우선으로 ③ interview-test: U6·U7·U404용 TI 권장 풋프린트를 `hw.pretty`에 만들고 `sch.revise`(재배선 필요, 사용자 승인), ES8311·MAX98357 랜드 패턴 문서 구하기 ④ `sch.verify` 실제 실행 1회로 Codex 대조 흐름 확인.
+   - **게시판 실제 실행 1회(2026-12-22, 작업 트리 사본, 요청 `R-20261222-0001`, `--agents sch-verify,codex`, 11.88 USD)**: 첫 실행 `waiting` + `codex.footprint` 3건(`R-20261222-0002`~`0004`, 재사용에서 일부러 뺀 D1·D2·Q1·U6·U7) → Codex 완료 → 재개 → `done`. 판정 87항목 = pass 82, fail 3, unknown 2(verdict fail). 풋프린트 23항목 = pass 19, fail 2(U6·U7, U404), unknown 2(ES8311, MAX98357) — 17종 재사용, 3종 새 판독 + Codex 대조 3종 모두 "같은 판정"(Q1은 `rot 270`으로 맞춤). `check --fp --blocks --scope all` 정상(종료 0). 고친 것 없음.
+     - 풋프린트 외 항목은 이전 판정(주 체크아웃 `R-20261222-0028`, 81항목 pass 77·unknown 4)과 같지 않다: 이번 64항목 pass 63·fail 1. 새 fail은 V019(J4 접점 전류: 동시 피크 추정 약 1.2A > 정격 1.0A, `blocks.yaml`의 사유는 펌웨어 예산이라 L1로 fail), 이전 unknown 4건(R23 점퍼 전류, J4 짝 플러그 전선, ES8311 부분 전원, MIC_EN 전환 전압)은 이번 판정에 항목이 없다. 풋프린트 변경은 이 순서들을 건드리지 않으므로 실행마다 블록 항목을 새로 뽑는 데서 오는 차이로 본다(확인된 원인은 아님) — 항목 목록이 실행마다 달라지는 것은 따로 다룰 문제.
+   - **다음**: ① 사용자 확인 뒤 master 병합 ② `pcb-core`에서 `pcb-verify`의 랜드 패턴 대조(순서 5·Codex 대조)를 빼고 `parts`의 풋프린트 선택 문구를 제조사 권장 우선으로 ③ interview-test: U6·U7·U404용 TI 권장 풋프린트를 `hw.pretty`에 만들고 `sch.revise`(재배선 필요, 사용자 승인), ES8311·MAX98357 랜드 패턴 문서 구하기 ④ 블록 항목(typical·rating·calc)이 실행마다 달라지는 문제: 이전 판정의 항목 목록을 넘겨 같은 항목을 다시 판정하게 할지 결정.
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다

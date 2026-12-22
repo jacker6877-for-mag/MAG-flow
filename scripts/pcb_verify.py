@@ -555,6 +555,7 @@ def verdict_problems(v, base, project_dir):
 
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")   # Windows 기본(cp949)으로 내면 받는 쪽이 못 읽는다
+    sys.stderr.reconfigure(encoding="utf-8")   # sys.exit("…") 오류 문구도 같은 이유
     opt = lambda k, d=None: argv[argv.index(k) + 1] if k in argv else d
     if argv[:1] == ["rules"] and "-o" in argv:
         fab = argv[1] if len(argv) > 1 and not argv[1].startswith("-") else None

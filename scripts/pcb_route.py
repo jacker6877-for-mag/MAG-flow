@@ -189,7 +189,7 @@ def cmd_edit(pcb, edits, work):
                None if t.GetClass() == "PCB_VIA" else b.GetLayerName(t.GetLayer())) for t in b.GetTracks()]
     ops = json.loads(Path(edits).read_text(encoding="utf-8"))
     # move → nudge·width → 나머지 순서: 배선을 지운(Remove) 뒤에는 부품·배선 읽기가 깨진다
-    for e in sorted(ops, key=lambda e: 0 if "move" in e else 1 if "nudge" in e or "width" in e else 2):
+    for e in sorted(ops, key=lambda e: 0 if "move" in e or "padzone" in e else 1 if "nudge" in e or "width" in e else 2):
         if "nudge" in e:  # 그 넷의 마디(at에서 0.01 mm 안의 배선 끝·비아)를 d만큼 옮긴다. 붙어 있던 배선이 함께 따라온다
             d = e["nudge"]; p, dv = pt(d["at"]), pt(d["d"])
             near = lambda q: abs(q.x - p.x) <= 10000 and abs(q.y - p.y) <= 10000
@@ -219,6 +219,10 @@ def cmd_edit(pcb, edits, work):
             d = e["move"]; fp = b.FindFootprintByReference(d["ref"]) or sys.exit("부품 없음: " + d["ref"])
             fp.SetPosition(fp.GetPosition() + pt([d.get("dx", 0), d.get("dy", 0)]))
             fp.SetOrientationDegrees(fp.GetOrientationDegrees() + d.get("rot", 0))
+        elif "padzone" in e:  # 그 패드만 Zone 연결 방식을 바꾼다 (none: 배선·비아로만 이음, solid, thermal). Pour 가닥이 모자란 자리(starved_thermal)에 쓴다
+            d = e["padzone"]; fp = b.FindFootprintByReference(d["ref"]) or sys.exit("부품 없음: " + d["ref"])
+            conn = {"none": pcbnew.ZONE_CONNECTION_NONE, "solid": pcbnew.ZONE_CONNECTION_FULL, "thermal": pcbnew.ZONE_CONNECTION_THERMAL}[d["conn"]]
+            hit = [q.SetLocalZoneConnection(conn) for q in fp.Pads() if q.GetNumber() == str(d["pad"])] or sys.exit("패드 없음: " + str(d))
         elif "track" in e:
             d = e["track"]
             for a, c in zip(d["pts"], d["pts"][1:]):

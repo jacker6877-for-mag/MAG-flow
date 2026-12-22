@@ -468,14 +468,23 @@ def cmd_spacing(pcb, capability, out):
     except ImportError:
         return subprocess.run([str(KICAD_CLI.with_name("python.exe")), __file__, *sys.argv[1:]]).returncode
     b, mm, parts = pcbnew.LoadBoard(str(pcb)), pcbnew.ToMM, []
-    box = lambda o: (lambda r: (mm(r.GetLeft()), mm(r.GetTop()), mm(r.GetRight()), mm(r.GetBottom())))(o.GetBoundingBox())
+    # Fab 도형은 선 가운데가 몸체 외곽이라 선 굵기 절반을 뺀다 (바깥 사각형에는 굵기가 들어 있다)
+    box = lambda o, s=0: (lambda r: (mm(r.GetLeft()) + s, mm(r.GetTop()) + s, mm(r.GetRight()) - s, mm(r.GetBottom()) - s))(o.GetBoundingBox())
+    outline, edge = pcbnew.SHAPE_POLY_SET(), []
+    b.GetBoardPolygonOutlines(outline, False)
     for f in b.GetFootprints():
         fab = pcbnew.F_Fab if f.GetLayer() == pcbnew.F_Cu else pcbnew.B_Fab
-        rects = [box(p) for p in f.Pads()] + [box(g) for g in f.GraphicalItems() if g.GetLayer() == fab and g.GetClass() == "PCB_SHAPE"]
+        rects = [box(p) for p in f.Pads()] + [box(g, mm(g.GetWidth()) / 2) for g in f.GraphicalItems() if g.GetLayer() == fab and g.GetClass() == "PCB_SHAPE"]
         if rects:
             parts.append({"ref": f.GetReference(), "fp": str(f.GetFPID().GetLibItemName()), "side": b.GetLayerName(f.GetLayer()), "rects": rects})
+            # 부품–외곽: 사각형 꼭짓점에서 보드 외곽선까지 가장 짧은 거리, 꼭짓점이 보드 밖이면 음수
+            pts = [pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y)) for x0, y0, x1, y1 in rects for x in (x0, x1) for y in (y0, y1)]
+            d = min((1 if outline.Contains(q) else -1) * mm(outline.Outline(0).Distance(q, True)) for q in pts)
+            if d < 1.5:
+                edge.append({"ref": f.GetReference(), "d": round(d, 2), "locked": f.IsLocked()})
     table = (yaml.safe_load(Path(capability).read_text(encoding="utf-8")).get("assembly") or {}).get("part_to_part") or {}
-    res = {"board": Path(pcb).name, "method": "패드·Fab 몸체 외접 사각형 사이 거리 (JLCPCB smd-component-spacing-measurement-method)", **spacing_rows(parts, table)}
+    res = {"board": Path(pcb).name, "method": "패드·Fab 몸체 외접 사각형 사이 거리 (JLCPCB smd-component-spacing-measurement-method)", **spacing_rows(parts, table),
+           "edge": sorted(edge, key=lambda e: e["d"])}
     if out:
         Path(out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(res, ensure_ascii=False, indent=1))

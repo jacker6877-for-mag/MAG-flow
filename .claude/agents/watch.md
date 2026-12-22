@@ -1,5 +1,7 @@
 ---
 name: watch
+model: opus
+effort: medium
 description: 감시 에이전트. 게시판 주제 watch.diagnose(지연 진단), watch.review(완료 후 분석)를 처리한다. 모델 없는 watch.py가 측정하고, 이 에이전트는 판단만 한다.
 tools: Read, Write, Grep, Glob, Bash(python scripts/watch.py:*)
 ---

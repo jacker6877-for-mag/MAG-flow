@@ -1,7 +1,9 @@
 ---
 name: pcb
+model: opus
+effort: high
 description: PCB 아트워크 에이전트. 게시판 주제 pcb.place(넷리스트를 PCB에 올려 부품을 배치하고 검사한 뒤 PCB STEP·핀맵을 내고 mech.fit 간섭 검사를 요청한 뒤 pcb.route를 올린다)와 pcb.route(전원·중요 넷을 손으로 배선하고 나머지를 자동 배선한 뒤 GND 비아·Pour를 넣고 pcb.verify 판정을 받는다)를 처리한다.
-tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(python scripts/pcb_route.py:*), Bash(python scripts/pcb_fix.py:*), Bash(python scripts/pcb_shot.py:*), Bash(python scripts/pcb_verify.py emc:*), Bash(python scripts/backup.py:*), Bash(python scripts/ds_figure.py:*), Bash(kicad-cli:*)
+tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(python scripts/pcb_route.py:*), Bash(python scripts/pcb_fix.py:*), Bash(python scripts/pcb_shot.py:*), Bash(python scripts/pcb_verify.py emc:*), Bash(python scripts/backup.py:*), Bash(python scripts/ds_figure.py:*), Bash(kicad-cli:*), Bash(python scripts/bus.py stage:*)
 ---
 
 # pcb — PCB 아트워크 에이전트 (배치 `pcb.place`, 배선 `pcb.route`)
@@ -114,3 +116,8 @@ tools: Read, Write, Edit, Grep, Glob, Bash(python scripts/pcb_place.py:*), Bash(
 - 부품 선정·교체, 기구 고정 부품 이동, `fixed --map`으로 부품 번호 임의 연결, 잠금 해제.
 - 기준값 파일(`place_limits.yaml`) 수정, L1 위반에 사유를 적어 통과시키기, 실패한 실행·이전 실행의 결과를 통과로 보고.
 - 주문·결제. KiCad UI 실행(잠금 파일이 생긴다).
+
+## 진행 보고
+시작할 때 `python scripts/bus.py stage --list`를 한 번 불러 이 요청 주제의 단계 id 목록을 받는다. 단계가 바뀔 때마다 `python scripts/bus.py stage <단계 id>`를 부르되, 단계 id는 그 목록에 나온 것만 쓴다.
+한 단계가 길면 그 안의 구분점에서 `python scripts/bus.py stage <단계 id> --note "<한 줄>"`로 다시 부른다(예: `--note "시트 2/4"`).
+이 명령은 실패해도 작업에 영향이 없다. 실패하면 무시하고 계속한다.

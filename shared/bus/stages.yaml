@@ -76,6 +76,30 @@ sch.verify:        # sch-verify.md 순서 1~11
   - {id: pins, name: 핀 후보 검토}                   # 8
   - {id: verdict, name: 판정 파일 작성}              # 9~10
   - {id: check_verdict, name: 판정 검사}             # 11
+pcb.place:         # pcb.md 순서 (pcb.place) 1~10
+  - {id: backup_load, name: 백업·넷리스트 올리기}      # 1~2
+  - {id: fixed, name: 기구 고정 부품}                # 3
+  - {id: plan, name: 덩어리 계획}                    # 4
+  - {id: apply_check, name: 적용·검사}               # 5~6
+  - {id: outputs, name: 산출물}                      # 7
+  - {id: fit, name: 간섭 검사 요청(mech 대기)}       # 8~9
+  - {id: to_route, name: 배선으로 넘기기}            # 10
+pcb.route:         # pcb.md 순서 (pcb.route) 0~9
+  - {id: setup, name: 입력·넷 등급·보드 준비}        # 0~2
+  - {id: manual, name: 손배선}                       # 3
+  - {id: auto, name: 자동 배선}                      # 4
+  - {id: gnd, name: GND 비아·Pour·정리}              # 5~6
+  - {id: measure, name: 측정과 되돌이}               # 7
+  - {id: verify, name: 검증 요청(pcb-verify 대기)}   # 8~9
+pcb.verify:        # pcb-verify.md 순서 1~11
+  - {id: hash_fab, name: 해시·제작 사양}             # 1~2
+  - {id: drc, name: DRC}                             # 3
+  - {id: placement, name: 배치}                      # 4
+  - {id: footprint, name: 풋프린트}                  # 5
+  - {id: power_critical, name: 전원 선폭·중요 넷}    # 6~7
+  - {id: assembly, name: 조립}                       # 8
+  - {id: verdict, name: 판정 파일 작성}              # 9~10
+  - {id: check_verdict, name: 판정 검사}             # 11
 bom: []            # 정의 없음
 fw: []             # 정의 없음
 # 파이프라인 단계 주제 stage.<이름> (pipeline.yaml). 같은 절차라고 정의에 적힌 것만 별칭으로 같은 목록을 가리킨다.

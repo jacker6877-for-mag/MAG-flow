@@ -259,6 +259,33 @@ class T(unittest.TestCase):
         p = sv.check(v(["erc", "erc", "rule", "rule"]), self.base, rules=rows)  # ERC 경고를 나눠 쓴 것
         self.assertEqual(len(p), 1, p); self.assertIn("erc 항목이 2개", p[0])
 
+    def test_conds_each_has_item_or_na(self):
+        def v(conds, na=None, scope="all"):
+            d = good(); d["scope"] = scope; d["nets"] = ["x"] if scope == "nets" else []
+            for n, c in enumerate(conds):
+                d["items"].append(dict(d["items"][0], id=f"C{n}", cond=c))
+            d["summary"]["pass"] = len(d["items"])
+            if na is not None:
+                d["conds_na"] = na
+            return d
+        ids = ["C01", "C02"]
+        self.assertEqual(sv.check(v(["C01", "C01", "C02"]), self.base, conds=ids), [])  # 단위마다 여러 항목
+        self.assertEqual(sv.check(v(["C01"], [{"id": "C02", "why": "배터리 없음"}]), self.base, conds=ids), [])
+        self.assertEqual(sv.check(v([]), self.base), [])  # --conds 없으면 보지 않는다
+        self.assertEqual(sv.check(v(["C01"], scope="nets"), self.base, conds=ids), [])
+        for a, word in (((['C01'],), "C02: 항목"), ((["C01", "C02", "C99"],), "'C99'"),
+                        ((["C01"], [{"id": "C02", "why": ""}]), "why"),
+                        ((["C01", "C02"], [{"id": "C02", "why": "x"}]), "conds_na에도")):
+            p = sv.check(v(*a), self.base, conds=ids)
+            self.assertEqual(len(p), 1, p); self.assertIn(word, p[0])
+
+    def test_conditions_file(self):
+        c = yaml.safe_load((SCRIPT.parent.parent / "shared/contracts/sch_verify_conditions.yaml").read_text(encoding="utf-8"))["conditions"]
+        self.assertEqual(len({x["id"] for x in c}), len(c))
+        for x in c:
+            self.assertTrue(all(x.get(k) for k in ("id", "name", "per", "kind", "check")), x)
+            self.assertIn(x["kind"], sv.DS_KINDS)
+
     def test_cli_options(self):
         def run(*a):
             return subprocess.run([sys.executable, str(SCRIPT), *a], capture_output=True, encoding="utf-8")
@@ -292,6 +319,12 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 1); self.assertIn("erc 항목이 0개", r.stdout)
         rj.write_text("{}", encoding="utf-8")
         self.assertEqual(run(*base, "--rules", str(rj)).returncode, 2)
+        cf = self.base / "conds.yaml"
+        cf.write_text(yaml.safe_dump({"conditions": [{"id": "C01"}]}), encoding="utf-8")
+        r = run(*base, "--conds", str(cf))
+        self.assertEqual(r.returncode, 1); self.assertIn("검사 조건 C01", r.stdout)
+        cf.write_text("conditions: 1\n", encoding="utf-8")
+        self.assertEqual(run(*base, "--conds", str(cf)).returncode, 2)
         blk.write_text("blocks: 1\n", encoding="utf-8")
         self.assertEqual(run(*base, "--blocks", str(blk)).returncode, 2)
 

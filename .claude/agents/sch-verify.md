@@ -13,7 +13,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/sch_check.py:*), Bash(python
 ## 먼저 읽을 것
 1. 요청 파일 `<P>/98-Bus/02-Claimed/<req_id>.json` — `goal`, `inputs`(`netlist`).
    goal 형식(경로는 `<P>` 기준): `<회로도 최상위 경로>, passives <경로>, blocks <경로>, [pin_candidates <경로>], scope all` 또는 `…, scope nets, prev_netlist <경로>`. `<K>`는 최상위 회로도가 든 폴더다.
-2. 판정 파일 계약 `shared/contracts/sch.md` 5절 (`sch_verdict.yaml` 형식과 `check`가 잡는 14가지).
+2. 판정 파일 계약 `shared/contracts/sch.md` 5절 (`sch_verdict.yaml` 형식과 `check`가 잡는 15가지).
 3. 규칙 `rules/soft-rules.md`의 SCH 절.
 4. spec `<P>/00-Spec/spec.yaml` (레일 전압).
 goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `blocked` + `missing[{kind, why}]`.
@@ -61,6 +61,8 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 6. **블록마다** (데이터시트로 읽은 값만):
    - `kind: typical` — 데이터시트 Typical Application과 부품 하나씩 대조(핀, 권장 값, 실제 값, 다르면 사유).
    - `kind: rating` — 절대 최대 정격·권장 동작 조건 대비 전압·전류·전력. 캐패시터·저항 정격은 `passives.yaml`의 실제 품번 값으로 본다. `mpn`이 빈칸이면 `result: unknown`, `need: "품번"`.
+     - 절대 최대 정격·접점 정격 초과(L1)는 `blocks.yaml`의 `deviations`에 사유가 있어도 `fail`이다(사용자 결정 2026-12-22). 펌웨어 예산·사용 조건처럼 회로가 보장하지 않는 사유는 `note`에 옮겨 적기만 한다. 회로가 보장하는 값(전류 제한 소자·퓨즈·전원 IC의 제한 값)으로 정격 안이면 그 값으로 `pass`.
+     - 예외 하나: 그 `deviations` 항목(`rule: RATING`, 같은 `target`)에 `waiver`(사용자가 그 건만 이번 보드에 한해 통과시킨 기록 — 날짜와 사용자의 말)가 있으면 `pass`, `note`를 `사용자 예외(이번 보드만): <waiver>`로 시작한다. `waiver`가 비었거나 사용자·날짜가 없으면 없는 것으로 본다. `reason`만으로는 통과시키지 않는다.
    - `kind: calc` — 저항으로 정하는 값(충전 전류, 전류 제한, 분압 문턱, 출력 전압)을 데이터시트 식으로 다시 계산하고 공차 범위까지 `actual`에 쓴다. 레일별 전류 예산, 풀업·LED 전류, 필터 차단 주파수도 여기.
 7. **ngspice** (블록의 IC마다):
    1. `python scripts/spice_run.py find <mpn>` — 종료 0이면 출력 JSON의 `path`가 모델, `spiceinit`이 있으면 run에 그대로 준다.
@@ -68,10 +70,10 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
    3. deck은 `<T>/sim/<블록>/deck_<번호>.cir`로 쓰고 `python scripts/spice_run.py run <deck> -o <T>/sim/<블록>/<번호>/ [--spiceinit "<한 줄>"]`. 출력 폴더는 비어 있어야 하므로 실행마다 새 번호.
    4. 출력 JSON의 `ok`가 false인 실행의 수치는 쓰지 않는다. 고쳐 다시 돌리거나 그 항목을 `fail`로 적는다. 항목은 `kind: spice`, `files`에 deck과 결과 파일.
    5. 공식 모델이 없거나, 암호화되었거나, 압축 파일이라 풀 수 없으면 `spice` 항목을 만들지 않는다. 최상위 `notes`에 `"<mpn>: 쓸 수 있는 SPICE 모델 없음(<이유>), <찾아본 주소>"`를 적고 6의 세 가지로 판정한다. 모델이 없는 것은 회로의 결함이 아니다. 데이터시트로 맞춤 모델을 만들지 않는다.
-8. **핀 후보**: goal에 `pin_candidates`가 있으면 넷마다 후보 핀이 그 기능을 실제로 할 수 있는지 MCU 데이터시트 핀 표로 대조한다(전용 기능, 딥슬립 깨움, ADC 채널, 스트래핑, 부팅 때 상태, 입력 전용). `kind: pin`. 빠진 후보가 있으면 그것도 `fail`로. 없으면 건너뛴다.
+8. **핀 후보**: goal에 `pin_candidates`가 있으면 넷마다 후보 핀이 그 기능을 실제로 할 수 있는지 MCU 데이터시트 핀 표로 대조한다(전용 기능, 딥슬립 깨움, ADC 채널, 스트래핑, 부팅 때 상태, 입력 전용). `kind: pin`. 항목은 `pin_candidates`의 넷마다 정확히 하나, 묶지 않는다(실행마다 항목 수가 달라지지 않게 — 사용자 결정 2026-12-22): `net: <pin_candidates의 net 그대로>`, `target: "<넷> → <핀 번호> (<핀 이름>)"`. 그 넷에 빠진 후보·못 쓰는 후보가 있으면 그 넷의 항목을 `fail`로 하고 `actual`에 적는다(항목을 따로 만들지 않는다). `scope nets`이면 바뀐 넷만. `pin_candidates`가 없으면 건너뛴다.
 9. **해시 후**: `python scripts/sch_verdict.py hash <K>` → `hashes.after`.
 10. **판정 파일**: `<T>/sch_verdict.yaml`을 계약 5절 형식으로 쓴다. `root`는 최상위 회로도의 `<P>` 기준 경로. `summary`는 항목 수를 센 값, `verdict`는 `fail`·`unknown`이 하나라도 있으면 `fail`.
-11. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K> --scope <goal의 scope> --fp <T>/fp/footprints.json [--blocks <goal의 blocks 경로>]`(`--blocks`는 `scope all`일 때만. 보낸 해시는 요청한 `sch`만 갖고 있으므로 `--sent`는 쓰지 않는다). 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
+11. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K> --scope <goal의 scope> --fp <T>/fp/footprints.json [--blocks <goal의 blocks 경로>] [--pins <goal의 pin_candidates 경로>]`(`--blocks`는 `scope all`일 때만, `--pins`는 goal에 `pin_candidates`가 있을 때. 보낸 해시는 요청한 `sch`만 갖고 있으므로 `--sent`는 쓰지 않는다). 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
     - 남은 문제가 해시 문장뿐이면(`검증 중 파일이 바뀜: …`, `검증 뒤 디스크의 파일이 after와 다름: …`) 판정 파일로는 고칠 수 없다. 거기서 멈추고 판정 파일을 그대로 둔다. `hashes`를 바꿔 맞추지 않는다.
     - 그 밖의 문제는 고쳐 다시 돌리기를 3회까지. 그래도 남으면 멈춘다.
     - 멈춘 경우에도 `status: done`으로 아래 artifact를 싣고, 남은 `check` 출력 문장을 `summary`와 `checks[]`(`name: sch_verdict check`, `level: hard`, `result: fail`, `detail` = 문장)에 그대로 적는다. 받는 `sch`가 `check`를 다시 돌려 통과로 치지 않는다.

@@ -2,6 +2,7 @@
 사용: python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더> [-o <hashes.json>]
       python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>]
              [--sent <hashes.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>]
+             [--pins <pin_candidates.yaml>]
       python scripts/sch_verdict.py fp list|req|cmp …   풋프린트 랜드 패턴 대조 (scripts/sch_fp.py 머리말)
 종료 코드(check): 0 = 정상, 1 = 문제 있음, 2 = 파일을 못 읽음·YAML 오류
 """
@@ -108,11 +109,12 @@ def _item_problems(it, base, tag):
     return out
 
 
-def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None, fp=None):
+def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None, fp=None, pins=None):
     """문제 목록(빈 목록 = 정상). 알 수 없는 추가 키(예: notes)는 문제로 보지 않는다.
     blocks: 블록 이름(blocks.yaml의 id) 목록, 블록마다 typical·rating·calc 항목이 있어야 한다.
     scope: 요청한 범위, 판정 파일의 scope와 같아야 한다. sent: 요청 쪽이 보낸 해시, hashes.before와 같아야 한다.
-    fp: `fp list`가 낸 묶음 목록(footprints.json의 groups). 묶음마다 풋프린트 항목이 있어야 한다."""
+    fp: `fp list`가 낸 묶음 목록(footprints.json의 groups). 묶음마다 풋프린트 항목이 있어야 한다.
+    pins: pin_candidates.yaml의 넷 이름 목록. 핀 항목은 넷마다 하나(`net` 키)여야 한다."""
     if not isinstance(verdict, dict):
         return ["판정 파일 최상위가 매핑이 아님"]
     base = Path(base)
@@ -166,6 +168,13 @@ def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None, f
             out.append("2패드 수동 소자 풋프린트 항목(fp 없는 kind: footprint)이 없음")
         if any(g.get("size_ok") is False for g in passive) and any(it.get("result") != "fail" for it in group):
             out.append("passives.yaml 크기와 풋프린트 이름이 다른 소자가 있는데 수동 소자 항목이 fail이 아님")
+
+    if pins is not None:
+        got = [it.get("net") for it in items if isinstance(it, dict) and it.get("kind") == "pin"] if isinstance(items, list) else []
+        out += [f"핀 항목의 net이 pin_candidates에 없음: {n!r}" for n in dict.fromkeys(got) if n not in pins]
+        out += [f"핀 후보 넷 {n}: 핀 항목이 {got.count(n)}개 (넷마다 하나)" for n in pins if got.count(n) > 1]
+        if scope == "all":  # scope nets는 바뀐 넷만 보므로 빠진 넷을 문제로 보지 않는다
+            out += [f"핀 후보 넷 {n}: 핀 항목이 없음" for n in pins if n not in got]
 
     summ = verdict.get("summary")
     if "summary" in verdict:
@@ -224,6 +233,7 @@ def main(argv=None):
     s.add_argument("--scope", choices=("all", "nets"))
     s.add_argument("--blocks", type=Path, help="blocks.yaml (계약 2절)")
     s.add_argument("--fp", type=Path, help="fp list가 낸 footprints.json (묶음마다 풋프린트 항목이 있는지 본다)")
+    s.add_argument("--pins", type=Path, help="pin_candidates.yaml (핀 항목이 넷마다 하나인지 본다)")
     args = ap.parse_args(argv)
     if args.cmd == "hash":
         if not args.project_dir.is_dir():
@@ -240,7 +250,7 @@ def main(argv=None):
     except (OSError, yaml.YAMLError, UnicodeDecodeError) as e:
         print(f"판정 파일을 읽을 수 없음: {e}")
         return 2
-    sent = blocks = fp = None
+    sent = blocks = fp = pins = None
     try:
         if args.sent:
             sent = json.loads(args.sent.read_text(encoding="utf-8"))
@@ -248,10 +258,12 @@ def main(argv=None):
             blocks = [b["id"] for b in yaml.safe_load(args.blocks.read_text(encoding="utf-8"))["blocks"]]
         if args.fp:
             fp = json.loads(args.fp.read_text(encoding="utf-8"))["groups"]
+        if args.pins:
+            pins = [n["net"] for n in yaml.safe_load(args.pins.read_text(encoding="utf-8"))["nets"]]
     except (OSError, ValueError, yaml.YAMLError, TypeError, KeyError) as e:
-        print(f"--sent·--blocks·--fp 파일을 읽을 수 없음: {e}")
+        print(f"--sent·--blocks·--fp·--pins 파일을 읽을 수 없음: {e}")
         return 2
-    problems = check(verdict, args.base, args.project_dir, blocks=blocks, scope=args.scope, sent=sent, fp=fp)
+    problems = check(verdict, args.base, args.project_dir, blocks=blocks, scope=args.scope, sent=sent, fp=fp, pins=pins)
     print("\n".join(problems) if problems else "정상")
     return 1 if problems else 0
 

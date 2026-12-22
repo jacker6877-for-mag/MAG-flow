@@ -230,6 +230,20 @@ class T(unittest.TestCase):
         self.assertEqual(run("check", str(self.base / "none.yaml"), "--base", str(self.base)), 2)
         self.assertEqual(run("hash", str(self.base)), 0)
 
+    def test_pins_one_item_per_net(self):
+        def v(nets, scope="all"):
+            d = good(); d["scope"] = scope; d["nets"] = ["x"] if scope == "nets" else []
+            for n, net in enumerate(nets):
+                d["items"].append(dict(d["items"][0], id=f"P{n}", kind="pin", net=net))
+            d["summary"]["pass"] = len(d["items"])
+            return d
+        self.assertEqual(sv.check(v(["A", "B"]), self.base, pins=["A", "B"]), [])
+        self.assertEqual(sv.check(v([]), self.base), [])  # --pins 없으면 보지 않는다
+        for nets, word in ((["A"], "없음"), (["A", "A", "B"], "2개"), (["A", "B", "C"], "'C'"), (["A", "B", None], "None")):
+            p = sv.check(v(nets), self.base, pins=["A", "B"])
+            self.assertEqual(len(p), 1, p); self.assertIn(word, p[0])
+        self.assertEqual(sv.check(v(["A"], "nets"), self.base, pins=["A", "B"]), [])
+
     def test_cli_options(self):
         def run(*a):
             return subprocess.run([sys.executable, str(SCRIPT), *a], capture_output=True, encoding="utf-8")
@@ -251,6 +265,12 @@ class T(unittest.TestCase):
         r = run(*base, "--sent", str(out))
         self.assertEqual(r.returncode, 1); self.assertIn("x.kicad_sch", r.stdout)
         self.assertEqual(run(*base, "--sent", str(self.base / "none.json")).returncode, 2)
+        pc = self.base / "pin_candidates.yaml"
+        pc.write_text(yaml.safe_dump({"nets": [{"net": "A", "pin": "4"}]}), encoding="utf-8")
+        r = run(*base, "--pins", str(pc))
+        self.assertEqual(r.returncode, 1); self.assertIn("핀 후보 넷 A", r.stdout)
+        pc.write_text("nets: 1\n", encoding="utf-8")
+        self.assertEqual(run(*base, "--pins", str(pc)).returncode, 2)
         blk.write_text("blocks: 1\n", encoding="utf-8")
         self.assertEqual(run(*base, "--blocks", str(blk)).returncode, 2)
 

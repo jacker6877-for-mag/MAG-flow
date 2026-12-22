@@ -61,7 +61,7 @@ blocks:
 | `verify` | `sch-verify` 판정 파일 경로(`<P>` 기준, 5절). `sch`는 검증 결과를 직접 쓰지 않고 `verdict: pass`인 판정 파일 경로만 적는다. `sch-verify`는 이 값을 믿지 않는다 |
 | `parts` | 블록의 부품마다 `[{ref, value, role, why, source}]`. `role` 하는 일, `why` 그 값·품번을 고른 이유, `source` 근거(문서와 쪽, 규칙 ID, 근거 묶음 항목). 설계 사유 보고서(나중 개발)의 원천 |
 | `place_near` | PCB에서 붙여 놓을 쌍 `[{part, near, why}]`. `near`는 `<ref>` 또는 `<ref>.<핀 번호>`. PCB 에이전트에 넘기는 배치 의도 |
-| `deviations` | 규칙을 어긴 곳 `[{rule, target, reason}]`. L2 규칙 위반은 ID와 사유를 반드시 기록. `target`(ref 또는 넷 이름)은 EMI 규칙(SCH-S01)에서 필수 |
+| `deviations` | 규칙을 어긴 곳 `[{rule, target, reason}]`. L2 규칙 위반은 ID와 사유를 반드시 기록. `target`(ref 또는 넷 이름)은 EMI 규칙(SCH-S01)에서 필수. L1 정격 초과(`rule: RATING`)는 `reason`이 있어도 `sch-verify`가 `fail`로 본다. 사용자가 그 건만 이번 보드에 한해 통과시키면 `waiver: "<날짜> 사용자: <사용자의 말>"`을 더한다(사용자 결정 2026-12-22). `waiver`는 사용자 결정이 있을 때만 쓰고 에이전트가 스스로 쓰지 않는다 |
 
 `sch_check.py`는 `deviations`의 `rule`과 `target`이 모두 맞고 `reason`이 비어 있지 않은 항목만 `info`로 내린다(`EMI-*`·`REPORT`에만). `target`이 넷이면 넷 이름 전체 또는 `/` 뒤 짧은 이름이 같을 때, `EMI-ESD`에서 커넥터 ref면 그 커넥터의 항목 전부.
 `EMI-DEC`는 이름이 `GND`로 끝나는 넷을 검사하지 않는다. `EMI-DEC`·`EMI-FILT`도 `--plan` 또는 `--blocks`가 있을 때만 돈다(`EMI-ESD`·`EMI-SER`는 `--plan`, `REPORT`는 `--blocks`).
@@ -178,14 +178,15 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 | `items[].kind` | `typical` 전형 회로, `rating` 절대 최대 정격, `calc` 계산, `spice` 시뮬레이션, `pin` 핀 기능, `erc` ERC, `rule` 규칙, `footprint` 풋프린트 랜드 패턴(5.1절) |
 | `items[].basis` | `doc` 문서 번호, `page` PDF 쪽 번호(1부터, PDF 뷰어가 보여 주는 쪽 번호. 인쇄된 쪽 번호가 아님. 정수 또는 `"7, 12"`·`"12-13"`), `file` 데이터시트 PDF (`base` 기준 상대 경로, `02-PCB/05-Datasheet/` 아래의 `.pdf`) |
 | `items[].files` | `spice`: deck·결과 파일. `erc`·`rule`: `sch_check.json`. `footprint`: `footprints.json`과 대조 파일. `base` 기준 상대 경로 |
+| `items[].net` | `pin` 항목의 넷 이름(`pin_candidates.yaml`의 `net` 그대로). 핀 항목은 넷마다 하나 |
 | `items[].fp` | `footprint` 부품 항목의 `{mpn, footprint, sha256}`(`footprints.json` 묶음의 값). 수동 소자 묶음 항목에는 없다 |
 | `items[].need` | `result: unknown`일 때 필요한 자료 |
 | `notes` | 선택 항목. 판정에 영향 없는 메모 목록. 최상위·항목의 알 수 없는 추가 키는 모두 무시한다 |
 
-실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`·`--fp`)을 못 읽거나 YAML 오류.
+실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>] [--pins <pin_candidates.yaml>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`·`--fp`)을 못 읽거나 YAML 오류.
 `--sent`는 요청 쪽이 검증 요청 전에 `python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더> -o <hashes_sent.json>`으로 남긴 해시다(설계 9장).
 
-`check`가 문제로 잡는 것 (14가지):
+`check`가 문제로 잡는 것 (15가지):
 
 1. 최상위 필수 키(`req_id, root, scope, hashes, items, summary, verdict`) 누락, `items`가 비었음.
 2. `result`·`kind`·`scope`·`verdict`가 위 값이 아님, `id` 중복.
@@ -201,6 +202,7 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 12. `--sent`를 주면: `hashes.before`가 보낸 해시와 다름("보낸 해시와 hashes.before가 다름: <파일>").
 13. `kind: footprint`에 `fp`가 있는데 `mpn`·`footprint`가 비었음, `sha256`이 64자리 16진수가 아님, `sha256` 없이 `pass`. `sha256`이 있는 항목이 `pass`·`fail`이면 3과 같은 `basis`(랜드 패턴 쪽) 검사.
 14. `--fp`를 주면: `cls: datasheet|missing` 묶음마다 `fp.mpn`·`fp.footprint`가 같은 항목이 없음, `missing` 묶음의 항목이 `fail`이 아님, `datasheet` 묶음의 항목 `fp.sha256`이 지금 풋프린트 파일과 다름(바뀐 풋프린트에 옛 판정). `passive` 묶음이 있는데 `fp` 없는 `footprint` 항목이 없음, `size_ok: false`가 있는데 그 항목이 `fail`이 아님.
+15. `--pins`를 주면: `kind: pin` 항목의 `net`이 그 파일의 넷이 아님, 한 넷에 핀 항목이 둘 이상, `scope: all`인데 핀 항목이 없는 넷(`scope: nets`는 바뀐 넷만 보므로 빠진 넷은 문제가 아님).
 
 형식이 어긋난 입력(`items`가 목록이 아님 등)은 예외 없이 문제 문장으로 보고한다.
 

@@ -318,8 +318,11 @@ def emc_rows(segs, vias, routing, step=0.25, near=2.1, pour_gap=0.85):
         if rule == "E11" and m and m[1] < d:   # 쌍의 짝이 그 전원 넷에 더 가까우면 짝이 사이에 있는 것 — 짝의 줄만 남긴다
             continue
         if L >= 1:   # 1 mm 미만의 스침은 뺀다
+            # between: 두 배선 사이 띠 안을 지나는 같은 층의 다른 넷 — GND가 안 채워진 까닭을 설명하는 참고값(판정은 gnd_between)
+            btw = sorted({q for mx, my in mid for q, a0, b0, a1, b1, qw in segs[layer] if q not in (n, o, "GND")
+                          and seg_dist(mx, my, a0, b0, a1, b1) - qw / 2 < d / 2}) if rule == "E11" else []
             out[rule].append({"net": n, "other": o, "layer": layer, "parallel_mm": round(L, 1), "min_gap": round(d, 2),
-                              **({"pour_fits": d >= pour_gap, "_mid": mid} if rule == "E11" else {})})
+                              **({"pour_fits": d >= pour_gap, "between": btw, "_mid": mid} if rule == "E11" else {})})
     gv = [(x, y) for n, x, y in vias if n == "GND"]
     out["E07"] = [{"net": n, "at": [round(x, 2), round(y, 2)], "gnd_via": round(min((math.hypot(x - a, y - b) for a, b in gv), default=99), 2)}
                   for n, x, y in sorted(vias) if kind(n) in CRIT]

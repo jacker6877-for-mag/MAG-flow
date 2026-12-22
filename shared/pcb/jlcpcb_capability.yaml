@@ -42,7 +42,23 @@ user_hard:
   zone_to_edge: 0.3          # PCB-H05 GND Pour는 Outline에서 0.3mm 이상 (rules/soft-rules.md)
 power:
   temp_rise_c: 10            # PCB-S03 전원 선폭 계산(IPC-2221)의 허용 온도 상승. 시작값, 사용자 피드백으로 고친다
-assembly:                    # PCBA 한계: 아직 조회하지 않음 (https://jlcpcb.com/capabilities/pcb-assembly-capabilities)
-  part_to_part: null
-  part_to_edge: null
-  fiducial: null
+assembly:                    # PCBA 한계 (조회 2026-12-22, 두 쪽 모두 "Last updated on Sep 09, 2026")
+  part_to_part:              # 권장 최소 부품 간격 mm — https://jlcpcb.com/help/article/minimum-spacing-for-smd-components
+    # 줄 = 한 부품, 값 = 상대 부품별 간격. 표는 대칭이라 큰 쪽 이름의 줄에서 찾는다. chip 1005 = 0402, 1608 = 0603
+    chip_0201: {chip_0201: 0.15, chip_0402: 0.15, chip_0603: 0.18, chip_0805: 0.18, chip_1206: 0.25, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    chip_0402: {chip_0402: 0.15, chip_0603: 0.18, chip_0805: 0.18, chip_1206: 0.25, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    chip_0603: {chip_0603: 0.18, chip_0805: 0.18, chip_1206: 0.25, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    chip_0805: {chip_0805: 0.18, chip_1206: 0.25, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    chip_1206: {chip_1206: 0.35, QFN: 1.0, QFP: 0.5, SOP: 0.4, SOT: 0.2, BGA: 1.0}
+    QFN: {QFN: 1.0, QFP: 1.0, SOP: 1.0, SOT: 1.0, BGA: 1.5}
+    QFP: {QFP: 1.25, SOP: 1.25, SOT: 1.0, BGA: 1.5}
+    SOP: {SOP: 0.5, SOT: 0.4, BGA: 1.0}
+    SOT: {SOT: 0.4, BGA: 1.0}
+    BGA: {BGA: 2.0}
+  part_to_edge: null         # 두 쪽에 부품–외곽 거리 숫자는 없다. "부품과 외곽 사이를 넓히려고 Edge Rail을 붙인다, 폭 5 mm 이상"만 있음
+  fiducial:                  # https://jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order
+    required_for: standard   # "Edge rails and fiducials are required for standard PCB assembly". Economic PCBA에 대한 요구는 쪽에 없음
+    diameter: 1.0            # 권장. 솔더마스크 개구는 구리 지름의 2배
+    count: [3, 4]
+    to_edge: 3.35            # 보드 외곽에서 최소 (금지 영역 포함)
+    edge_rail_min: 5.0

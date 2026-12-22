@@ -260,6 +260,17 @@ class AuthTest(unittest.TestCase):
         self.assertFalse(a.check(None, 0))
         self.assertIsNone(a.login("3.3.3.3", "other", "pw-pw-pw-pw-", 5000))
 
+    def test_at_most_two_ips_at_once(self):
+        a = server.Auth("u", "x")
+        self.assertTrue(a.admit("1.1.1.1", 1000))
+        self.assertTrue(a.admit("2.2.2.2", 1001))
+        self.assertFalse(a.admit("3.3.3.3", 1002))
+        self.assertTrue(a.admit("1.1.1.1", 1003))  # 이미 보고 있는 IP는 계속 통과
+        a.logout(None, "2.2.2.2")
+        self.assertTrue(a.admit("3.3.3.3", 1004))  # 로그아웃하면 자리가 난다
+        self.assertFalse(a.admit("4.4.4.4", 1005))
+        self.assertTrue(a.admit("4.4.4.4", 1004 + server.ACTIVE_S + 1))  # 요청이 끊긴 IP는 시간이 지나면 빠진다
+
     def test_parallel_guesses_cannot_pass_lockout(self):
         a = server.Auth("u", server.hash_password("pw-pw-pw-pw-"))
         calls, real = [], server.verify_password

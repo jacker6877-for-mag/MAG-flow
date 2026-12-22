@@ -32,13 +32,16 @@ MAX_FAILS = 5
 REQUEST_S = 30     # 연결 하나가 쓸 수 있는 전체 시간
 MAX_CONN = 64      # 동시에 처리하는 연결
 MAX_CONN_IP = 8    # 같은 IP의 동시 연결
+MAX_IPS = 2        # 동시에 보는 IP 수 (사용자 결정 2026-12-18)
+ACTIVE_S = 90      # 이 시간 안에 요청이 있었던 IP를 '보는 중'으로 센다 (화면은 10초마다 새로 읽는다)
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
           "/login": ("login.html", "text/html; charset=utf-8")}
 PUBLIC = {"/login", "/style.css"}
 LOGIN_MSG = {"1": "이름 또는 비밀번호가 맞지 않습니다.",
-             "2": "로그인 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요."}
+             "2": "로그인 시도가 너무 많습니다. 15분 뒤에 다시 시도하세요.",
+             "3": "이미 다른 두 곳에서 보고 있습니다. 한 곳을 닫고 잠시 뒤 다시 시도하세요."}
 
 
 def hash_password(pw, salt=None):
@@ -59,7 +62,7 @@ def verify_password(pw, stored):
 class Auth:
     def __init__(self, user, stored):
         self.user, self.stored = user, stored
-        self.sessions, self.fails = {}, {}
+        self.sessions, self.fails, self.seen = {}, {}, {}
         self.lock, self.hash_lock = threading.Lock(), threading.Lock()
 
     def _recent(self, ip, now):
@@ -93,9 +96,19 @@ class Auth:
         with self.lock:
             return bool(token) and self.sessions.get(token, 0) > now
 
-    def logout(self, token):
+    def admit(self, ip, now):
+        """로그인한 요청이 들어올 때마다 부른다. 최근에 본 IP가 이미 MAX_IPS개면 새 IP는 거절한다."""
+        with self.lock:
+            self.seen = {k: t for k, t in self.seen.items() if now - t < ACTIVE_S}
+            if ip not in self.seen and len(self.seen) >= MAX_IPS:
+                return False
+            self.seen[ip] = now
+            return True
+
+    def logout(self, token, ip=None):
         with self.lock:
             self.sessions.pop(token, None)
+            self.seen.pop(ip, None)  # 로그아웃하면 자리를 바로 비운다
 
 
 class BadRequest(Exception):
@@ -225,6 +238,11 @@ def make_handler(cfg, auth):
                 if path.startswith("/api/"):
                     return self.send(401, b"login required")
                 return self.send(302, headers=[("Location", "/login")])
+            if path not in PUBLIC and not auth.admit(self.client_address[0], time.time()):
+                log(f"too-many-ips {self.client_address[0]}")
+                if path.startswith("/api/"):
+                    return self.send(429, b"too many viewers")
+                return self.send(302, headers=[("Location", "/login?e=3")])
             if path in STATIC:
                 name, ctype = STATIC[path]
                 body = (HERE / "static" / name).read_bytes()
@@ -280,7 +298,7 @@ def make_handler(cfg, auth):
                 return self.send(303, headers=[("Location", "/"), ("Set-Cookie",
                                  f"sid={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_S}{secure}")])
             if path == "/logout":
-                auth.logout(self.token())
+                auth.logout(self.token(), self.client_address[0])
                 return self.send(303, headers=[("Location", "/login"), ("Set-Cookie",
                                  f"sid=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}")])
             self.send(404, b"not found")

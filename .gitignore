@@ -20,6 +20,7 @@ shared/kicad/symbol_check/
 # 대시보드 (로컬 설정·인증서·접속 기록)
 dashboard/config.local.json
 dashboard/*.pem
+dashboard/*.crt
 dashboard/access.log*
 
 # 감시 알림 웹훅 주소 (사용자 데이터)

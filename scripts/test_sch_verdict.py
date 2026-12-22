@@ -244,6 +244,21 @@ class T(unittest.TestCase):
             self.assertEqual(len(p), 1, p); self.assertIn(word, p[0])
         self.assertEqual(sv.check(v(["A"], "nets"), self.base, pins=["A", "B"]), [])
 
+    def test_rules_one_item_per_row(self):
+        def v(kinds):
+            d = good()
+            for n, k in enumerate(kinds):
+                d["items"].append(dict(d["items"][0], id=f"R{n}", kind=k, files=["sch_check.json"]))
+            d["summary"]["pass"] = len(d["items"])
+            return d
+        rows = [{"rule": "ERC"}, {"rule": "SCH-S09"}, {"rule": "SCH-S09"}]
+        self.assertEqual(sv.check(v(["erc", "rule", "rule"]), self.base, rules=rows), [])
+        self.assertEqual(sv.check(v(["erc", "rule"]), self.base, rules=[]), [])  # 0줄이면 pass 항목 하나씩
+        p = sv.check(v(["erc", "rule"]), self.base, rules=rows)  # 묶어 쓴 것
+        self.assertEqual(len(p), 1, p); self.assertIn("rule 항목이 1개", p[0])
+        p = sv.check(v(["erc", "erc", "rule", "rule"]), self.base, rules=rows)  # ERC 경고를 나눠 쓴 것
+        self.assertEqual(len(p), 1, p); self.assertIn("erc 항목이 2개", p[0])
+
     def test_cli_options(self):
         def run(*a):
             return subprocess.run([sys.executable, str(SCRIPT), *a], capture_output=True, encoding="utf-8")
@@ -271,6 +286,12 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 1); self.assertIn("핀 후보 넷 A", r.stdout)
         pc.write_text("nets: 1\n", encoding="utf-8")
         self.assertEqual(run(*base, "--pins", str(pc)).returncode, 2)
+        rj = self.base / "sch_check.json"
+        rj.write_text(json.dumps({"pass": True, "items": []}), encoding="utf-8")
+        r = run(*base, "--rules", str(rj))
+        self.assertEqual(r.returncode, 1); self.assertIn("erc 항목이 0개", r.stdout)
+        rj.write_text("{}", encoding="utf-8")
+        self.assertEqual(run(*base, "--rules", str(rj)).returncode, 2)
         blk.write_text("blocks: 1\n", encoding="utf-8")
         self.assertEqual(run(*base, "--blocks", str(blk)).returncode, 2)
 

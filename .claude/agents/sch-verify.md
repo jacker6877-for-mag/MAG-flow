@@ -13,7 +13,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/sch_check.py:*), Bash(python
 ## 먼저 읽을 것
 1. 요청 파일 `<P>/98-Bus/02-Claimed/<req_id>.json` — `goal`, `inputs`(`netlist`).
    goal 형식(경로는 `<P>` 기준): `<회로도 최상위 경로>, passives <경로>, blocks <경로>, [pin_candidates <경로>], scope all` 또는 `…, scope nets, prev_netlist <경로>`. `<K>`는 최상위 회로도가 든 폴더다.
-2. 판정 파일 계약 `shared/contracts/sch.md` 5절 (`sch_verdict.yaml` 형식과 `check`가 잡는 15가지).
+2. 판정 파일 계약 `shared/contracts/sch.md` 5절 (`sch_verdict.yaml` 형식과 `check`가 잡는 16가지).
 3. 규칙 `rules/soft-rules.md`의 SCH 절.
 4. spec `<P>/00-Spec/spec.yaml` (레일 전압).
 goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `blocked` + `missing[{kind, why}]`.
@@ -38,11 +38,12 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 1. **해시 전**: `python scripts/sch_verdict.py hash <K>` → 출력 JSON을 그대로 `hashes.before`에.
 2. **넷리스트**: `kicad-cli sch export netlist --format kicadxml -o <T>/netlist.xml <최상위 회로도>`. 판정은 이 넷리스트(지금 회로도)로 한다. 입력 `netlist`(`sch`가 낸 것)는 판정에 쓰지 않는다.
 3. **범위**: `scope all`이면 모든 블록. `scope nets`는 `sch.revise`가 핀 재배정을 반영한 뒤의 재검증에만 쓴다(설계 6.5). 값·품번을 고친 뒤의 재검증은 넷이 바뀌지 않으므로 언제나 `scope all`이다. `scope nets`이면 `prev_netlist`와 `<T>/netlist.xml`을 Read·Grep으로 읽어 넷마다(`<net … name="…">` 아래 `<node ref="…" pin="…"/>` 목록) 비교한다. 이름이 새로 생겼거나 없어졌거나 노드가 달라진 넷이 바뀐 넷이다. 그 이름을 판정 파일 `nets`에 쓰고, 그 넷에 닿는 부품이 든 블록(`blocks.yaml`의 `refs`)만 6~8을 한다(4·5는 언제나 전체). 바뀐 넷이 하나도 없으면 `nets`가 빌 수 없으므로 `scope: all`로 바꿔 전체를 본다.
-4. **ERC·규칙**: `python scripts/sch_check.py <최상위 회로도> --approved <P>/02-PCB/05-Datasheet/specs --passives <passives.yaml> --rail VBUS=5.0 --rail VDD_<부하>=3.3 … -o <T>/sch_check.json`
+4. **ERC·규칙**: `python scripts/sch_check.py <최상위 회로도> --approved <P>/02-PCB/05-Datasheet/specs --passives <passives.yaml> --rail VBUS=5.0 --rail VDD_<부하>=3.3 … --blocks <goal의 blocks 경로> [--plan <K>/agent/sch_plan.yaml] -o <T>/sch_check.json`
+   - `--blocks`는 언제나 준다(EMI 점검과 `deviations` 사유 대조가 이것으로 켜진다). `--plan`은 `<K>/agent/sch_plan.yaml`이 있으면 언제나 준다. 옵션을 실행마다 다르게 주면 줄 수가 달라진다.
    - 레일 넷(`VDD_*`·`VBUS`·`+BAT`)마다 `--rail`을 준다. 전압은 spec 또는 레일을 만드는 IC 데이터시트의 쪽에서 정한다(`blocks.yaml`의 값을 그대로 쓰지 않는다).
-   - 종료 코드 0 = 통과, 1 = 실패. `sch_check.json`의 항목마다 판정 항목 하나: ERC는 `kind: erc`, 규칙(SCH-S·RATING 등)은 `kind: rule`, `files: [02-PCB/_temp/<req_id>/sch_check.json]`, `note`에 규칙 ID.
+   - 종료 코드 0 = 통과, 1 = 실패. `sch_check.json`의 `items` 줄마다 판정 항목 정확히 하나, 줄 순서대로(사용자 결정 2026-12-22 — 같은 규칙이라도 묶지 않고, ERC 줄 하나를 경고마다 나누지 않는다. `info` 줄도 항목 하나): `rule`이 `ERC`인 줄은 `kind: erc`, 나머지(SCH-S·RATING·EMI 등)는 `kind: rule`, `files: [02-PCB/_temp/<req_id>/sch_check.json]`, `note`에 규칙 ID.
    - L1은 `fail`. L2는 `blocks.yaml`의 `deviations`에 같은 규칙 ID와 사유가 있으면 `pass`(`note`에 사유), 없으면 `fail`.
-   - 위반이 없으면 `erc`·`rule` 항목을 하나씩 `pass`로 적는다(`expected: "ERC 오류 0"`, `actual: "0건"`처럼 둘 다 채운다).
+   - ERC 줄이 없으면 `erc` 항목 하나, 규칙 줄이 없으면 `rule` 항목 하나를 `pass`로 적는다(`expected: "ERC 오류 0"`, `actual: "0건"`처럼 둘 다 채운다).
    - `TBD-` 임시 심볼의 "승인 대기"(info)는 `unknown`, `need: "<분류> 부품 승인"`.
 5. **풋프린트** (`kind: footprint`, L1, 범위와 무관하게 전체. 풋프린트는 회로도에서 확정돼 넷리스트로 넘어가므로 여기서 잡는다 — 사용자 결정 2026-12-22):
    1. `python scripts/sch_verdict.py fp list <T>/netlist.xml --base <P> --project-dir <K> --passives <passives.yaml> -o <T>/fp/footprints.json` — (품번, 풋프린트) 묶음마다 `cls`가 나온다. 풋프린트 파일은 `<K>/fp-lib-table`과 KiCad 설치 라이브러리에서 찾는다.
@@ -73,7 +74,7 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 8. **핀 후보**: goal에 `pin_candidates`가 있으면 넷마다 후보 핀이 그 기능을 실제로 할 수 있는지 MCU 데이터시트 핀 표로 대조한다(전용 기능, 딥슬립 깨움, ADC 채널, 스트래핑, 부팅 때 상태, 입력 전용). `kind: pin`. 항목은 `pin_candidates`의 넷마다 정확히 하나, 묶지 않는다(실행마다 항목 수가 달라지지 않게 — 사용자 결정 2026-12-22): `net: <pin_candidates의 net 그대로>`, `target: "<넷> → <핀 번호> (<핀 이름>)"`. 그 넷에 빠진 후보·못 쓰는 후보가 있으면 그 넷의 항목을 `fail`로 하고 `actual`에 적는다(항목을 따로 만들지 않는다). `scope nets`이면 바뀐 넷만. `pin_candidates`가 없으면 건너뛴다.
 9. **해시 후**: `python scripts/sch_verdict.py hash <K>` → `hashes.after`.
 10. **판정 파일**: `<T>/sch_verdict.yaml`을 계약 5절 형식으로 쓴다. `root`는 최상위 회로도의 `<P>` 기준 경로. `summary`는 항목 수를 센 값, `verdict`는 `fail`·`unknown`이 하나라도 있으면 `fail`.
-11. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K> --scope <goal의 scope> --fp <T>/fp/footprints.json [--blocks <goal의 blocks 경로>] [--pins <goal의 pin_candidates 경로>]`(`--blocks`는 `scope all`일 때만, `--pins`는 goal에 `pin_candidates`가 있을 때. 보낸 해시는 요청한 `sch`만 갖고 있으므로 `--sent`는 쓰지 않는다). 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
+11. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K> --scope <goal의 scope> --fp <T>/fp/footprints.json [--blocks <goal의 blocks 경로>] [--pins <goal의 pin_candidates 경로>] --rules <T>/sch_check.json`(`--blocks`는 `scope all`일 때만, `--pins`는 goal에 `pin_candidates`가 있을 때. 보낸 해시는 요청한 `sch`만 갖고 있으므로 `--sent`는 쓰지 않는다). 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
     - 남은 문제가 해시 문장뿐이면(`검증 중 파일이 바뀜: …`, `검증 뒤 디스크의 파일이 after와 다름: …`) 판정 파일로는 고칠 수 없다. 거기서 멈추고 판정 파일을 그대로 둔다. `hashes`를 바꿔 맞추지 않는다.
     - 그 밖의 문제는 고쳐 다시 돌리기를 3회까지. 그래도 남으면 멈춘다.
     - 멈춘 경우에도 `status: done`으로 아래 artifact를 싣고, 남은 `check` 출력 문장을 `summary`와 `checks[]`(`name: sch_verdict check`, `level: hard`, `result: fail`, `detail` = 문장)에 그대로 적는다. 받는 `sch`가 `check`를 다시 돌려 통과로 치지 않는다.

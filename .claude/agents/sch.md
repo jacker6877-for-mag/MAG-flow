@@ -1,5 +1,7 @@
 ---
 name: sch
+model: opus
+effort: high
 description: 회로도 에이전트. 게시판 주제 sch.netlist(계획·상위 시트 → 시트별 sch.sheet 요청 → 통합 점검 → sch.verify 검증 요청 → 통과하면 넷리스트), sch.sheet(하위 시트 한 장), sch.revise(회로도 수정)를 처리한다.
 # tools 생략: 도구 제한은 agents.yaml(--tools, --strict-mcp-config, --allowedTools)이 한다. 여기서 목록을 적으면 kicad MCP 도구가 빠질 수 있다.
 ---

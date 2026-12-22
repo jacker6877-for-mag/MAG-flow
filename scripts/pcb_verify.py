@@ -314,6 +314,9 @@ def emc_rows(segs, vias, routing, step=0.25, near=2.1, pour_gap=0.85):
                         r[2].append(((px + near_pt[o][0]) / 2, (py + near_pt[o][1]) / 2))   # 두 배선 사이 가운데 점
     out = {"E13": [{"net": n, "narrow_mm": round(v, 2), "class_width": cls[n]["width"]} for n, v in sorted(neck.items())], "E11": [], "E24": []}
     for (rule, n, o, layer), (L, d, mid) in sorted(rows.items(), key=lambda kv: -kv[1][0]):
+        m = rows.get((rule, mate.get(n), o, layer))
+        if rule == "E11" and m and m[1] < d:   # 쌍의 짝이 그 전원 넷에 더 가까우면 짝이 사이에 있는 것 — 짝의 줄만 남긴다
+            continue
         if L >= 1:   # 1 mm 미만의 스침은 뺀다
             out[rule].append({"net": n, "other": o, "layer": layer, "parallel_mm": round(L, 1), "min_gap": round(d, 2),
                               **({"pour_fits": d >= pour_gap, "_mid": mid} if rule == "E11" else {})})

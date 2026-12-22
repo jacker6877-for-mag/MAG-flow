@@ -121,6 +121,23 @@ class PcbVerifyTest(unittest.TestCase):
         self.assertEqual(pcb_verify.path_len(segs["DP"], pads["DP"], "J.B", "U.1"), 8)
         self.assertEqual((r[1]["n_mm"], r[1]["pass"]), (None, None))
 
+    def test_spacing(self):
+        """종류는 풋프린트 이름에서, 간격은 외접 사각형 사이. 다른 면·표에 없는 종류는 판정하지 않는다"""
+        sys.path.insert(0, str(SCRIPT.parent))
+        import pcb_verify
+        self.assertEqual([pcb_verify.pkg_kind(n) for n in ("C_0603_1608Metric", "Texas_DRV0006A_WSON-6-1EP_2x2mm", "VSSOP-8_3x3mm", "AOS_SOT23_PO-00001", "JST_GH_BM02B")],
+                         ["chip_0603", "QFN", "SOP", "SOT", None])
+        table = {"chip_0603": {"chip_0603": 0.18, "QFN": 1.0}, "QFN": {"QFN": 1.0}}
+        parts = [{"ref": "C1", "fp": "C_0603_1608Metric", "side": "F.Cu", "rects": [(0, 0, 1, 1)]},
+                 {"ref": "C2", "fp": "C_0603_1608Metric", "side": "F.Cu", "rects": [(1.1, 0, 2, 1)]},            # 0.1 < 0.18
+                 {"ref": "U1", "fp": "VQFN-20-1EP_3x3mm", "side": "F.Cu", "rects": [(0, 2.2, 3, 5)]},            # C1과 1.2 ≥ 1.0
+                 {"ref": "C3", "fp": "C_0603_1608Metric", "side": "B.Cu", "rects": [(0, 0, 1, 1)]},              # 다른 면
+                 {"ref": "J1", "fp": "JST_GH_BM02B", "side": "F.Cu", "rects": [(0, 1.01, 1, 2)]}]
+        r = pcb_verify.spacing_rows(parts, table)
+        self.assertEqual([(f["a"], f["b"], f["gap"], f["need"]) for f in r["fail"]], [("C1", "C2", 0.1, 0.18)])
+        self.assertEqual(r["closest"]["QFN–chip_0603"]["gap"], 1.2)
+        self.assertEqual(r["unclassified"], ["J1 (JST_GH_BM02B)"])
+
     def test_emc_rows(self):
         sys.path.insert(0, str(SCRIPT.parent))
         import pcb_verify

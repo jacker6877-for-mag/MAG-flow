@@ -27,6 +27,10 @@ emc   : 배선 규칙(rules/pcb-emc-rules.md) 측정. 내층 배선 수(E02), �
         실제 구리·비아 유무는 그림으로 확인한다. 측정만 하고 종료 코드는 0(판정은 pcb-verify).
         routing.yaml에 pair_paths[{name, max_skew, p: [[넷, 시작 패드, 끝 패드], …], n: […]}]가 있으면 쌍의 실제 신호 경로(패드→패드 최단)를
         방향마다 재어 길이 차를 낸다. 넷 길이 합계는 커넥터 반대쪽 열의 가지까지 더해 경로 길이가 아니다. 평면 길이(비아 길이 0).
+spacing : PCBA 부품 간격. 같은 면 부품끼리 바깥 끝(패드와 Fab층 몸체 중 더 나온 쪽, 외접 사각형) 사이 거리를 재어
+        공정 능력 파일 assembly.part_to_part 표(풋프린트 이름으로 나눈 종류 쌍)와 비교한다. 재는 법은 JLCPCB 그림
+        (smd-component-spacing-measurement-method.png: 리드 쪽은 패드 끝, 리드 없는 쪽은 몸체 끝). 표에 없는 종류(커넥터·모듈·스위치 등)는
+        unclassified로 내고 판정하지 않는다. 미달이 있으면 종료 1.
 hash  : KiCad 파일의 {상대 경로: sha256} (sch_verdict.py와 같은 값).
 check : 판정 파일(shared/contracts/pcb.md) 형식·근거·해시 검사. 문제가 없으면 종료 0, 있으면 문장을 내고 1.
 """
@@ -404,6 +408,61 @@ def cmd_emc(pcb, routing, out):
     return 0
 
 
+PKG_KINDS = (("BGA", r"BGA|WLCSP|WLP"), ("QFP", r"QFP"), ("QFN", r"QFN|DFN|SON|LGA"), ("SOP", r"SOIC|SOP"), ("SOT", r"SOT|SC-70"))
+
+
+def pkg_kind(fp):
+    """풋프린트 이름 → JLCPCB 간격 표의 종류. 표에 없으면 None. 리드 없는 패키지(DFN·SON·LGA)는 QFN 줄로 본다"""
+    m = re.match(r"[RCLD]_(0201|0402|0603|0805|1206)_|LED_(0201|0402|0603|0805|1206)_", fp)
+    if m:
+        return "chip_" + (m.group(1) or m.group(2))
+    return next((k for k, pat in PKG_KINDS if re.search(pat, fp.upper())), None)
+
+
+def spacing_rows(parts, table, reach=2.5):
+    """parts [{ref, fp, side, rects [(x0, y0, x1, y1)]}] → 같은 면 종류 쌍의 간격과 표 미달. reach 밖의 쌍은 보지 않는다"""
+    need = lambda a, b: (table.get(a) or {}).get(b, (table.get(b) or {}).get(a))
+    gap = lambda p, q: min(math.hypot(max(a[0] - b[2], b[0] - a[2], 0), max(a[1] - b[3], b[1] - a[3], 0)) for a in p["rects"] for b in q["rects"])
+    kinds = {p["ref"]: pkg_kind(p["fp"]) for p in parts}
+    fail, closest, checked = [], {}, 0
+    for i, p in enumerate(parts):
+        for q in parts[i + 1:]:
+            ka, kb = kinds[p["ref"]], kinds[q["ref"]]
+            if p["side"] != q["side"] or not ka or not kb or need(ka, kb) is None:
+                continue
+            g = round(gap(p, q), 3)
+            if g > reach:
+                continue
+            checked += 1
+            key = "–".join(sorted((ka, kb)))
+            if key not in closest or g < closest[key]["gap"]:
+                closest[key] = {"a": p["ref"], "b": q["ref"], "gap": g, "need": need(ka, kb)}
+            if g < need(ka, kb) - 1e-6:
+                fail.append({"a": p["ref"], "b": q["ref"], "kinds": [ka, kb], "gap": g, "need": need(ka, kb)})
+    return {"pairs_checked": checked, "fail": sorted(fail, key=lambda r: r["gap"] - r["need"]), "closest": closest,
+            "unclassified": sorted(f"{p['ref']} ({p['fp']})" for p in parts if not kinds[p["ref"]])}
+
+
+def cmd_spacing(pcb, capability, out):
+    try:
+        import pcbnew
+    except ImportError:
+        return subprocess.run([str(KICAD_CLI.with_name("python.exe")), __file__, *sys.argv[1:]]).returncode
+    b, mm, parts = pcbnew.LoadBoard(str(pcb)), pcbnew.ToMM, []
+    box = lambda o: (lambda r: (mm(r.GetLeft()), mm(r.GetTop()), mm(r.GetRight()), mm(r.GetBottom())))(o.GetBoundingBox())
+    for f in b.GetFootprints():
+        fab = pcbnew.F_Fab if f.GetLayer() == pcbnew.F_Cu else pcbnew.B_Fab
+        rects = [box(p) for p in f.Pads()] + [box(g) for g in f.GraphicalItems() if g.GetLayer() == fab and g.GetClass() == "PCB_SHAPE"]
+        if rects:
+            parts.append({"ref": f.GetReference(), "fp": str(f.GetFPID().GetLibItemName()), "side": b.GetLayerName(f.GetLayer()), "rects": rects})
+    table = (yaml.safe_load(Path(capability).read_text(encoding="utf-8")).get("assembly") or {}).get("part_to_part") or {}
+    res = {"board": Path(pcb).name, "method": "패드·Fab 몸체 외접 사각형 사이 거리 (JLCPCB smd-component-spacing-measurement-method)", **spacing_rows(parts, table)}
+    if out:
+        Path(out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(res, ensure_ascii=False, indent=1))
+    return 1 if res["fail"] else 0
+
+
 # ---------- 판정 파일 ----------
 
 KINDS = ("drc", "parity", "place", "footprint", "power", "critical", "assembly", "silk")
@@ -483,6 +542,8 @@ def main(argv):
         sys.exit(cmd_measure(argv[1], set(filter(None, (opt("--nets") or "").split(","))), cur, opt("--fab"), opt("-o")))
     elif argv[:1] == ["emc"] and len(argv) >= 4 and "--routing" in argv:
         sys.exit(cmd_emc(argv[1], opt("--routing"), opt("-o")))
+    elif argv[:1] == ["spacing"] and len(argv) >= 2:
+        sys.exit(cmd_spacing(argv[1], opt("--capability", CAPABILITY), opt("-o")))
     elif argv[:1] == ["hash"] and len(argv) == 2:
         sys.path.insert(0, str(Path(__file__).parent))
         import sch_verdict

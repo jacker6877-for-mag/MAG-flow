@@ -183,10 +183,10 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 | `items[].need` | `result: unknown`일 때 필요한 자료 |
 | `notes` | 선택 항목. 판정에 영향 없는 메모 목록. 최상위·항목의 알 수 없는 추가 키는 모두 무시한다 |
 
-실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>] [--pins <pin_candidates.yaml>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`·`--fp`)을 못 읽거나 YAML 오류.
+실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>] [--pins <pin_candidates.yaml>] [--rules <sch_check.json>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`·`--fp`)을 못 읽거나 YAML 오류.
 `--sent`는 요청 쪽이 검증 요청 전에 `python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더> -o <hashes_sent.json>`으로 남긴 해시다(설계 9장).
 
-`check`가 문제로 잡는 것 (15가지):
+`check`가 문제로 잡는 것 (16가지):
 
 1. 최상위 필수 키(`req_id, root, scope, hashes, items, summary, verdict`) 누락, `items`가 비었음.
 2. `result`·`kind`·`scope`·`verdict`가 위 값이 아님, `id` 중복.
@@ -203,6 +203,7 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 13. `kind: footprint`에 `fp`가 있는데 `mpn`·`footprint`가 비었음, `sha256`이 64자리 16진수가 아님, `sha256` 없이 `pass`. `sha256`이 있는 항목이 `pass`·`fail`이면 3과 같은 `basis`(랜드 패턴 쪽) 검사.
 14. `--fp`를 주면: `cls: datasheet|missing` 묶음마다 `fp.mpn`·`fp.footprint`가 같은 항목이 없음, `missing` 묶음의 항목이 `fail`이 아님, `datasheet` 묶음의 항목 `fp.sha256`이 지금 풋프린트 파일과 다름(바뀐 풋프린트에 옛 판정). `passive` 묶음이 있는데 `fp` 없는 `footprint` 항목이 없음, `size_ok: false`가 있는데 그 항목이 `fail`이 아님.
 15. `--pins`를 주면: `kind: pin` 항목의 `net`이 그 파일의 넷이 아님, 한 넷에 핀 항목이 둘 이상, `scope: all`인데 핀 항목이 없는 넷(`scope: nets`는 바뀐 넷만 보므로 빠진 넷은 문제가 아님).
+16. `--rules`를 주면: `kind: erc` 항목 수가 `sch_check.json`의 `rule: ERC` 줄 수와, `kind: rule` 항목 수가 나머지 줄 수와 다름(줄마다 항목 하나. 줄이 0개인 쪽은 `pass` 항목 하나).
 
 형식이 어긋난 입력(`items`가 목록이 아님 등)은 예외 없이 문제 문장으로 보고한다.
 

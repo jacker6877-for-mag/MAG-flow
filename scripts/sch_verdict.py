@@ -3,6 +3,7 @@
       python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>]
              [--sent <hashes.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>]
              [--pins <pin_candidates.yaml>] [--rules <sch_check.json>]
+             [--conds <sch_verify_conditions.yaml>]
       python scripts/sch_verdict.py fp list|req|cmp …   풋프린트 랜드 패턴 대조 (scripts/sch_fp.py 머리말)
 종료 코드(check): 0 = 정상, 1 = 문제 있음, 2 = 파일을 못 읽음·YAML 오류
 """
@@ -109,13 +110,14 @@ def _item_problems(it, base, tag):
     return out
 
 
-def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None, fp=None, pins=None, rules=None):
+def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None, fp=None, pins=None, rules=None, conds=None):
     """문제 목록(빈 목록 = 정상). 알 수 없는 추가 키(예: notes)는 문제로 보지 않는다.
     blocks: 블록 이름(blocks.yaml의 id) 목록, 블록마다 typical·rating·calc 항목이 있어야 한다.
     scope: 요청한 범위, 판정 파일의 scope와 같아야 한다. sent: 요청 쪽이 보낸 해시, hashes.before와 같아야 한다.
     fp: `fp list`가 낸 묶음 목록(footprints.json의 groups). 묶음마다 풋프린트 항목이 있어야 한다.
     pins: pin_candidates.yaml의 넷 이름 목록. 핀 항목은 넷마다 하나(`net` 키)여야 한다.
-    rules: sch_check.json의 items. 줄마다 판정 항목 하나(ERC 줄은 erc, 나머지는 rule), 줄이 없는 쪽은 pass 항목 하나."""
+    rules: sch_check.json의 items. 줄마다 판정 항목 하나(ERC 줄은 erc, 나머지는 rule), 줄이 없는 쪽은 pass 항목 하나.
+    conds: 필수 검사 조건 id 목록. 조건마다 `cond`가 그 id인 항목 또는 최상위 conds_na[{id, why}]가 있어야 한다."""
     if not isinstance(verdict, dict):
         return ["판정 파일 최상위가 매핑이 아님"]
     base = Path(base)
@@ -184,6 +186,16 @@ def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None, f
             if kinds.count(kind) != max(want, 1):
                 out.append(f"{kind} 항목이 {kinds.count(kind)}개인데 sch_check.json의 줄은 {want}개 (줄마다 하나, 0줄이면 pass 항목 하나)")
 
+    if conds is not None:
+        got = {it.get("cond") for it in items if isinstance(it, dict) and it.get("cond") is not None} if isinstance(items, list) else set()
+        na = verdict.get("conds_na") or []
+        na = {d.get("id"): d.get("why") for d in na if isinstance(d, dict)} if isinstance(na, list) else {}
+        out += [f"없는 검사 조건 id: {c!r}" for c in sorted(got | set(na), key=str) if c not in conds]
+        out += [f"검사 조건 {c}: conds_na에 why가 비었음" for c in conds if c in na and not na[c]]
+        out += [f"검사 조건 {c}: 항목이 있는데 conds_na에도 있음" for c in conds if c in na and c in got]
+        if scope == "all":  # scope nets는 바뀐 넷의 블록만 본다
+            out += [f"검사 조건 {c}: 항목(cond)도 conds_na도 없음" for c in conds if c not in got and c not in na]
+
     summ = verdict.get("summary")
     if "summary" in verdict:
         if not isinstance(summ, dict):
@@ -243,6 +255,7 @@ def main(argv=None):
     s.add_argument("--fp", type=Path, help="fp list가 낸 footprints.json (묶음마다 풋프린트 항목이 있는지 본다)")
     s.add_argument("--pins", type=Path, help="pin_candidates.yaml (핀 항목이 넷마다 하나인지 본다)")
     s.add_argument("--rules", type=Path, help="sch_check.json (erc·rule 항목이 줄마다 하나인지 본다)")
+    s.add_argument("--conds", type=Path, help="필수 검사 조건 목록 (shared/contracts/sch_verify_conditions.yaml)")
     args = ap.parse_args(argv)
     if args.cmd == "hash":
         if not args.project_dir.is_dir():
@@ -259,7 +272,7 @@ def main(argv=None):
     except (OSError, yaml.YAMLError, UnicodeDecodeError) as e:
         print(f"판정 파일을 읽을 수 없음: {e}")
         return 2
-    sent = blocks = fp = pins = rules = None
+    sent = blocks = fp = pins = rules = conds = None
     try:
         if args.sent:
             sent = json.loads(args.sent.read_text(encoding="utf-8"))
@@ -271,10 +284,12 @@ def main(argv=None):
             pins = [n["net"] for n in yaml.safe_load(args.pins.read_text(encoding="utf-8"))["nets"]]
         if args.rules:
             rules = [dict(r) for r in json.loads(args.rules.read_text(encoding="utf-8"))["items"]]
+        if args.conds:
+            conds = [c["id"] for c in yaml.safe_load(args.conds.read_text(encoding="utf-8"))["conditions"]]
     except (OSError, ValueError, yaml.YAMLError, TypeError, KeyError) as e:
-        print(f"--sent·--blocks·--fp·--pins·--rules 파일을 읽을 수 없음: {e}")
+        print(f"--sent·--blocks·--fp·--pins·--rules·--conds 파일을 읽을 수 없음: {e}")
         return 2
-    problems = check(verdict, args.base, args.project_dir, blocks=blocks, scope=args.scope, sent=sent, fp=fp, pins=pins, rules=rules)
+    problems = check(verdict, args.base, args.project_dir, blocks=blocks, scope=args.scope, sent=sent, fp=fp, pins=pins, rules=rules, conds=conds)
     print("\n".join(problems) if problems else "정상")
     return 1 if problems else 0
 

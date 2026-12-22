@@ -179,14 +179,16 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 | `items[].basis` | `doc` 문서 번호, `page` PDF 쪽 번호(1부터, PDF 뷰어가 보여 주는 쪽 번호. 인쇄된 쪽 번호가 아님. 정수 또는 `"7, 12"`·`"12-13"`), `file` 데이터시트 PDF (`base` 기준 상대 경로, `02-PCB/05-Datasheet/` 아래의 `.pdf`) |
 | `items[].files` | `spice`: deck·결과 파일. `erc`·`rule`: `sch_check.json`. `footprint`: `footprints.json`과 대조 파일. `base` 기준 상대 경로 |
 | `items[].net` | `pin` 항목의 넷 이름(`pin_candidates.yaml`의 `net` 그대로). 핀 항목은 넷마다 하나 |
+| `items[].cond` | 필수 검사 조건 항목의 조건 id(5.2절). 조건의 단위(레일·부품·넷)마다 항목 하나 |
+| `conds_na` | 선택(최상위). 이 보드에 해당하는 단위가 없는 조건 `[{id, why}]` |
 | `items[].fp` | `footprint` 부품 항목의 `{mpn, footprint, sha256}`(`footprints.json` 묶음의 값). 수동 소자 묶음 항목에는 없다 |
 | `items[].need` | `result: unknown`일 때 필요한 자료 |
 | `notes` | 선택 항목. 판정에 영향 없는 메모 목록. 최상위·항목의 알 수 없는 추가 키는 모두 무시한다 |
 
-실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>] [--pins <pin_candidates.yaml>] [--rules <sch_check.json>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`·`--fp`)을 못 읽거나 YAML 오류.
+실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>] [--pins <pin_candidates.yaml>] [--rules <sch_check.json>] [--conds <sch_verify_conditions.yaml>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`·`--fp`)을 못 읽거나 YAML 오류.
 `--sent`는 요청 쪽이 검증 요청 전에 `python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더> -o <hashes_sent.json>`으로 남긴 해시다(설계 9장).
 
-`check`가 문제로 잡는 것 (16가지):
+`check`가 문제로 잡는 것 (17가지):
 
 1. 최상위 필수 키(`req_id, root, scope, hashes, items, summary, verdict`) 누락, `items`가 비었음.
 2. `result`·`kind`·`scope`·`verdict`가 위 값이 아님, `id` 중복.
@@ -204,6 +206,7 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 14. `--fp`를 주면: `cls: datasheet|missing` 묶음마다 `fp.mpn`·`fp.footprint`가 같은 항목이 없음, `missing` 묶음의 항목이 `fail`이 아님, `datasheet` 묶음의 항목 `fp.sha256`이 지금 풋프린트 파일과 다름(바뀐 풋프린트에 옛 판정). `passive` 묶음이 있는데 `fp` 없는 `footprint` 항목이 없음, `size_ok: false`가 있는데 그 항목이 `fail`이 아님.
 15. `--pins`를 주면: `kind: pin` 항목의 `net`이 그 파일의 넷이 아님, 한 넷에 핀 항목이 둘 이상, `scope: all`인데 핀 항목이 없는 넷(`scope: nets`는 바뀐 넷만 보므로 빠진 넷은 문제가 아님).
 16. `--rules`를 주면: `kind: erc` 항목 수가 `sch_check.json`의 `rule: ERC` 줄 수와, `kind: rule` 항목 수가 나머지 줄 수와 다름(줄마다 항목 하나. 줄이 0개인 쪽은 `pass` 항목 하나).
+17. `--conds`를 주면: 항목의 `cond`나 `conds_na`의 `id`가 목록에 없는 id, `conds_na`의 `why`가 비었음, 한 조건이 항목과 `conds_na` 양쪽에 있음, `scope: all`인데 항목도 `conds_na`도 없는 조건.
 
 형식이 어긋난 입력(`items`가 목록이 아님 등)은 예외 없이 문제 문장으로 보고한다.
 
@@ -224,3 +227,13 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 - 재사용: `<P>/02-PCB/_temp/*/sch_verdict.yaml`(지금 요청 제외, 새 파일 먼저)의 `footprint` 항목 가운데 `fp`의 품번·풋프린트·`sha256`이 같고 `pass`·`fail`인 것이 `reuse: {req_id, item}`로 붙는다. 풋프린트 파일이 바뀌면 `sha256`이 달라져 다시 읽는다.
 - 데이터시트나 권장 랜드 패턴 도면이 없으면 `unknown` + `need`.
 - Codex 독립 판독: 새로 읽은 부품마다 `codex.footprint` 하위 요청(입력 `dims` = `<T>/fp/<품번>.dims.yaml`). Codex가 낸 `<품번>.codex_fp.yaml`을 `fp cmp`로 같은 기준에서 다시 대조한다(절차는 `.claude/agents/sch-verify.md` "Codex 대조 요청과 재개").
+
+### 5.2 필수 검사 조건 (추가 2026-12-22)
+
+같은 회로도에서 실행마다 검사하는 동작 조건이 달라지지 않게, `sch-verify`가 반드시 보는 조건을 `shared/contracts/sch_verify_conditions.yaml`에 둔다(`conditions: [{id, name, per, kind, check}]`). 블록마다의 `typical`·`rating`·`calc` 항목과 별개다.
+
+- 조건마다 `per`의 단위(레일·부품·넷) 하나에 항목 하나: `cond: <id>`, `kind`는 조건의 `kind`. 근거(`basis`) 규칙은 다른 항목과 같다.
+- 이 보드에 단위가 없는 조건은 최상위 `conds_na: [{id, why}]`.
+- 자료가 없으면 `result: unknown` + `need`(조건을 빼지 않는다).
+- `check --conds`는 조건마다 항목 또는 `conds_na`가 있는지만 본다. 단위를 빠짐없이 골랐는지는 검사하지 못한다(에이전트가 `notes`에 조건별 단위 수와 ref를 적는다).
+- 조건을 더하거나 고칠 때 id를 다시 쓰지 않는다.

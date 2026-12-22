@@ -108,6 +108,19 @@ class PcbVerifyTest(unittest.TestCase):
             code, out = self.run_tool("check", f, "--base", d, "--project-dir", d / "k")
             self.assertEqual((code, len(out["problems"])), (1, 3), out)
 
+    def test_pair_paths(self):
+        """경로 길이는 패드→패드 최단: 반대쪽 열로 가는 가지(T 접합)는 더하지 않는다. 끊기면 None"""
+        sys.path.insert(0, str(SCRIPT.parent))
+        import pcb_verify
+        box = lambda cx, cy: (cx, cy, lambda x, y: abs(x - cx) <= 0.3 and abs(y - cy) <= 0.3)
+        segs = {"DP": [(0, 0, 10, 0), (5, 0, 5, 3)], "DN": [(0, 1, 9, 1)]}          # DP에 3mm 가지
+        pads = {"DP": {"J.A": box(0, 0), "J.B": box(5, 3), "U.1": box(10, 0)}, "DN": {"J.A": box(0, 1), "U.2": box(9, 1), "U.9": box(20, 20)}}
+        r = pcb_verify.pair_rows([{"name": "A", "max_skew": 0.5, "p": [["DP", "J.A", "U.1"]], "n": [["DN", "J.A", "U.2"]]},
+                                  {"name": "B", "max_skew": 1.0, "p": [["DP", "J.B", "U.1"]], "n": [["DN", "J.A", "U.9"]]}], segs, pads)
+        self.assertEqual((r[0]["p_mm"], r[0]["n_mm"], r[0]["skew_mm"], r[0]["pass"]), (10, 9, 1, False))
+        self.assertEqual(pcb_verify.path_len(segs["DP"], pads["DP"], "J.B", "U.1"), 8)
+        self.assertEqual((r[1]["n_mm"], r[1]["pass"]), (None, None))
+
     def test_emc_rows(self):
         sys.path.insert(0, str(SCRIPT.parent))
         import pcb_verify

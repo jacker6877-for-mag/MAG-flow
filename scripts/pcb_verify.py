@@ -25,6 +25,8 @@ emc   : 배선 규칙(rules/pcb-emc-rules.md) 측정. 내층 배선 수(E02), �
         전원 넷과 2.1 안에서 나란한 구간(E11)·USB 3W(E24), 중요 넷 비아–GND 비아 거리(E07), GND 비아가 없는 가장 큰 빈 원(E08).
         같은 층 배선끼리만 잰다(패드·Zone 구리는 안 봄). E11의 pour_fits는 간격이 0.85 이상이라 사이에 GND Pour가 들어갈 수 있다는 뜻일 뿐,
         실제 구리·비아 유무는 그림으로 확인한다. 측정만 하고 종료 코드는 0(판정은 pcb-verify).
+        routing.yaml에 pair_paths[{name, max_skew, p: [[넷, 시작 패드, 끝 패드], …], n: […]}]가 있으면 쌍의 실제 신호 경로(패드→패드 최단)를
+        방향마다 재어 길이 차를 낸다. 넷 길이 합계는 커넥터 반대쪽 열의 가지까지 더해 경로 길이가 아니다. 평면 길이(비아 길이 0).
 hash  : KiCad 파일의 {상대 경로: sha256} (sch_verdict.py와 같은 값).
 check : 판정 파일(shared/contracts/pcb.md) 형식·근거·해시 검사. 문제가 없으면 종료 0, 있으면 문장을 내고 1.
 """
@@ -312,6 +314,51 @@ def emc_rows(segs, vias, routing, step=0.25, near=2.1, pour_gap=0.85):
     return out
 
 
+def path_len(segs, pads, a, c):
+    """한 넷의 배선 [(x0, y0, x1, y1)]과 패드 {이름: (cx, cy, 안에 있나(x, y))}에서 패드 a→c 최단 경로 길이. 길이 없으면 None.
+    shortcut: 층을 안 본다(비아 길이 0, 사용자 결정 2026-12-22) — 다른 층 배선이 비아 없이 같은 점에서 만나도 이어진 것으로 본다, DRC 미연결 0인 보드에만 쓴다"""
+    import heapq
+    g, key = {}, lambda x, y: (round(x, 3), round(y, 3))
+    def link(u, v, w):
+        g.setdefault(u, []).append((v, w)); g.setdefault(v, []).append((u, w))
+    for x0, y0, x1, y1 in segs:
+        s, e = key(x0, y0), key(x1, y1)
+        link(s, e, math.dist(s, e))
+    ends = [(u, v) for u in list(g) for v, _ in g[u] if u < v]
+    for q in list(g):                       # 배선 중간에 붙은 가지(T 접합)
+        for u, v in ends:
+            if q not in (u, v) and 0 < math.dist(q, u) and 0 < math.dist(q, v) and seg_dist(*q, *u, *v) < 0.02:
+                link(q, u, math.dist(q, u)); link(q, v, math.dist(q, v))
+    for n, (cx, cy, inside) in pads.items():   # 패드 안에서 끝난 배선은 패드 중심까지 이은 것으로 본다
+        for q in [q for q in g if isinstance(q, tuple)]:
+            if inside(*q):
+                link(n, q, math.dist((cx, cy), q))
+    d, h = {a: 0}, [(0, a, a)]
+    while h:
+        w, _, u = heapq.heappop(h)
+        if u == c:
+            return w
+        for v, x in g.get(u, []):
+            if w + x < d.get(v, 1e9):
+                d[v] = w + x
+                heapq.heappush(h, (w + x, str(v), v))
+    return None
+
+
+def pair_rows(pairs, net_segs, net_pads):
+    """routing.yaml의 pair_paths → 방향별 경로 길이와 차. 경로가 끊겨 있으면 길이·pass가 None"""
+    def total(legs):
+        ls = [path_len(net_segs.get(n, []), net_pads.get(n, {}), a, c) for n, a, c in legs]
+        return None if None in ls else round(sum(ls), 2)
+    rows = []
+    for pr in pairs or []:
+        P, N = total(pr["p"]), total(pr["n"])
+        skew = None if None in (P, N) else round(abs(P - N), 2)
+        rows.append({"name": pr["name"], "p_mm": P, "n_mm": N, "skew_mm": skew, "max_skew": pr.get("max_skew"),
+                     "pass": None if skew is None or pr.get("max_skew") is None else skew <= pr["max_skew"], "legs": {"p": pr["p"], "n": pr["n"]}})
+    return rows
+
+
 def cmd_emc(pcb, routing, out):
     try:
         import pcbnew
@@ -325,8 +372,19 @@ def cmd_emc(pcb, routing, out):
         else:
             segs.setdefault(b.GetLayerName(t.GetLayer()), []).append(
                 (t.GetNetname(), mm(t.GetStart().x), mm(t.GetStart().y), mm(t.GetEnd().x), mm(t.GetEnd().y), mm(t.GetWidth())))
+    rt = yaml.safe_load(Path(routing).read_text(encoding="utf-8"))
     res = {"board": Path(pcb).name, "inner_tracks": sum(len(v) for k, v in segs.items() if k not in ("F.Cu", "B.Cu")),
-           **emc_rows(segs, vias, yaml.safe_load(Path(routing).read_text(encoding="utf-8")))}
+           **emc_rows(segs, vias, rt)}
+    if rt.get("pair_paths"):
+        V, net_segs, net_pads = lambda x, y: pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y)), {}, {}
+        for ss in segs.values():
+            for n, *xy, _ in ss:
+                net_segs.setdefault(n, []).append(xy)
+        for f in b.GetFootprints():
+            for p in f.Pads():
+                net_pads.setdefault(p.GetNetname(), {})[f"{f.GetReference()}.{p.GetNumber()}"] = (
+                    mm(p.GetPosition().x), mm(p.GetPosition().y), lambda x, y, p=p: p.HitTest(V(x, y)))
+        res["pair_paths"] = pair_rows(rt["pair_paths"], net_segs, net_pads)
     ps = pcbnew.SHAPE_POLY_SET()
     b.GetBoardPolygonOutlines(ps, False)
     bb, gv, void = ps.BBox(), [(x, y) for n, x, y in vias if n == "GND"], (0.0, None)

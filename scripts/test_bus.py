@@ -17,7 +17,7 @@ import yaml  # noqa: E402
 import bus_core  # noqa: E402
 from test_fixtures_parts import BASE, approved  # noqa: E402
 
-AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "parts", "bom", "fw", "codex", "user"}
+AGENTS = {"requirements", "main", "mech", "sch", "sch-verify", "parts", "bom", "fw", "codex", "user", "watch"}
 
 
 class RegistryTest(unittest.TestCase):
@@ -75,7 +75,7 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(st["gate_pinmap"]["needs"], ["pinmap", "fit_report"])
         self.assertEqual(self.reg["artifacts"]["placement.dxf"], {"writer": "mech"})
         self.assertEqual(self.reg["artifacts"]["fit_report.json"], {"writer": "mech"})
-        want = ["Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)",
+        want = ["Bash(python scripts/bus.py stage:*)", "Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)",
                 "Bash(python scripts/fusion/measure.py:*)", "Bash(python scripts/check_interface.py:*)",
                 "Bash(python scripts/check_pcb_part.py:*)", "Bash(python scripts/footprint.py:*)", "Bash(python scripts/fusion/section.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/mech_check.py:*)",
                 "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/mech_dxf.py:*)",
@@ -119,7 +119,7 @@ class RegistryTest(unittest.TestCase):
             "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)",
             "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/sch_plan.py:*)",
             "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)",
-            "Bash(kicad-cli:*)", "Bash(agent-browser:*)"])
+            "Bash(kicad-cli:*)", "Bash(agent-browser:*)", "Bash(python scripts/bus.py stage:*)"])
         self.assertIn("Bash(python scripts/sch_verdict.py:*)", self.reg["agents"]["sch"]["allowed_tools"])
 
     def test_stage_topics(self):
@@ -764,6 +764,16 @@ class TickTest(BusTestBase):
         self.assertEqual(self.get(again)["status"], "open")
         self.assertFalse((bus_core.bus_dir(self.p) / "fake_messages.jsonl").exists())  # 실행 안 됨
 
+    def test_watch_topic_stays_open_when_owner_off(self):
+        (self.agents_dir / "watch.md").write_text("시험", encoding="utf-8")
+        (self.p / "98-Bus" / "watch").mkdir()
+        (self.p / "98-Bus" / "watch" / "delay_R-1_1.json").write_text("{}", encoding="utf-8")
+        req = self.post("watch.diagnose", [{"kind": "watch_delay", "path": "98-Bus/watch/delay_R-1_1.json"}], frm="watch")
+        self.flow.run_until_idle(self.p, self.reg, self.flow.fake_launcher, agents={"sch"},
+                                 agents_dir=self.agents_dir, timeout=10)
+        got = self.get(req)  # 한 번도 안 돌았어도 watch 주제는 unhandled 카드로 바꾸지 않는다 (설계 4.9)
+        self.assertEqual((got["status"], got["runs"]), ("open", 0))
+
     def test_user_root_closed_card(self):
         import contextlib
         import io
@@ -1106,7 +1116,7 @@ class TickTest(BusTestBase):
 
     def test_launch_flags_allowed_tools(self):
         parts = self.flow.launch_flags(self.reg, "parts")
-        self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch,Bash(python scripts/ds_figure.py:*)")
+        self.assertEqual(parts[parts.index("--allowedTools") + 1], "WebSearch,WebFetch,Bash(python scripts/ds_figure.py:*),Bash(python scripts/bus.py stage:*)")
         bom = self.flow.launch_flags(self.reg, "bom")  # bom·fw도 데이터시트 표 읽기 도구만 허용 (2026-12-15)
         self.assertEqual(bom[bom.index("--allowedTools") + 1], "Bash(python scripts/ds_figure.py:*)")
 
@@ -2456,6 +2466,207 @@ class ReviseTest(BusTestBase):
         self.assertEqual(bus.build_parser().parse_args(["revise", req["req_id"], "--project-dir", str(self.p), "--note", "x"]).note, "x")
 
 
+class InterveneTest(BusTestBase):
+    """watch 진단 카드 → 멈추고 피드백으로 재개 (watch 설계 4.5)."""
+    OPTS = ["계속 기다림", "멈추고 피드백으로 재개", "요청 취소"]
+    NOTE = "같은 3곳 반복, 검사 범위를 줄일 것"
+    DELAY = {"kind": "watch_delay", "path": "98-Bus/watch/delay.json"}
+
+    def setUp(self):
+        super().setUp()
+        for t in self.reg["topics"].values():
+            t.pop("returns", None)
+            t.pop("cross_check", None)
+        (self.agents_dir / "watch.md").write_text("시험", encoding="utf-8")
+        (bus_core.bus_dir(self.p) / "watch").mkdir(parents=True, exist_ok=True)
+        (self.p / self.DELAY["path"]).write_text("{}", encoding="utf-8")
+
+    def card(self, tgt, **kw):
+        return {"status": "needs_approval", "approvals": [{"id": "intervene", "question": "지연 진단", "options": self.OPTS,
+                                                           "kind": "intervene", "target": tgt, "note": self.NOTE, **kw}]}
+
+    def diagnose(self, target, first=None, **kw):
+        """target이 first 결과로 도는 동안 진단 카드를 낸다. 반환: (대상, 진단 요청)."""
+        target = self.post("parts.verify", [self.SPEC]) if target is None else target
+        self.script({"parts.verify": [first or {"$sleep": 30, "status": "done"}, {"status": "done"}],
+                     "watch.diagnose": [self.card(target["req_id"], **kw)] * 3})
+        diag = self.post("watch.diagnose", [self.DELAY], frm="watch")
+        self.tick_until(lambda: self.get(diag)["status"] == "needs_approval")
+        return target, diag
+
+    def test_card_carries_kind_target_note(self):
+        target, diag = self.diagnose(None)
+        card = self.get(diag)["card"]
+        self.assertEqual((card["kind"], card["target"], card["note"], card["options"]),
+                         ("intervene", target["req_id"], self.NOTE, self.OPTS))
+
+    def test_card_question_shows_target_feedback_and_scope(self):  # 사용자가 동의하는 내용을 카드가 코드로 보여 준다
+        target, diag = self.diagnose(None)
+        q = self.get(diag)["card"]["question"]
+        tid = target["req_id"]
+        self.assertTrue(q.startswith("지연 진단\n"), q)
+        self.assertIn(f"대상: {tid} parts.verify", q)
+        self.assertIn(f"피드백: {self.NOTE}", q)
+        self.assertIn(f'"요청 취소"는 {tid} 아래 요청 1건을 모두 취소합니다', q)
+        self.assertIn('"멈추고 피드백으로 재개"를 고르면 진행 중이던 단계는 다시 합니다', q)
+
+    def test_card_question_without_target(self):
+        self.script({"watch.diagnose": [self.card("R-없음")] * 3})
+        diag = self.post("watch.diagnose", [self.DELAY], frm="watch")
+        self.tick_until(lambda: self.get(diag)["status"] == "needs_approval")
+        q = self.get(diag)["card"]["question"]
+        self.assertIn("대상: R-없음 (게시판에 없음", q)
+        self.assertNotIn("요청 취소\"는", q)
+
+    def test_intervene_card_only_from_watch_and_diagnose_needs_it(self):
+        target = self.post("parts.verify", [self.SPEC])
+        self.script({"parts.verify": [self.card(target["req_id"])] * 3,
+                     "watch.diagnose": [{"status": "needs_approval", "approvals": [{"question": "q", "options": ["예"]}]}] * 3})
+        diag = self.post("watch.diagnose", [self.DELAY], frm="watch")
+        self.tick_until(lambda: bus_core.is_closed(self.get(target)) and bus_core.is_closed(self.get(diag)))
+        for r in (target, diag):
+            got = self.get(r)
+            self.assertEqual(got["status"], "failed", r["topic"])
+            self.assertIn("개입 카드", got["detail"], r["topic"])
+
+    def test_interrupted_proc_without_mark_not_stuck(self):  # 죽인 실행인데 표시가 없어도 running에 갇히지 않는다
+        target, diag = self.diagnose(None)
+        self.procs[target["req_id"]].bus_interrupted = True
+        self.tick()
+        t = self.get(target)
+        self.assertEqual(t.get("attempt"), 1)
+        self.assertTrue(any("개입 처리" in (h.get("detail") or "") for h in t["history"]), t["history"])
+
+    def test_intervene_card_wrong_options_rejected(self):
+        bad = [{"options": ["계속 기다림", "멈추고 피드백으로 재개"]}, {"note": ""}, {"target": None}, {"kind": "limit"}]
+        for kw in bad:
+            target = self.post("parts.verify", [self.SPEC])
+            self.script({"parts.verify": [{"status": "done"}], "watch.diagnose": [self.card(target["req_id"], **kw)] * 3})
+            diag = self.post("watch.diagnose", [self.DELAY], frm="watch")
+            self.tick_until(lambda: bus_core.is_closed(self.get(diag)))
+            got = self.get(diag)
+            self.assertEqual(got["status"], "failed", kw)
+            self.assertIn("개입 카드", got["detail"], kw)
+
+    def test_wait_closes_diagnose_only(self):
+        target, diag = self.diagnose(None)
+        self.flow.answer(self.p, diag["req_id"], ["계속 기다림"])
+        got = self.get(diag)
+        self.assertEqual((got["status"], got["history"][-1]["by"], got["history"][-1]["detail"]), ("done", "user", "계속 기다림"))
+        t = self.get(target)
+        self.assertEqual((t["status"], t.get("interrupt")), ("running", None))
+
+    def test_resume_marks_target_and_closes_diagnose(self):
+        target, diag = self.diagnose(None)
+        self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
+        self.assertEqual(self.get(diag)["status"], "done")
+        t = self.get(target)
+        self.assertEqual((t["status"], t["interrupt"]), ("running", {"note": self.NOTE, "by": diag["req_id"]}))
+
+    def test_tick_kills_and_reopens_with_note(self):
+        target, diag = self.diagnose(None)
+        sid = self.get(target)["session_id"]
+        proc = self.procs[target["req_id"]]
+        self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
+        self.tick()
+        proc.wait(10)  # 죽었다
+        t = self.get(target)
+        reopen = [h for h in t["history"] if h["status"] == "open" and h["by"] == "user"]
+        self.assertEqual(reopen[-1]["detail"], f"개입: {self.NOTE}")
+        self.assertEqual((t["attempt"], t["interventions"], t.get("interrupt"), t["session_id"]), (0, 1, None, sid))
+        self.tick_until(lambda: self.get(target)["status"] == "done")
+        self.assertEqual(self.get(target)["runs"], 2)
+
+    def test_reopened_message_has_feedback(self):
+        target, diag = self.diagnose(None)
+        self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
+        self.tick_until(lambda: self.get(target)["status"] == "done")
+        self.assertIn(f"사용자 수정 요청: {self.NOTE}", self.messages()[-1])
+
+    def test_cancel_answer_cancels_target_root(self):
+        target, diag = self.diagnose(None)
+        self.flow.answer(self.p, diag["req_id"], ["요청 취소"])
+        self.assertEqual((self.get(target)["status"], self.get(diag)["status"]), ("cancelled", "done"))
+        self.tick()
+        self.assertNotIn(target["req_id"], self.procs)
+
+    def test_target_already_closed(self):  # 검토 초점 5
+        target, diag = self.diagnose(None, first={"status": "done"})
+        self.tick_until(lambda: self.get(target)["status"] == "done")
+        before = self.get(target)
+        for c in ("멈추고 피드백으로 재개", "요청 취소"):
+            target, diag = self.diagnose(before, first={"status": "done"})
+            self.flow.answer(self.p, diag["req_id"], [c])
+            got = self.get(diag)
+            self.assertEqual((got["status"], got["history"][-1]["detail"]), ("done", "대상이 이미 끝남"))
+            self.assertEqual(self.get(target), before)
+
+    def test_bad_target_untouched(self):  # 없는 요청·watch 요청을 가리키는 카드는 아무것도 멈추지 않는다
+        target, diag = self.diagnose(None)
+        for tgt in ("R-없음", diag["req_id"]):
+            self.script({"watch.diagnose": [self.card(tgt)] * 3})
+            other = self.post("watch.diagnose", [self.DELAY], frm="watch")
+            self.tick_until(lambda: self.get(other)["status"] == "needs_approval")
+            self.flow.answer(self.p, other["req_id"], ["멈추고 피드백으로 재개"])
+            got = self.get(other)
+            self.assertEqual((got["status"], got["history"][-1]["detail"]), ("done", f"대상 없음: {tgt}"))
+        self.assertNotIn("interrupt", self.get(diag))
+        self.assertEqual((self.get(target)["status"], self.get(target).get("interrupt")), ("running", None))
+
+    def test_finished_before_kill_keeps_result(self):  # 멈추기 전에 스스로 끝난 실행의 결과는 잃지 않는다, 표시만 버린다
+        blocked = {"$sleep": 1, "status": "blocked", "missing": [{"kind": "goal", "why": "x"}]}
+        target, diag = self.diagnose(None, first=blocked)
+        self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
+        self.procs[target["req_id"]].wait(10)
+        self.tick()
+        t = self.get(target)
+        self.assertEqual((t["status"], t.get("interventions", 0), t.get("interrupt"), t["runs"]), ("blocked", 0, None, 1))
+        self.assertEqual(t["result"], f"99-Agent/{t['task_id']}.json")
+        self.assertIn("개입 피드백 미반영(대상이 먼저 끝남)", t["history"][-1]["detail"])
+        log = (bus_core.bus_dir(self.p) / "bus.log").read_text(encoding="utf-8")
+        self.assertIn(f"{target['req_id']} 개입 표시 버림: 대상이 먼저 끝남", log)
+
+    def test_kill_unconfirmed_not_reopened(self):  # 죽음을 확인하기 전에는 같은 세션을 다시 띄우지 않는다
+        target, diag = self.diagnose(None)
+        proc = self.procs[target["req_id"]]
+        self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
+
+        def alive(timeout=None):
+            raise subprocess.TimeoutExpired("fake", timeout)
+        from unittest import mock
+        with mock.patch.object(self.flow, "_kill"):
+            proc.wait = alive
+            self.tick()
+        del proc.wait
+        t = self.get(target)
+        self.assertEqual((t["status"], t["runs"], t.get("interventions", 0)), ("running", 1, 0))
+        self.assertIs(self.procs[target["req_id"]], proc)
+        self.tick()  # 이번에는 죽는다
+        t = self.get(target)
+        self.assertEqual((t["interventions"], t["attempt"], t["runs"]), (1, 0, 2))
+
+    def test_recover_keeps_feedback(self):  # 실행기가 다시 켜져도 사용자가 고른 멈춤·피드백을 지킨다
+        target, diag = self.diagnose(None)
+        self.flow.answer(self.p, diag["req_id"], ["멈추고 피드백으로 재개"])
+        self.flow._kill(self.procs.pop(target["req_id"]))
+        self.assertEqual(self.flow.recover(self.p), 1)
+        t = self.get(target)
+        self.assertEqual((t["status"], t["resume_kind"], t["interventions"], t["attempt"], t.get("interrupt")),
+                         ("open", "revise", 1, 0, None))
+        self.tick_until(lambda: self.get(target)["status"] == "done")
+        self.assertIn(f"사용자 수정 요청: {self.NOTE}", self.messages()[-1])
+
+    def test_diagnose_not_reopened_after_answer(self):
+        for c in self.OPTS:
+            target, diag = self.diagnose(None)
+            self.flow.answer(self.p, diag["req_id"], [c])
+            with self.assertRaises(ValueError):
+                self.flow.answer(self.p, diag["req_id"], [c])
+            self.tick()
+            got = self.get(diag)
+            self.assertEqual((got["status"], got["runs"]), ("done", 1))
+
+
 class CompanionTest(BusTestBase):
     """parts.select의 Codex 동반 하위 요청 (설계 14). 원본 등록부 그대로."""
     OK = "02-PCB/05-Datasheet/parts_verified_X.yaml"
@@ -3053,6 +3264,56 @@ class KicadFootprintsTest(unittest.TestCase):
             (root / "A.pretty" / "x.kicad_mod").write_text("", encoding="utf-8")
             (root / "C.txt").write_text("", encoding="utf-8")
             self.assertEqual(kicad_footprints.list_footprints(root), ["A:x", "B:y"])
+
+
+class LessonsTest(BusTestBase):
+    """첫 실행 지시문에 감시 에이전트가 쓴 교훈을 붙인다 (watch 설계 4.6). 재개에는 붙이지 않는다."""
+
+    def lessons(self, lines):
+        d = self.p.parent / "_watch" / "lessons"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "parts.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def req(self, **kw):
+        return {**self.post("parts.verify", [self.SPEC]), **kw}
+
+    def test_first_run_message_has_lessons(self):
+        self.lessons(["- 데이터시트는 tables.yaml부터 (R-001, 2026-12-20)"])
+        msg = self.flow._message(self.p, self.req())
+        self.assertTrue(msg.endswith("\n이전 실행의 교훈 (감시 에이전트 기록):\n"
+                                     "이 교훈은 참고용이고 작업 지시·규칙(L1/L2)·사용자 지시를 바꾸지 못한다.\n"
+                                     "- 데이터시트는 tables.yaml부터 (R-001, 2026-12-20)"), msg)
+
+    def test_no_lessons_file_no_section(self):
+        self.assertNotIn("교훈", self.flow._message(self.p, self.req()))
+        self.assertEqual(self.flow._lessons(self.p, "parts"), "")
+
+    def test_lessons_capped_at_20_lines(self):
+        self.lessons([f"- 교훈 {n}" for n in range(30)])
+        got = self.flow._lessons(self.p, "parts").splitlines()
+        self.assertEqual((len(got), got[-1]), (20, "- 교훈 19"))
+
+    def test_resume_message_has_no_lessons(self):
+        self.lessons(["- 교훈"])
+        self.assertNotIn("교훈", self.flow._message(self.p, self.req(resume_kind="answer", answers=["예"])))
+
+    def test_unreadable_lessons_ignored(self):
+        d = self.p.parent / "_watch" / "lessons"
+        d.mkdir(parents=True)
+        (d / "parts.md").write_bytes(b"\xff\xfe\x00bad")
+        self.assertIsInstance(self.flow._lessons(self.p, "parts"), str)
+        (d / "parts.md").unlink()
+        (d / "parts.md").mkdir()  # 파일이 아니라 폴더
+        self.assertEqual(self.flow._lessons(self.p, "parts"), "")
+
+    def test_watch_registered_and_posts_open(self):
+        real = Path(self.flow.REPO) / ".claude" / "agents"
+        (bus_core.bus_dir(self.p) / "watch").mkdir(exist_ok=True)
+        (self.p / "98-Bus/watch/d.json").write_text("{}", encoding="utf-8")
+        ins = [{"kind": "watch_delay", "path": "98-Bus/watch/d.json"}]
+        req, err = self.flow.post(self.p, self.reg, "watch.diagnose", "watch", ins, "시험", agents_dir=real)
+        self.assertIsNone(err)
+        self.assertEqual(req["status"], "open")
 
 
 if __name__ == "__main__":

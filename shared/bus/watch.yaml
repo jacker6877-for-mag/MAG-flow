@@ -1,0 +1,8 @@
+min_samples: 3
+stage_factor: 2      # 단계 초과: 경과 > max(중앙값 × stage_factor, 과거 최댓값)
+request_factor: 2    # 요청 초과: 경과 > 주제 중앙값 × request_factor
+silent_secs: 600     # 무응답
+tick_secs: 30
+summary_secs: 1800
+review_every: 20     # 프로젝트마다 닫힌 요청 N건에 누적 분석
+lessons_max: 20

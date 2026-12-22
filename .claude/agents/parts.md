@@ -110,6 +110,11 @@ tools: Read, Write, Grep, Glob, WebFetch, WebSearch, Bash
 - 승인 부품 데이터시트 PDF는 게시판이 `02-PCB/05-Datasheet/<part_class>_<제조사>_<order_mpn>.pdf`로 내려받는다(사본이면 끝에 `_copy`). 직접 내려받지 않는다.
 - `sources[]`에 사용한 데이터시트·판매처 URL과 조회일.
 
+## 진행 보고
+시작할 때 `python scripts/bus.py stage --list`를 한 번 불러 이 요청 주제의 단계 id 목록을 받는다. 단계가 바뀔 때마다 `python scripts/bus.py stage <단계 id>`를 부르되, 단계 id는 그 목록에 나온 것만 쓴다.
+한 단계가 길면 그 안의 구분점에서 `python scripts/bus.py stage <단계 id> --note "<한 줄>"`로 다시 부른다(예: `--note "시트 2/4"`).
+이 명령은 실패해도 작업에 영향이 없다. 실패하면 무시하고 계속한다.
+
 ## 금지
 - 주문·결제·장바구니·견적 요청 (외부 주문 절대 금지).
 - 추측 값: 출처 없는 수치·MPN·핀 정보. 못 찾으면 `unresolved: true`.

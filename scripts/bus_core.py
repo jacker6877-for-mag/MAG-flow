@@ -17,6 +17,10 @@ def _load(path: Path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
+def _load_optional(path: Path) -> dict:
+    return (_load(path) or {}) if path.exists() else {}
+
+
 def load_registry(dir: Path = SHARED_BUS) -> dict:
     dir = Path(dir)
     t = _load(dir / "topics.yaml")
@@ -37,6 +41,9 @@ def load_registry(dir: Path = SHARED_BUS) -> dict:
         "artifacts": _load(dir / "artifacts.yaml"),
         "stages": stages,
         "agents": ((_load(dir / "agents.yaml") or {}).get("agents") or {}) if (dir / "agents.yaml").exists() else {},
+        # reg["stages"]는 파이프라인 단계가 이미 쓰므로 주제별 진행 단계는 topic_stages
+        "topic_stages": _load_optional(dir / "stages.yaml"),
+        "watch": _load_optional(dir / "watch.yaml"),
     }
 
 
@@ -63,6 +70,42 @@ def ensure_dirs(project: Path) -> None:
 
 def _now() -> str:
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def report(stage=None, note=None, program=None, project=None, env=os.environ, unknown=False) -> bool:
+    """진행 보고 한 줄을 98-Bus/progress.jsonl에 덧붙인다. 어떤 실패도 밖으로 내지 않는다."""
+    try:
+        project = project or env.get("BUS_PROJECT_DIR")
+        if not project:
+            return False
+        line = {"at": _now(), "req_id": env.get("BUS_REQ_ID"), "topic": env.get("BUS_TOPIC"),
+                "agent": env.get("BUS_AGENT"), "stage": stage, "note": note, "program": program, "unknown": unknown}
+        if program:
+            line["pid"] = os.getpid()
+        line = {k: v for k, v in line.items() if v}
+        path = bus_dir(project) / "progress.jsonl"
+        if not path.parent.is_dir():
+            return False
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        return True
+    except Exception:
+        return False
+
+
+def read_progress(project: Path) -> list[dict]:
+    """progress.jsonl을 읽는다. 쓰는 도중 깨진 줄은 건너뛴다."""
+    path = bus_dir(project) / "progress.jsonl"
+    out = []
+    if path.exists():
+        for ln in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                j = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(j, dict):  # 5·[] 같은 줄은 보고가 아니다
+                out.append(j)
+    return out
 
 
 def exclusive_create(path: Path, text: str = "") -> bool:

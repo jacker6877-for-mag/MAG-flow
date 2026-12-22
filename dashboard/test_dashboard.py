@@ -107,6 +107,61 @@ class DataTest(unittest.TestCase):
         self.assertEqual(data.request_detail(self.root, "p1", "T-REQ-001")["request"], None)
         self.assertIsNone(data.request_detail(self.root, "p1", "R-404"))
 
+    def test_projects_skip_underscore_folders(self):
+        (self.root / "projects" / "_watch" / "98-Bus").mkdir(parents=True)
+        (self.root / "projects" / "_watch" / "98-Bus" / "events.jsonl").write_text("", "utf-8")
+        self.assertEqual(data.projects(self.root), ["p1"])
+
+    # ── 감시(watch) 진행 표시 ──
+    NOW = dt.datetime(2026, 12, 21, 12, 0, 0, tzinfo=dt.timezone.utc)
+
+    def put_status(self, content=None, age=10, raw=None):
+        d = self.root / "projects" / "p1" / "98-Bus" / "watch"
+        d.mkdir(exist_ok=True)
+        if raw is None:
+            raw = json.dumps({"at": (self.NOW - dt.timedelta(seconds=age)).isoformat(), "watch_off": False,
+                              "runner_off": False, "programs": [], "stage_table": {}, **(content or {})})
+        (d / "status.json").write_text(raw, "utf-8")
+
+    def test_watch_missing_file_is_stale(self):
+        self.assertTrue(data.watch(self.root / "projects" / "p1", self.NOW)["stale"])
+
+    def test_watch_old_file_is_stale(self):
+        self.put_status(age=121)
+        self.assertTrue(data.watch(self.root / "projects" / "p1", self.NOW)["stale"])
+        self.put_status(age=119)
+        self.assertFalse(data.watch(self.root / "projects" / "p1", self.NOW)["stale"])
+
+    def test_broken_status_json_is_stale(self):
+        for raw in ('{"at": "2026-12-21T1', "[]", '{"at": 5}', '{"at": "아님"}', '{"requests": [1, "x"]}'):
+            self.put_status(raw=raw)
+            self.assertTrue(data.watch(self.root / "projects" / "p1", self.NOW)["stale"], raw)
+
+    def test_state_attaches_progress_to_agent(self):
+        req = {"req_id": "R-3", "agent": "mech", "topic": "mech.detail", "stage": "case", "stage_name": "케이스",
+               "stage_no": 2, "stage_total": 5, "pct": 40, "eta": 600, "delayed": ["stage_over"], "elapsed": 300}
+        self.put_status({"requests": [req], "stage_table": {"R-3": [{"stage": "case", "name": "케이스", "secs": 60, "median": 50}]}})
+        s = data.state(self.root, "p1", REG, now=self.NOW)
+        p = {a["key"]: a for a in s["agents"]}
+        self.assertEqual({k: p["mech"]["progress"][k] for k in ("stage_name", "stage_no", "stage_total", "pct", "eta", "delayed")},
+                         {"stage_name": "케이스", "stage_no": 2, "stage_total": 5, "pct": 40, "eta": 600, "delayed": ["stage_over"]})
+        self.assertIsNone(p["parts"]["progress"])
+        self.assertFalse(s["watch"]["stale"])
+        self.assertEqual(s["watch"]["stage_table"]["R-3"][0]["median"], 50)
+
+    def test_state_stale_hides_progress(self):
+        self.put_status({"requests": [{"req_id": "R-3", "agent": "mech", "stage_name": "케이스"}]}, age=500)
+        s = data.state(self.root, "p1", REG, now=self.NOW)
+        self.assertTrue(s["watch"]["stale"])
+        self.assertNotIn("requests", s["watch"])
+        self.assertTrue(all(a["progress"] is None for a in s["agents"]))
+
+    def test_state_without_watch_file_still_works(self):
+        s = data.state(self.root, "p1", REG, now=self.NOW)
+        self.assertTrue(s["watch"]["stale"])
+        self.assertEqual(sorted(r["id"] for r in s["requests"]), ["R-1", "R-2", "R-3", "R-4", "R-5"])
+        self.assertEqual(s["agents"][0]["key"], "requirements")
+
     def test_artifact_only_inside_project(self):
         pdir = Path(self.root) / "projects" / "p1"
         (pdir / "a.png").write_bytes(b"PNG")

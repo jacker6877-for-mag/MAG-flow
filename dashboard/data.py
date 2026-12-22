@@ -69,7 +69,7 @@ def def_path(agent):
 def projects(root):
     try:
         return sorted(p.name for p in (Path(root) / "projects").iterdir()
-                      if (p / "98-Bus" / "events.jsonl").is_file())
+                      if not p.name.startswith("_") and (p / "98-Bus" / "events.jsonl").is_file())
     except OSError:
         return []
 
@@ -131,7 +131,30 @@ def _run_state(mine):
     return "idle"
 
 
-def state(root, project, reg, sessions=None):
+WATCH_STALE_SECS = 120  # status.json이 이보다 오래되면 감시가 꺼진 것
+
+
+def watch(pdir, now):
+    """watch.py가 쓴 98-Bus/watch/status.json을 읽는다. 없거나 깨졌거나 오래됐으면 {"stale": True}만 (진행 값은 숨긴다)."""
+    j = read_json(Path(pdir) / "98-Bus" / "watch" / "status.json")
+    try:
+        at = dt.datetime.fromisoformat(j["at"])
+        if at.tzinfo is None:
+            at = at.astimezone()
+        if (now - at).total_seconds() > WATCH_STALE_SECS:
+            return {"stale": True}
+    except (TypeError, KeyError, ValueError):
+        return {"stale": True}
+    reqs = j.get("requests")
+    progs = j.get("programs")
+    table = j.get("stage_table")
+    return {**j, "stale": False,
+            "requests": [r for r in reqs if isinstance(r, dict)] if isinstance(reqs, list) else [],
+            "programs": [g for g in progs if isinstance(g, dict)] if isinstance(progs, list) else [],
+            "stage_table": table if isinstance(table, dict) else {}}
+
+
+def state(root, project, reg, sessions=None, now=None):
     """sessions: session_index()의 결과. 주면 요청·에이전트마다 토큰 [입력, 출력, 캐시 쓰기, 캐시 읽기]를 붙인다."""
     sessions, counted = sessions or {}, set()
     pdir = Path(root) / "projects" / project
@@ -165,8 +188,13 @@ def state(root, project, reg, sessions=None):
                              "created": str(j.get("created") or ""), "summary": str(j.get("summary") or "")[:300]})
     solo.sort(key=lambda x: x["created"])
 
+    w = watch(pdir, now or dt.datetime.now().astimezone())
+    running = {}  # 에이전트 → 실행 중 요청 진행 (없으면 None)
+    for r in w.get("requests", []):
+        running.setdefault(alias(str(r.get("agent"))), r)
     agents = []
     for key, name in AGENTS:
+        pr = running.get(key)
         mine = [i for i in items if i["owner"] == key]
         own = [s for s in solo if s["agent"] == key]
         used = any(i["status"] == "done" for i in mine) or bool(own)
@@ -180,7 +208,9 @@ def state(root, project, reg, sessions=None):
             "tok": [sum(i["tok"][n] for i in mine) for n in range(4)],
             "summary": latest["summary"] if latest else "",
             "last_id": latest["id"] if latest else None,
-            "updated": mine[0]["updated"] if mine else None})
+            "updated": mine[0]["updated"] if mine else None,
+            "progress": {k: pr.get(k) for k in ("req_id", "stage_name", "stage_no", "stage_total", "pct", "eta", "delayed")}
+            if pr else None})
 
     pairs = {}
     for i in items:
@@ -195,7 +225,7 @@ def state(root, project, reg, sessions=None):
                "from": e.get("from_status"), "to": e.get("to_status"), "detail": str(e.get("detail") or "")[:160]}
               for e in events if e.get("to_status") != "claimed"][-50:][::-1]
     return {"project": project, "agents": agents, "pairs": list(pairs.values()), "events": recent,
-            "requests": items, "solo": solo}
+            "requests": items, "solo": solo, "watch": w}
 
 
 def request_detail(root, project, rid):

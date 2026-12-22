@@ -50,6 +50,12 @@ topics:
     owner: sch-verify
     needs: [netlist]
     returns: sch_verdict_yaml
+  watch.diagnose:          # 지연 진단 (watch.py가 올린다). 입력 watch_delay = 98-Bus/watch/delay_<req_id>_<n>.json
+    owner: watch
+    needs: [watch_delay]
+  watch.review:            # 완료 후 분석 (watch.py가 올린다). 입력 watch_review = 98-Bus/watch/review_*.json
+    owner: watch
+    needs: [watch_review]
 # 물린 쌍: 서로 제안을 왕복할 수 있는 에이전트 쌍 (설계 7.2)
 pairs: [[mech, sch], [sch, parts], [sch, fw], [sch, sch-verify]]
 limits: {attempt: 3, depth: 3, round_trips: 3}

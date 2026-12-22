@@ -20,6 +20,13 @@ from pathlib import Path
 
 import fmcp
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+try:  # 진행 보고(환경 변수가 없으면 아무 일도 하지 않는다). 못 가져와도 래퍼는 그대로 동작한다
+    import bus_core  # noqa: E402
+except Exception:
+    import types
+    bus_core = types.SimpleNamespace(report=lambda **kw: False)
+
 WAIT_S = 300  # Fusion 기동 + MCP 애드인 로드 대기 한도
 CALL_S = 240  # 스크립트 1회 실행 한도 (시안 약 5초, 히스토리 약 40초~2분)
 HANG_S = 60   # 실행 중인데 MCP가 응답하지 않을 때 멈춤으로 판단하기까지 대기
@@ -284,6 +291,7 @@ def main(script, params, concept, mode, out, history=False, views=False):
                  "__HISTORY__": "1" if history else "0", "__STEP__": step}.items():
         src = src.replace(k, v)
     t0 = time.time()
+    bus_core.report(program="fusion", note=mode)
     for attempt in (1, 2):  # 멈추면 강제 종료·재실행 후 1회 재시도 (사용자 지시 2026-11-28)
         try:
             sid = fmcp.session()
@@ -305,6 +313,7 @@ def main(script, params, concept, mode, out, history=False, views=False):
                 rebuild = src.replace(f'MODE = "{mode}"', 'MODE = "build"').replace(f'STEP = r"{step}"', 'STEP = r""')
                 fmcp.rpc("tools/call", {"name": "fusion_mcp_execute", "arguments": {"featureType": "script", "object": {"script": rebuild}}},
                          sid=fmcp.session(), timeout=CALL_S)
+    bus_core.report(program="fusion", note="끝")
     print(json.dumps(res.get("result", res), ensure_ascii=False)[:3000])
     if save_shot(shot, out):
         if views:  # 카메라 방향을 바꿔 가며 같은 모델의 6면 + 등각을 <out 이름>_<뷰>.png로 저장

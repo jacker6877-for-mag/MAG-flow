@@ -6,7 +6,7 @@ agents:
   parts:
     model: opus
     tools: [Read, Write, Grep, Glob, WebFetch, WebSearch, Bash]
-    allowed_tools: [WebSearch, WebFetch, "Bash(python scripts/ds_figure.py:*)"]  # Bash는 비교표 도구만 (설계 18장)
+    allowed_tools: [WebSearch, WebFetch, "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/bus.py stage:*)"]  # Bash는 비교표 도구만 (설계 18장)
     mcp_config: ""
     setting_sources: "project,local"
   bom:
@@ -18,24 +18,30 @@ agents:
   sch:
     model: opus
     tools: [Read, Write, Edit, Grep, Glob, Bash]
-    allowed_tools: [mcp__kicad, "Bash(python scripts/sch_block.py:*)", "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_symbol_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(python scripts/sch_plan.py:*)", "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]  # 웹 조회는 agent-browser (사용자 결정 2026-12-15)
+    allowed_tools: ["Bash(python scripts/bus.py stage:*)", mcp__kicad, "Bash(python scripts/sch_block.py:*)", "Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_symbol_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(python scripts/sch_plan.py:*)", "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]  # 웹 조회는 agent-browser (사용자 결정 2026-12-15)
     mcp_config: "shared/bus/mcp/sch.json"  # kicad MCP 하나만 (설계 D10)
     setting_sources: "project,local"
   sch-verify:  # 회로 검증: KiCad 파일은 읽기만 (Edit·MCP 없음), 판정은 sch_verdict.yaml
     model: opus
     tools: [Read, Write, Grep, Glob, Bash]
-    allowed_tools: ["Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/sch_plan.py:*)", "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)"]
+    allowed_tools: ["Bash(python scripts/sch_check.py:*)", "Bash(python scripts/spice_run.py:*)", "Bash(python scripts/sch_verdict.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/sch_plan.py:*)", "Bash(python scripts/sch_text_overlap.py:*)", "Bash(python scripts/sch_pin_check.py:*)", "Bash(kicad-cli:*)", "Bash(agent-browser:*)", "Bash(python scripts/bus.py stage:*)"]
     mcp_config: ""
     setting_sources: "project,local"
   mech:
     model: opus
     tools: [Read, Write, Grep, Glob, Bash]
-    allowed_tools: ["Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)", "Bash(python scripts/fusion/measure.py:*)", "Bash(python scripts/check_interface.py:*)", "Bash(python scripts/check_pcb_part.py:*)", "Bash(python scripts/footprint.py:*)", "Bash(python scripts/fusion/section.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/mech_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/mech_dxf.py:*)", "Bash(python scripts/case_features.py:*)"]
+    allowed_tools: ["Bash(python scripts/bus.py stage:*)", "Bash(python scripts/fusion/run_fusion.py:*)", "Bash(python scripts/fusion/make_part.py:*)", "Bash(python scripts/fusion/measure.py:*)", "Bash(python scripts/check_interface.py:*)", "Bash(python scripts/check_pcb_part.py:*)", "Bash(python scripts/footprint.py:*)", "Bash(python scripts/fusion/section.py:*)", "Bash(python scripts/backup.py:*)", "Bash(python scripts/mech_check.py:*)", "Bash(python scripts/ds_figure.py:*)", "Bash(python scripts/mech_dxf.py:*)", "Bash(python scripts/case_features.py:*)"]
     mcp_config: ""
     setting_sources: "project,local"
   fw:
     model: opus
     tools: [Read, Write, Edit, Grep, Glob, Bash]
     allowed_tools: ["Bash(python scripts/ds_figure.py:*)"]  # Bash는 데이터시트 표 읽기 도구만 (CLAUDE.md 데이터시트 읽기)
+    mcp_config: ""
+    setting_sources: "project,local"
+  watch:  # 지연 진단·완료 후 분석. 지연·완료 때만 실행 (설계 watch 4.9)
+    model: opus
+    tools: [Read, Write, Grep, Glob, Bash]
+    allowed_tools: ["Bash(python scripts/watch.py:*)"]
     mcp_config: ""
     setting_sources: "project,local"

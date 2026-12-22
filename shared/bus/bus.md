@@ -84,6 +84,22 @@ python scripts/bus.py run  --project <p> --agents sch,parts
 - **sch-verify** (주제 `sch.verify`): `sch`가 회로도를 그린 뒤 `requests[]`로 올린다. 입력은 `netlist`이고 회로도 경로는 goal에 적는다. 결과는 `sch_verdict.yaml`(`scripts/sch_verdict.py check`로 근거·해시 검사). `sch.verify`의 `returns`(`sch_verdict_yaml`)는 강제된다. 검증은 KiCad 묶음(`groups.kicad`)에 없다: MCP 없이 KiCad 파일을 읽기만 하고, 부모 `sch`가 `waiting`인 동안 돈다. 검증 중 같은 프로젝트의 다른 `sch` 요청이 KiCad 파일을 쓰면 해시가 달라져 결과가 사용자에게 간다(`sch`의 카드 B). 쌍 `[sch, sch-verify]`.
 - 시험: `python -m unittest scripts.test_sch_block scripts.test_sch_check scripts.test_spice_run scripts.test_sch_symbol_check` (kicad-cli·ngspice가 없으면 해당 시험은 건너뜀).
 
+## 감시·개입 (설계 `docs/superpowers/specs/2026-12-21-watch-agent-design.md`)
+- **진행 보고:** 실행기가 `BUS_PROJECT_DIR`·`BUS_REQ_ID`·`BUS_TOPIC`·`BUS_AGENT` 환경 변수를 넘긴다. 에이전트는 `python scripts/bus.py stage <단계> [--note ...]`로 `98-Bus/progress.jsonl`에 한 줄씩 남긴다(항상 종료 코드 0). `events.jsonl`은 상태 전이 전용이다. `scripts/watch.py`가 이것으로 진행률·지연을 계산하고, 지연이면 `watch.diagnose`, 늦게 끝난 요청은 `watch.review`를 `--from watch`로 올린다.
+- **`watch` 주제 예외:** `watch.*` 요청은 `watch` 에이전트가 실행 목록에 없어도 `unhandled` 카드가 되지 않고 `open`으로 기다린다(지연마다 카드가 쌓이지 않게).
+- **개입 카드:** `watch.diagnose` 결과의 `approvals[0]`에 `kind: intervene`, `target`(멈출 요청), `note`(피드백)가 있으면 질문이 하나이고 선택지가 정확히 `계속 기다림`, `멈추고 피드백으로 재개`, `요청 취소`여야 한다(아니면 결과 거부·재시도). `kind`는 `intervene`만 받고, 개입 카드는 `watch.*` 결과에서만 받으며 `watch.diagnose`의 `needs_approval`은 개입 카드여야 한다. 게시판은 카드를 저장할 때 질문 끝에 `대상: <번호> <주제>`, `피드백: <note>`, `"요청 취소"는 <root> 아래 요청 N건을 모두 취소합니다`, `"멈추고 피드백으로 재개"를 고르면 진행 중이던 단계는 다시 합니다`를 덧붙인다(대상이 없으면 그 사실). 그래서 `bus.py status`와 대시보드가 사용자가 동의하는 피드백 문구를 그대로 보여 준다. 답:
+  - `계속 기다림`: 진단 요청만 `done`. 대상은 그대로 돈다.
+  - `멈추고 피드백으로 재개`: 대상이 `running`이면 대상 요청에 `interrupt` 표시를 남기고 진단 요청을 `done`으로. 실행기 tick이 표시를 보면 그 프로세스를 끝내고 같은 세션을 "사용자 수정 요청: <피드백>"으로 다시 연다(`interventions` +1, `attempt`는 그대로). **진행 중이던 단계는 다시 한다.** 죽은 것을 확인한 뒤에만 다시 연다(아니면 다음 tick에 다시). 멈추기 전에 실행이 스스로 끝났으면 결과를 정상 처리하고 표시만 버린다(`bus.log` "개입 표시 버림: 대상이 먼저 끝남", 그 전이 기록에 "개입 피드백 미반영(대상이 먼저 끝남)"). 실행기가 다시 켜지면 `recover`가 표시 있는 `running` 요청을 같은 방식으로 피드백 재개한다.
+  - `요청 취소`: 대상의 root 전체를 취소(`cancel`과 같음)하고 진단 요청을 `done`으로.
+  - 대상이 없거나 `watch.*` 요청이면 "대상 없음", 이미 닫혔으면(멈춤은 `running`이 아니면) "대상이 이미 끝남"으로 진단 요청만 `done`. 어느 답이든 진단 요청은 다시 열리지 않는다.
+- **켜는 법:** `python scripts/watch.py run --projects-root <주 체크아웃>/projects` (한 번만 돌고 끝내려면 `--once`). 기본 `--projects-root`는 `<저장소>/projects`라서 git 워크트리에서 띄우면 워크트리의 `projects`를 보게 되니 주 체크아웃 경로를 직접 준다. 감시는 하나가 모든 프로젝트를 본다(루트 아래 `98-Bus`가 있는 폴더 전부). 잠금과 로그는 `<projects 루트>/_watch/`, 프로젝트별 상태는 `<프로젝트>/98-Bus/watch/status.json`. 두 번째 `run`은 "이미 실행 중"을 출력하고 끝난다. 다른 명령: `watch.py stats`(주제·단계 소요 통계), `watch.py tail <req_id> --project-dir <프로젝트>`(세션 기록 끝부분). 단계 id 목록은 `bus.py stage --list`, 주제별 목록은 `shared/bus/stages.yaml`, 지연 기준은 `shared/bus/watch.yaml`.
+- **꺼져 있을 때:** 실행기(`bus.py run --project <p> --agents …`)의 에이전트 목록에 `watch`가 없으면 `watch.diagnose`·`watch.review` 요청이 `open`으로 쌓이고 진단·분석이 안 된다. 감시 스크립트가 안 돌면 대시보드에 `감시 꺼짐` 표시가 뜨고 진행 값이 숨겨진다(`status.json`이 120초 넘게 갱신 안 됨). 알림·지연 진단·`status.json` 갱신 모두 멈추지만 요청 처리 자체는 영향이 없다.
+- **웹훅:** 디스코드 주소는 `shared/bus/watch.local.json`의 `discord_webhook` 키(git 제외, 에이전트가 만들지 않는다). 파일이 없으면 알림만 빠지고 나머지는 모두 동작한다.
+- **처음 켤 때:** 그 시점에 이미 닫힌 요청은 완료 분석에 보내지 않고, 지난 사건은 알림으로 쏟아 내지 않는다.
+- **교훈·제안:** 교훈은 `<projects 루트>/_watch/lessons/<에이전트>.md`(실행기가 그 에이전트의 첫 실행 지시문에 붙인다, `watch.yaml`의 `lessons_max`줄까지만). 정의·스크립트·규칙 변경 제안은 `<projects 루트>/_watch/proposals.yaml`에 쌓이고 자동으로 적용되지 않는다(사용자 승인 카드로만).
+- **외부 프로그램 보고:** Freerouting은 `pcb-core`의 호출 쪽에서 `bus_core.report(program="freerouting", note=…)`를 부르면 감시가 실행 중 프로그램으로 표시한다(Fusion·ngspice는 이미 보고한다). 약속: 프로그램이 끝날 때 반드시 `note="끝"`으로 한 번 더 보고한다. 그래야 표시가 사라진다(안 하면 프로세스가 죽고 `silent_secs`가 지날 때까지 남고, 그동안 대시보드에 `비정상 종료`로 보인다). 실행기 환경 변수(`BUS_*`)가 없으면 기록하지 않으므로 대화 세션에서 직접 부른 외부 프로그램은 보고되지 않는다(설계 4.2의 그 부분은 이번 범위 밖). 화면 설명은 `dashboard/README.md`의 진행 표시.
+- **지연 알림·진단 횟수:** 단계 초과는 요청·단계마다 한 번, 요청 초과·무응답은 요청마다 한 번이다. 같은 대상의 `watch.diagnose`가 아직 닫히지 않았으면 새 알림·진단을 내지 않는다. Codex 담당 요청은 알림만 보낸다(재개가 피드백을 쓰지 않는다). `watch.*` 요청의 시작·끝은 알리지 않는다(승인 필요는 알린다). 파이프라인 주제 `stage.*`의 단계 목록은 `stages.yaml`에서 같은 절차 주제의 목록을 별칭으로 가리킨다(근거가 정의에 없는 단계는 빈 목록).
+
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)
 - `attempt` 3, `depth` 3, 물린 쌍 왕복 3. 넘으면 `failed` 또는 `needs_approval`.
 - 같은 root 아래 같은 topic + 같은 입력 해시 요청은 새로 만들지 않는다(순환 차단).

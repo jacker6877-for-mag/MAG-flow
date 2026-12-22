@@ -61,6 +61,36 @@ function pickAgent(k, task) {
   $('work').scrollIntoView({ block: 'nearest' });
 }
 
+/* ── 감시(watch) 진행 표시: 값은 status.json 그대로, 계산은 watch.py가 한다 ─ */
+const DELAY = { stage_over: '단계 지연', request_over: '요청 지연', silent: '무응답' };
+const num = v => typeof v === 'number' && isFinite(v);
+const mins = sec => Math.max(1, Math.round(sec / 60));
+const watchOn = () => S.state && S.state.watch && !S.state.watch.stale;
+
+function progressLine(p) {
+  if (!p || !watchOn()) return null;
+  const d = (Array.isArray(p.delayed) ? p.delayed : []).map(x => DELAY[x] || String(x));
+  return h('span', { class: 'prog' },
+    p.req_id ? h('span', { class: 'mono small' }, String(p.req_id)) : null,  // 옆 목표 글과 다른 요청일 수 있다
+    h('span', { class: 'pname' }, `${p.stage_name || '단계 보고 없음'}${num(p.stage_no) && num(p.stage_total) && p.stage_total ? ` ${p.stage_no}/${p.stage_total}` : ''}`),
+    num(p.pct) ? h('span', { class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': p.pct, 'aria-label': '진행률' },
+      h('span', { style: `width:${Math.max(0, Math.min(100, p.pct))}%` })) : null,
+    num(p.pct) ? h('span', { class: 'mono small' }, p.pct + '%') : null,
+    h('span', { class: 'muted small' }, num(p.eta) ? `남은 약 ${mins(p.eta)}분` : '예상 없음'),
+    d.length ? badge('s-stuck', d.join(' · ')) : null);
+}
+
+function renderWatch() {
+  const w = S.state.watch || { stale: true };
+  const progs = watchOn() && Array.isArray(w.programs) ? w.programs : [];
+  fill($('watch'),
+    w.stale ? badge('s-idle', '감시 꺼짐') : null,
+    !w.stale && w.watch_off ? badge('s-approval', 'watch 에이전트 꺼짐') : null,
+    !w.stale && w.runner_off ? badge('s-approval', '실행기 꺼짐') : null,
+    progs.map(g => h('span', { class: 'mono small prog-ext' }, !g.alive ? badge('s-stuck', '비정상 종료') : null,
+      `${g.program} · ${num(g.elapsed) ? mins(g.elapsed) + '분' : '-'} · ${g.note || '보고 없음'}`)));
+}
+
 // 줄마다 이름·개발·동작, 그 아래에 작업 요약(진행 중이면 그 작업, 아니면 가장 최근 결과).
 function renderAgents() {
   const live = k => S.state.requests.find(r => r.owner === k && LIVE.includes(r.status));  // 요청은 최신순
@@ -68,7 +98,8 @@ function renderAgents() {
     const w = live(a.key);
     return h('button', { class: 'arow', 'aria-pressed': String(a.key === S.agent), onclick: () => pickAgent(a.key, w ? w.id : a.last_id) },
       h('span', { class: 'nm' }, a.name), badge(DEV[a.dev], a.dev), a.dev === '미개발' ? h('span') : badge('s-' + a.run, RUN[a.run]),
-      h('span', { class: 'txt' }, w ? '진행 중 · ' + w.goal : a.summary || (a.dev === '미개발' ? '아직 만들지 않은 에이전트입니다.' : '아직 결과가 없습니다.')));
+      h('span', { class: 'txt' }, w ? '진행 중 · ' + w.goal : a.summary || (a.dev === '미개발' ? '아직 만들지 않은 에이전트입니다.' : '아직 결과가 없습니다.')),
+      progressLine(a.progress));
   }));
 }
 
@@ -90,14 +121,25 @@ function renderWork() {
 // 글을 줄바꿈과 문장 끝("다.")에서 문단으로 나눈다.
 const paras = t => String(t || '').split(/\n+|(?<=다\.)\s+/).map(x => x.trim()).filter(Boolean).map(x => h('p', null, x));
 
+// 실행 중인 요청의 단계별 소요: 이번 | 평소(중앙값). 감시가 꺼졌으면 안 보인다.
+function stageTable(id) {
+  const rows = watchOn() && S.state.watch.stage_table ? S.state.watch.stage_table[id] : null;
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const t = v => num(v) ? mins(v) + '분' : '-';
+  return [h('h3', null, '단계별 시간'), h('table', { class: 't' },
+    h('tr', null, h('th', null, '단계'), h('th', null, '이번'), h('th', null, '평소(중앙값)')),
+    rows.filter(r => r && typeof r === 'object').map(r => h('tr', null, h('td', null, r.name || r.stage), h('td', null, num(r.secs) && r.secs > 0 ? t(r.secs) : '-'), h('td', null, t(r.median)))))];
+}
+
 async function renderTask() {
   const id = S.task, box = $('task');
   if (!id) { S.raw.task = null; return fill(box, h('p', { class: 'muted' }, '작업이 없습니다.')); }
   let text;
   try { text = await api(`/api/request?project=${encodeURIComponent(S.project)}&id=${encodeURIComponent(id)}`); }
   catch (e) { return fill(box, h('p', { class: 'fail' }, '불러오지 못했습니다.')); }
-  if (id !== S.task || S.raw.task === id + text) return;  // 그사이 다른 작업을 골랐거나 내용이 그대로
-  S.raw.task = id + text;
+  const key = id + text + JSON.stringify(watchOn() ? S.state.watch.stage_table[id] || null : null);  // 단계표도 바뀌면 다시 그린다
+  if (id !== S.task || S.raw.task === key) return;  // 그사이 다른 작업을 골랐거나 내용이 그대로
+  S.raw.task = key;
   const d = JSON.parse(text), r = d.request, last = d.results[d.results.length - 1];
   const cost = sum(d.events.map(e => typeof e.cost_usd === 'number' ? e.cost_usd : 0));
   // 사용자가 게시판에 남긴 답·수정 요청. 재시도의 뒷글은 직전 실패 보고라 뺀다.
@@ -124,6 +166,7 @@ async function renderTask() {
     h('h3', null, '나의 피드백'),
     fb.length ? fb.map(f => h('div', { class: 'fb' }, h('p', { class: 'muted mono small' }, `${at(f.at)} · ${f.kind}`), paras(f.body))) : h('p', { class: 'muted' }, '남긴 피드백이 없습니다.'),
     ask ? h('div', { class: 'fb wait' }, h('p', { class: 'muted small' }, '답을 기다리는 질문'), paras(ask)) : null,
+    stageTable(id),
     h('h3', null, '에이전트 작업 내용'),
     last || (r && r.detail) ? paras(last ? last.summary : r.detail) : h('p', { class: 'muted' }, '아직 결과가 없습니다.'),
     checks.length || arts.length ? h('p', { class: 'muted small' }, `검사 통과 ${n('pass')} · 실패 ${n('fail')} · 전체 ${checks.length} · 산출물 ${arts.length}개`) : null,
@@ -358,7 +401,7 @@ async function refresh() {
   if (document.hidden || !S.project) return;
   try {
     const st = await load('state', '/api/state?project=' + encodeURIComponent(S.project));
-    if (st) { S.state = st; renderAgents(); renderFlow(); renderList(); renderWork(); }
+    if (st) { S.state = st; renderWatch(); renderAgents(); renderFlow(); renderList(); renderWork(); }
     if (tick++ % 6 === 0) {
       const [g, u] = await Promise.all([load('git', '/api/git'), load('usage', '/api/usage')]);
       if (g) renderGit(g);

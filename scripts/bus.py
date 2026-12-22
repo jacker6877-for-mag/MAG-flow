@@ -1,5 +1,6 @@
 """Agent Bus CLI. 사용: python scripts/bus.py <명령> --project <이름> ... (명령 설명: shared/bus/bus.md)"""
 import argparse
+import os
 import re
 import sys
 import time
@@ -178,6 +179,29 @@ def cmd_cancel(a, project, reg):
     print(f"취소한 요청 {bus_flow.cancel_root(project, a.root)}개")
 
 
+def cmd_stage(a):
+    """진행 단계 보고. 감시용이라 어떤 경우에도 0을 돌려준다."""
+    try:
+        stages = bus_core.load_registry()["topic_stages"].get(os.environ.get("BUS_TOPIC"))
+    except Exception:  # 등록부를 못 읽어도 단계 줄은 기록한다 (단계 id 검사만 건너뜀)
+        stages = None
+    if a.list:  # 이 요청 주제의 단계 id 목록. 아무것도 쓰지 않는다
+        for s in stages or []:
+            print(f"{s['id']}  {s['name']}")
+        if not stages:
+            print("이 주제는 보고할 단계가 없다")
+        return 0
+    unknown = False
+    if not a.stage:
+        print("경고: 단계 id 없음", file=sys.stderr)
+        return 0
+    if stages is not None and a.stage not in [s["id"] for s in stages]:
+        unknown = True
+    if not bus_core.report(stage=a.stage, note=a.note, unknown=unknown):
+        print("경고: 진행 보고를 쓰지 못함 (BUS_PROJECT_DIR 없음 등)", file=sys.stderr)
+    return 0
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog="bus.py", description="Agent Bus CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -218,11 +242,22 @@ def build_parser():
     p = add("start", cmd_start, "stage")
     p.add_argument("--agents")
     add("cancel", cmd_cancel, "root")
+    p = sub.add_parser("stage", description="진행 단계 보고 (BUS_* 환경 변수 사용, 항상 종료 코드 0)")
+    p.add_argument("stage", nargs="?")
+    p.add_argument("--list", action="store_true", help="이 요청 주제의 단계 id 목록을 출력")
+    p.add_argument("--note")
+    p.set_defaults(fn=cmd_stage, project_free=True)
     return ap
 
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
+    if getattr(a, "project_free", False):  # stage는 프로젝트를 환경 변수에서 얻는다
+        try:
+            return a.fn(a)
+        except Exception as e:
+            print(f"경고: {e}", file=sys.stderr)
+            return 0
     try:
         if a.project_dir:
             project = Path(a.project_dir)

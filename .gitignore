@@ -21,3 +21,6 @@ shared/kicad/symbol_check/
 dashboard/config.local.json
 dashboard/*.pem
 dashboard/access.log*
+
+# 감시 알림 웹훅 주소 (사용자 데이터)
+shared/bus/watch.local.json

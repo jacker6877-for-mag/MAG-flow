@@ -1,0 +1,284 @@
+mpn: TPS7A8101DRBR
+datasheet: 02-PCB/05-Datasheet/TPS7A8101DRBR/LDO_TexasInstruments_TPS7A8101DRBR.pdf
+# body: DRB0008A PACKAGE OUTLINE p25 — 몸체 2.9~3.1 x 2.9~3.1 (최대 3.1 사용), 높이 1 MAX
+# 랜드 패턴: KiCad Texas_DRB0008A = TI EXAMPLE BOARD LAYOUT p26과 대조 일치
+#   (패드 중심 간격 2.8 → x ±1.4, 패드 0.6x0.31, 피치 0.65, EP 1.5x1.75, 비아 Ø0.2)
+body:
+- box:
+    x: [-1.55, 1.55]
+    y: [-1.55, 1.55]
+    z: [0, 1.0]
+  p: 25
+pads:
+- name: ''
+  x: -0.325
+  y: 1.337
+  w: 0.23
+  h: 0.725
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: ''
+  x: -0.325
+  y: -1.337
+  w: 0.23
+  h: 0.725
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: ''
+  x: 0.0
+  y: -0.0
+  w: 1.34
+  h: 1.55
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.038
+- name: ''
+  x: 0.325
+  y: 1.337
+  w: 0.23
+  h: 0.725
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: ''
+  x: 0.325
+  y: -1.337
+  w: 0.23
+  h: 0.725
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '1'
+  x: -1.4
+  y: 0.975
+  w: 0.6
+  h: 0.31
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.16
+- name: '2'
+  x: -1.4
+  y: 0.325
+  w: 0.6
+  h: 0.31
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.16
+- name: '3'
+  x: -1.4
+  y: -0.325
+  w: 0.6
+  h: 0.31
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.16
+- name: '4'
+  x: -1.4
+  y: -0.975
+  w: 0.6
+  h: 0.31
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.16
+- name: '5'
+  x: 1.4
+  y: -0.975
+  w: 0.6
+  h: 0.31
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.16
+- name: '6'
+  x: 1.4
+  y: -0.325
+  w: 0.6
+  h: 0.31
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.16
+- name: '7'
+  x: 1.4
+  y: 0.325
+  w: 0.6
+  h: 0.31
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.16
+- name: '8'
+  x: 1.4
+  y: 0.975
+  w: 0.6
+  h: 0.31
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.16
+- name: '9'
+  x: -0.5
+  y: -0.0
+  w: 0.5
+  h: 0.5
+  shape: circle
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.2
+- name: '9'
+  x: -0.325
+  y: 1.1875
+  w: 0.23
+  h: 1.025
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '9'
+  x: -0.325
+  y: -1.1875
+  w: 0.23
+  h: 1.025
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '9'
+  x: 0.0
+  y: 0.625
+  w: 0.5
+  h: 0.5
+  shape: circle
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.2
+- name: '9'
+  x: 0.0
+  y: -0.0
+  w: 1.5
+  h: 1.75
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.034
+- name: '9'
+  x: 0.0
+  y: -0.0
+  w: 1.5
+  h: 1.75
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.034
+- name: '9'
+  x: 0.0
+  y: -0.625
+  w: 0.5
+  h: 0.5
+  shape: circle
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.2
+- name: '9'
+  x: 0.325
+  y: 1.1875
+  w: 0.23
+  h: 1.025
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '9'
+  x: 0.325
+  y: -1.1875
+  w: 0.23
+  h: 1.025
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '9'
+  x: 0.5
+  y: -0.0
+  w: 0.5
+  h: 0.5
+  shape: circle
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.2
+holes: []
+silk:
+- line:
+  - - -1.61
+    - -1.61
+  - - -1.61
+    - -1.4
+- line:
+  - - -1.61
+    - -1.61
+  - - -0.71
+    - -1.61
+- line:
+  - - -0.7
+    - 1.61
+  - - -1.31
+    - 1.61
+- line:
+  - - 0.7
+    - 1.61
+  - - 1.61
+    - 1.61
+- line:
+  - - 0.7
+    - -1.61
+  - - 1.61
+    - -1.61
+- line:
+  - - 1.61
+    - 1.61
+  - - 1.61
+    - 1.39
+- line:
+  - - 1.61
+    - -1.61
+  - - 1.61
+    - -1.39
+- poly:
+  - - -1.61
+    - 1.61
+  - - -1.85
+    - 1.94
+  - - -1.37
+    - 1.94
+  - - -1.61
+    - 1.61
+  closed: true
+pin1: '1'
+origin_shift:
+- -0.0
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Package_DFN_QFN.pretty/Texas_DRB0008A.kicad_mod
+  footprint: Texas_DRB0008A
+  date: '2026-12-17'
+  model: ${KICAD10_3DMODEL_DIR}/Package_DFN_QFN.3dshapes/Texas_DRB0008A.step
+pin1_mark:
+  x: -2.4
+  y: 0.975
+  r: 0.3

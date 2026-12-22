@@ -467,11 +467,13 @@
    - 병합 뒤 맞춤: `shared/bus/stages.yaml`에 `pcb.place`·`pcb.route`·`pcb.verify` 단계 목록(초안, 정의의 순서에서 뽑음 — 사용자 확인 전), `pcb`·`pcb-verify` 정의와 `agents.yaml`에 단계 보고(`bus.py stage`) 허용·"진행 보고" 절, `pcb`·`pcb-verify` = `high`·`watch` = `medium`(1-6의 다음 항목), `pcb_verify.py` 오류 문구(stderr) utf-8.
    - 병합에 안 들어간 것(커밋 안 된 파일): `pcb-core` 워크트리(`priceless-raman-1b5ad7`)의 `shared/kicad/hw_power.kicad_sym` 수정·`hw.pretty`의 TI 풋프린트 2개(DGK0008A, DRC0010J)·`shared/mech/parts/`의 TLV75733PDRVR·TPS7A8101DRBR, 주 체크아웃의 `CLAUDE.md` 수정·`shared/mech/parts/B2B-PH-K-S(LF)(SN)/`, 워크트리 `epic-satoshi-618026`·`gracious-kowalevski-d04ed5`의 수정.
    - 뒤처리(2026-12-23, 사용자 승인): `master` push(44f1cb1). 미커밋분을 넣음 — `pcb-core` 워크트리의 공용 라이브러리(004ef29, 병합), 주 체크아웃의 `CLAUDE.md` 작업 원칙 6줄·`shared/mech/parts/B2B-PH-K-S(LF)(SN)/`, `gracious-kowalevski` 워크트리의 "시트별 병렬 실행 검토(결정 전)" 메모(1-2 안).
-   - 남은 것: ① `epic-satoshi-618026` 워크트리의 프롬프트 감사 수정(커밋 전, `CLAUDE.md` 승인 규칙을 좁히는 내용 포함 — 사용자 확인 필요) ② interview-test의 `fp-lib-table`·`sym-lib-table`이 워크트리(`priceless-raman-1b5ad7`, `awesome-austin-937c7d`)의 `shared/kicad`를 가리킨다 — 워크트리를 지우기 전에 주 체크아웃 경로로 바꿔야 한다(기존 파일 수정이라 사용자 승인 뒤) ③ 저장소 루트의 `fusion_hang_*.png` 5개(커밋 안 함). 이후 작업은 최신 `master`에서 `<에이전트>-core`를 새로 시작.
+   - 남은 것: ① [완료] 프롬프트 감사 수정 master 반영 ② interview-test의 `fp-lib-table`·`sym-lib-table`이 워크트리(`priceless-raman-1b5ad7`, `awesome-austin-937c7d`)의 `shared/kicad`를 가리킨다 — 워크트리를 지우기 전에 주 체크아웃 경로로 바꿔야 한다(기존 파일 수정이라 사용자 승인 뒤) ③ 저장소 루트의 `fusion_hang_*.png` 5개(커밋 안 함). 이후 작업은 최신 `master`에서 `<에이전트>-core`를 새로 시작.
 2. **메인 감독 에이전트**: 하위 에이전트를 모두 만든 뒤 마지막에 만든다. 승인된 spec을 받아 계약 검사 → 최초 분할·감시·종합
    — 새 세션(Jacker_Desk PC)에서 진행: 브리프 `docs/briefs/2026-11-28_main-supervisor.md`
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다
 4. 체크리스트에서 보류한 항목(IP 시험 조건, EVT/DVT/PVT, 안전 요구, 수명·신뢰성, 보안, 유해물질)은 사용하다 필요하면 추가 (사용자 결정 2026-11-28)
+
+- 2026-12-21: **프롬프트 감사(설정 파일 정리) — master 반영(2026-12-23, 사용자 승인 "전부 master에 반영")** (작업한 곳: 워크트리 `epic-satoshi-618026`). 한 일: `CLAUDE.md` 규칙 범위 MECH-S01~S46, KiCad MCP 줄을 현재 상태(`agents.yaml`의 `mcp_config`)로, 승인 규칙을 "최종 결과물 폴더의 확정 파일 수정·부품 변경·삭제·덮어쓰기"로 좁힘(`_temp/`·HANDOFF는 승인 없이). `parts.md` PART-S 범위, `mech.md`·`mech-design-rules` 스킬의 MECH 범위(S46은 `soft-rules.md`), `sch.md`·`requirements-interview` 스킬의 사건 기록 괄호 삭제. 다음: 사용자 확인 뒤 커밋, 메인 세션 웹 브라우징 도구(/browse 대 agent-browser) 결정 후 `~/.claude/CLAUDE.md` 6행 수정. 남은 표시 항목: `parts.md:82`의 형식 기준 파일이 `.gitignore` 대상(`projects/`)이라 새 체크아웃에 없음, 사용자 수준 kicad 서브에이전트의 KiCad 실행과 sch의 잠금 파일 규칙이 같은 프로젝트에서 부딪칠 수 있음
 
 ## 6. 참고: 사용자 환경
 - Windows PC, KiCad 10.0, Fusion 360, ESP-IDF, VS Code, GitHub, Notion, Synology NAS(Git 활용 검토), DDNS 보유

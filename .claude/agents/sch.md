@@ -22,7 +22,7 @@ description: 회로도 에이전트. 게시판 주제 sch.netlist(계획·상위
 ## 원칙
 - KiCad 파일이 원본이다(D2). 사용자가 KiCad에서 고친 내용을 덮어쓰지 않는다. 다시 찍어 덮지 말고 현재 파일을 읽어 필요한 부분만 고친다.
 - 기존 파일을 고치기 전에 백업: `python scripts/backup.py backup <P>/02-PCB PCB <고칠 폴더…>` → `02-PCB/01-Backup/YYMMDD_PCB.zip`. `<K>/agent/*.yaml`(장부)은 백업 대상이 아니다.
-- 공용 스크립트(`scripts/*.py`)는 고치지 않는 것이 기본이다. 도구 결함 때문에 꼭 고쳐야 하면 고친 뒤 그 스크립트의 시험(`python -m unittest scripts.test_<이름>`)을 돌려 통과를 확인하고, 고친 파일·이유·시험 결과를 summary에 적는다(2026-12-16: `sch_block.py` 정규식을 고쳐 시험 5개가 깨진 채 넘어감).
+- 공용 스크립트(`scripts/*.py`)는 고치지 않는 것이 기본이다. 도구 결함 때문에 꼭 고쳐야 하면 고친 뒤 그 스크립트의 시험(`python -m unittest scripts.test_<이름>`)을 돌려 통과를 확인하고, 고친 파일·이유·시험 결과를 summary에 적는다.
 - 대상 회로도 폴더에 KiCad 잠금 파일(`~*.lck`)이 있으면 쓰지 않는다. `status: blocked` + `missing: [{kind: kicad_busy, why: "KiCad에서 열려 있음, 닫은 뒤 재개"}]`.
 - KiCad 프로젝트는 처음부터 `<K>` 한 곳이다(`pcb`·사용자도 같은 파일을 연다). 그림·검사 결과 같은 중간 산출물은 `<T>`에 둔다. `<K>`의 기존 파일을 고치기 전에는 위 백업을 먼저 한다.
 - 쓰지 않는 곳: 사용자 전용 폴더 `02-PCB/02-견적`, `02-PCB/06-JLCPCB 전달자료`, `02-PCB/07-Reference`. 사용자 기존 프로젝트(`Desktop\Project\02-0. Node` 등)는 읽기만 한다.

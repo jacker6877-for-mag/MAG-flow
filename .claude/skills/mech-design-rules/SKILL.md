@@ -9,8 +9,8 @@ description: 사용자의 기구 설계 원칙(MECH-S01~S46)으로 Fusion 360 �
 게시판으로 뜬 `mech` 에이전트는 `.claude/agents/mech.md` 절차를 따르고, 이 스킬은 같은 규칙을 대화형 작업(사용자와 함께 모델을 보며 설계·검토)에 쓴다.
 
 ## 먼저 읽을 것
-1. `rules/mech-rules.md` — MECH-S27~S46. 맨 위 "핵심 원칙 10개"를 먼저 적용한다.
-2. `rules/soft-rules.md` — MECH-S01~S26 (기본·배치·출력 규칙).
+1. `rules/mech-rules.md` — MECH-S27~S45. 맨 위 "핵심 원칙 10개"를 먼저 적용한다.
+2. `rules/soft-rules.md` — MECH-S01~S26, S46 (기본·배치·출력 규칙, PCB 여유 간극).
 3. 판단이 애매할 때만 `docs/research/2026-12-11_mech-design-interview.md` (원본 답·측정값·모듈별 사례).
 
 ## 설계할 때

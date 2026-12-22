@@ -41,6 +41,7 @@
 | **기구 설계 에이전트 (mech)** | 구현 완료, interview-test 케이스 C2 상세 설계 확정 (2026-12-14: 엔코더 EC21A1540401, PCB R31.45, USB 구멍 Dock 방식 MECH-S44, Codex 교차 검증) | `.claude/agents/mech.md`, `shared/mech/`, `scripts/fusion/` |
 | 공용 부품 라이브러리 (STEP·DXF·dims) | 20종 등록 (원본 STEP 우선, MECH-S23) | `shared/mech/parts/` |
 | **회로·PCB 에이전트 (sch)** | 1차-A 도구·정의·게시판 등록 완료, 실사용 시험 전 (블록 찍기·규칙 검사·ngspice·심볼 비교 그림, MCP는 `kicad` 하나) | `.claude/agents/sch.md`, `shared/contracts/sch.md`, `shared/kicad/` |
+| **회로 검증 에이전트 (sch-verify)** | 구현·실제 실행 확인 (2026-12-22: 풋프린트 랜드 패턴을 데이터시트와 대조 `kind: footprint`, 핀 항목은 넷마다 하나, erc·rule 항목은 `sch_check.json` 줄마다 하나, L1 정격 초과는 사용자 `waiver`만 예외, 필수 검사 조건 13개) | `.claude/agents/sch-verify.md`, `scripts/sch_verdict.py`, `scripts/sch_fp.py`, `shared/contracts/sch_verify_conditions.yaml` |
 | BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
 | 메인 감독 에이전트 | 마지막 | — |
 

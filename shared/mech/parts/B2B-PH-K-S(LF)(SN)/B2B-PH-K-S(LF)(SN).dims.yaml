@@ -1,0 +1,189 @@
+mpn: B2B-PH-K-S(LF)(SN)
+datasheet: 02-PCB/05-Datasheet/B2B-PH-K-S(LF)(SN)/Connector_JST_B2B-PH-K-S(LF)(SN).pdf
+body:
+- box:
+    x:
+    - -2.95
+    - 2.95
+    y:
+    - -2.8
+    - 1.7
+    z:
+    - 0
+    - 6.0
+  p: 3
+- box:
+    x:
+    - -1.35
+    - -0.65
+    y:
+    - -0.35
+    - 0.35
+    z:
+    - -3.4
+    - 0
+  p: 3
+- box:
+    x:
+    - 0.65
+    - 1.35
+    y:
+    - -0.35
+    - 0.35
+    z:
+    - -3.4
+    - 0
+  p: 3
+pads:
+- name: '1'
+  x: -1.0
+  y: -0.0
+  w: 1.2
+  h: 1.75
+  shape: roundrect
+  rot: 0.0
+  type: tht
+  rratio: 0.208333
+  drill:
+    dia: 0.75
+- name: '2'
+  x: 1.0
+  y: -0.0
+  w: 1.2
+  h: 1.75
+  shape: oval
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.75
+holes: []
+silk:
+- line:
+  - - -3.36
+    - 2.11
+  - - -3.36
+    - 0.86
+- line:
+  - - -3.06
+    - 0.5
+  - - -2.45
+    - 0.5
+- line:
+  - - -3.06
+    - -0.8
+  - - -2.45
+    - -0.8
+- line:
+  - - -2.45
+    - 1.2
+  - - -2.45
+    - -2.3
+- line:
+  - - -2.45
+    - -2.3
+  - - 2.45
+    - -2.3
+- line:
+  - - -2.11
+    - 2.11
+  - - -3.36
+    - 2.11
+- line:
+  - - -1.6
+    - 2.01
+  - - -1.6
+    - 1.81
+- line:
+  - - -1.3
+    - 2.01
+  - - -1.6
+    - 2.01
+- line:
+  - - -1.3
+    - 1.91
+  - - -1.6
+    - 1.91
+- line:
+  - - -1.3
+    - 1.81
+  - - -1.3
+    - 2.01
+- line:
+  - - -0.5
+    - 1.81
+  - - -0.5
+    - 1.2
+- line:
+  - - -0.5
+    - 1.2
+  - - -2.45
+    - 1.2
+- line:
+  - - -0.1
+    - -1.8
+  - - 0.1
+    - -1.8
+- line:
+  - - -0.1
+    - -2.3
+  - - -0.1
+    - -1.8
+- line:
+  - - 0.0
+    - -2.3
+  - - 0.0
+    - -1.8
+- line:
+  - - 0.1
+    - -1.8
+  - - 0.1
+    - -2.3
+- line:
+  - - 0.5
+    - 1.2
+  - - 0.5
+    - 1.81
+- line:
+  - - 2.45
+    - 1.2
+  - - 0.5
+    - 1.2
+- line:
+  - - 2.45
+    - -2.3
+  - - 2.45
+    - 1.2
+- line:
+  - - 3.06
+    - 0.5
+  - - 2.45
+    - 0.5
+- line:
+  - - 3.06
+    - -0.8
+  - - 2.45
+    - -0.8
+- poly:
+  - - -3.06
+    - 1.81
+  - - 3.06
+    - 1.81
+  - - 3.06
+    - -2.91
+  - - -3.06
+    - -2.91
+  closed: true
+pin1: '1'
+origin_shift:
+- -1.0
+- -0.0
+source:
+  kind: kicad
+  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Connector_JST.pretty/JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical.kicad_mod
+  footprint: JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical
+  date: '2026-12-16'
+  model: ${KICAD10_3DMODEL_DIR}/Connector_JST.3dshapes/JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical.step
+pin1_mark:
+  x: -2.3
+  y: -0.0
+  r: 0.3

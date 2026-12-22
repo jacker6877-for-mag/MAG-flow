@@ -23,7 +23,7 @@ measure : 넷별 최소 선폭·길이·비아 수·레이어. --current를 주�
         이름이 _P/_N, +/-, DP/DM으로 끝나는 쌍은 길이 차를 낸다. pcbnew가 필요해 KiCad 파이썬으로 다시 실행한다.
 emc   : 배선 규칙(rules/pcb-emc-rules.md) 측정. 내층 배선 수(E02), 전원 클래스의 좁은 구간(E13), 중요 넷(USB·Clock·Analog)이
         전원 넷과 2.1 안에서 나란한 구간(E11)·USB 3W(E24), 중요 넷 비아–GND 비아 거리(E07), GND 비아가 없는 가장 큰 빈 원(E08).
-        같은 층 배선끼리만 잰다(패드·Zone 구리는 안 봄). E11의 pour_fits는 간격이 0.85 이상이라 사이에 GND Pour가 들어갈 수 있다는 뜻일 뿐,
+        같은 층 배선끼리만 잰다(패드·Zone 구리는 안 봄). pour_fits 줄에는 gnd_between(두 배선 사이 가운데 점 가운데 채워진 GND Zone 안인 비율)·gnd_via_max(그 점들에서 GND 비아까지 가장 먼 거리)·at을 붙인다. E11의 pour_fits는 간격이 0.85 이상이라 사이에 GND Pour가 들어갈 수 있다는 뜻일 뿐,
         실제 구리·비아 유무는 그림으로 확인한다. 측정만 하고 종료 코드는 0(판정은 pcb-verify).
         routing.yaml에 pair_paths[{name, max_skew, p: [[넷, 시작 패드, 끝 패드], …], n: […]}]가 있으면 쌍의 실제 신호 경로(패드→패드 최단)를
         방향마다 재어 길이 차를 낸다. 넷 길이 합계는 커넥터 반대쪽 열의 가지까지 더해 경로 길이가 아니다. 평면 길이(비아 길이 0).
@@ -297,21 +297,26 @@ def emc_rows(segs, vias, routing, step=0.25, near=2.1, pour_gap=0.85):
             for i in range(k):
                 px, py = x0 + (i + 0.5) / k * (x1 - x0), y0 + (i + 0.5) / k * (y1 - y0)
                 g = {}
+                near_pt = {}
                 for o, a0, b0, a1, b1, ow in ss:
                     if o not in (n, mate.get(n)):
-                        g[o] = min(g.get(o, 99), seg_dist(px, py, a0, b0, a1, b1) - w / 2 - ow / 2)
+                        d = seg_dist(px, py, a0, b0, a1, b1) - w / 2 - ow / 2
+                        if d < g.get(o, 99):
+                            t = max(0, min(1, ((px - a0) * (a1 - a0) + (py - b0) * (b1 - b0)) / ((a1 - a0) ** 2 + (b1 - b0) ** 2 or 1)))
+                            g[o], near_pt[o] = d, (a0 + t * (a1 - a0), b0 + t * (b1 - b0))
                 for o, d in g.items():
                     rule = ("E11" if kind(o) in POWER and o != "GND" and d < near and g.get("GND", 99) >= d
                             else "E24" if kind(n) == "USB" and o != "GND" and d < 3 * w else None)
                     if rule:
-                        r = rows.setdefault((rule, n, o, layer), [0.0, 99.0])
+                        r = rows.setdefault((rule, n, o, layer), [0.0, 99.0, []])
                         r[0] += L / k
                         r[1] = min(r[1], d)
+                        r[2].append(((px + near_pt[o][0]) / 2, (py + near_pt[o][1]) / 2))   # 두 배선 사이 가운데 점
     out = {"E13": [{"net": n, "narrow_mm": round(v, 2), "class_width": cls[n]["width"]} for n, v in sorted(neck.items())], "E11": [], "E24": []}
-    for (rule, n, o, layer), (L, d) in sorted(rows.items(), key=lambda kv: -kv[1][0]):
+    for (rule, n, o, layer), (L, d, mid) in sorted(rows.items(), key=lambda kv: -kv[1][0]):
         if L >= 1:   # 1 mm 미만의 스침은 뺀다
             out[rule].append({"net": n, "other": o, "layer": layer, "parallel_mm": round(L, 1), "min_gap": round(d, 2),
-                              **({"pour_fits": d >= pour_gap} if rule == "E11" else {})})
+                              **({"pour_fits": d >= pour_gap, "_mid": mid} if rule == "E11" else {})})
     gv = [(x, y) for n, x, y in vias if n == "GND"]
     out["E07"] = [{"net": n, "at": [round(x, 2), round(y, 2)], "gnd_via": round(min((math.hypot(x - a, y - b) for a, b in gv), default=99), 2)}
                   for n, x, y in sorted(vias) if kind(n) in CRIT]
@@ -389,6 +394,14 @@ def cmd_emc(pcb, routing, out):
                 net_pads.setdefault(p.GetNetname(), {})[f"{f.GetReference()}.{p.GetNumber()}"] = (
                     mm(p.GetPosition().x), mm(p.GetPosition().y), lambda x, y, p=p: p.HitTest(V(x, y)))
         res["pair_paths"] = pair_rows(rt["pair_paths"], net_segs, net_pads)
+    V2 = lambda x, y: pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
+    gz, gvia = [z for z in b.Zones() if z.GetNetname() == "GND"], [(x, y) for n, x, y in vias if n == "GND"]
+    for r in res["E11"]:   # 사이 가운데 점마다: 그 층의 채워진 GND Zone 안인가, 가장 가까운 GND 비아까지 거리
+        mid, lid = r.pop("_mid"), b.GetLayerID(r["layer"])
+        if r["pour_fits"]:
+            r["gnd_between"] = round(sum(any(z.IsOnLayer(lid) and z.HitTestFilledArea(lid, V2(x, y)) for z in gz) for x, y in mid) / len(mid), 2)
+            r["gnd_via_max"] = round(max(min((math.hypot(x - a, y - c) for a, c in gvia), default=99) for x, y in mid), 2)
+            r["at"] = [round(v, 2) for v in mid[len(mid) // 2]]
     ps = pcbnew.SHAPE_POLY_SET()
     b.GetBoardPolygonOutlines(ps, False)
     bb, gv, void = ps.BBox(), [(x, y) for n, x, y in vias if n == "GND"], (0.0, None)

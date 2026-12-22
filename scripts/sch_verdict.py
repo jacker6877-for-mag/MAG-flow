@@ -1,7 +1,8 @@
 """회로 검증 판정 파일(sch_verdict.yaml) 검사. 근거·파일 해시·판정 일관성을 기계로 확인한다.
 사용: python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더> [-o <hashes.json>]
       python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>]
-             [--sent <hashes.json>] [--scope all|nets] [--blocks <blocks.yaml>]
+             [--sent <hashes.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>]
+      python scripts/sch_verdict.py fp list|req|cmp …   풋프린트 랜드 패턴 대조 (scripts/sch_fp.py 머리말)
 종료 코드(check): 0 = 정상, 1 = 문제 있음, 2 = 파일을 못 읽음·YAML 오류
 """
 import argparse
@@ -14,7 +15,7 @@ from pathlib import Path
 import yaml
 
 TOP = ("req_id", "root", "scope", "hashes", "items", "summary", "verdict")
-RESULTS, KINDS = ("pass", "fail", "unknown"), ("typical", "rating", "calc", "spice", "pin", "erc", "rule")
+RESULTS, KINDS = ("pass", "fail", "unknown"), ("typical", "rating", "calc", "spice", "pin", "erc", "rule", "footprint")
 NEED_BASIS = ("typical", "rating", "calc", "pin", "spice")
 DS_KINDS = ("typical", "rating", "calc")  # 데이터시트로 판정하는 항목
 DS_DIR = "02-PCB/05-Datasheet"
@@ -71,7 +72,17 @@ def _item_problems(it, base, tag):
             x = it.get(k)
             if _blank(x) and (isinstance(x, bool) or not isinstance(x, (int, float))):
                 out.append(f"{tag}: {k}가 비었음")
-    if kind in NEED_BASIS and result in ("pass", "fail"):
+    fp = it.get("fp")
+    if kind == "footprint" and fp is not None:  # 부품 하나(품번 + 풋프린트)의 랜드 패턴 항목. fp가 없으면 2패드 수동 소자 묶음 항목
+        if not isinstance(fp, dict) or _blank(fp.get("mpn")) or _blank(fp.get("footprint")):
+            out.append(f"{tag}: fp에 mpn·footprint가 있어야 함")
+            fp = None
+        elif fp.get("sha256") and not (isinstance(fp["sha256"], str) and _SHA.match(fp["sha256"])):
+            out.append(f"{tag}: fp.sha256이 sha256(64자리 16진수)이 아님")
+        elif not fp.get("sha256") and result == "pass":
+            out.append(f"{tag}: fp.sha256(풋프린트 파일 해시) 없이 pass")
+    # 풋프린트 파일이 있는(sha256) 부품 항목은 데이터시트 랜드 패턴 쪽이 근거다
+    if (kind in NEED_BASIS or (kind == "footprint" and isinstance(fp, dict) and fp.get("sha256"))) and result in ("pass", "fail"):
         basis = it.get("basis")
         if not isinstance(basis, list) or not basis:
             out.append(f"{tag}: {result}인데 basis(데이터시트 근거)가 비었음")
@@ -88,7 +99,7 @@ def _item_problems(it, base, tag):
                 f = b.get("file")
                 if not _ds_pdf(base, f):
                     out.append(f"{tag}: basis[{i}].file이 {DS_DIR} 아래의 실제 PDF가 아님: {f!r}")
-    if kind in ("spice", "erc", "rule"):
+    if kind in ("spice", "erc", "rule", "footprint"):
         files = it.get("files")
         if not isinstance(files, list) or not files:
             out.append(f"{tag}: {kind}인데 files가 비었음")
@@ -97,10 +108,11 @@ def _item_problems(it, base, tag):
     return out
 
 
-def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None):
+def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None, fp=None):
     """문제 목록(빈 목록 = 정상). 알 수 없는 추가 키(예: notes)는 문제로 보지 않는다.
     blocks: 블록 이름(blocks.yaml의 id) 목록, 블록마다 typical·rating·calc 항목이 있어야 한다.
-    scope: 요청한 범위, 판정 파일의 scope와 같아야 한다. sent: 요청 쪽이 보낸 해시, hashes.before와 같아야 한다."""
+    scope: 요청한 범위, 판정 파일의 scope와 같아야 한다. sent: 요청 쪽이 보낸 해시, hashes.before와 같아야 한다.
+    fp: `fp list`가 낸 묶음 목록(footprints.json의 groups). 묶음마다 풋프린트 항목이 있어야 한다."""
     if not isinstance(verdict, dict):
         return ["판정 파일 최상위가 매핑이 아님"]
     base = Path(base)
@@ -134,6 +146,26 @@ def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None):
     for name in blocks or []:
         if not any(it.get("block") == name for it in ds_items):
             out.append(f"블록 {name}: typical·rating·calc 항목이 없음")
+
+    if fp is not None:
+        fitems = [it for it in items if isinstance(it, dict) and it.get("kind") == "footprint"] if isinstance(items, list) else []
+        for g in fp:
+            if g.get("cls") not in ("datasheet", "missing"):
+                continue
+            hit = [it for it in fitems if isinstance(it.get("fp"), dict) and (it["fp"].get("mpn"), it["fp"].get("footprint")) == (g["mpn"], g["footprint"])]
+            name = f"풋프린트 {g['mpn']} ({g['footprint']})"
+            if not hit:
+                out.append(f"{name}: 항목이 없음")
+            elif g["cls"] == "missing" and any(it.get("result") != "fail" for it in hit):
+                out.append(f"{name}: 풋프린트 파일이 없는데 fail이 아님")
+            elif g["cls"] == "datasheet" and any((it["fp"].get("sha256") or None) != g.get("sha256") for it in hit):
+                out.append(f"{name}: fp.sha256이 지금 풋프린트 파일과 다름 (이전 판정을 다시 쓸 수 없음)")
+        passive = [g for g in fp if g.get("cls") == "passive"]
+        group = [it for it in fitems if it.get("fp") is None]
+        if passive and not group:
+            out.append("2패드 수동 소자 풋프린트 항목(fp 없는 kind: footprint)이 없음")
+        if any(g.get("size_ok") is False for g in passive) and any(it.get("result") != "fail" for it in group):
+            out.append("passives.yaml 크기와 풋프린트 이름이 다른 소자가 있는데 수동 소자 항목이 fail이 아님")
 
     summ = verdict.get("summary")
     if "summary" in verdict:
@@ -174,6 +206,11 @@ def check(verdict, base, project_dir=None, blocks=None, scope=None, sent=None):
 
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["fp"]:
+        sys.path.insert(0, str(Path(__file__).parent))
+        import sch_fp
+        return sch_fp.main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("hash", help="KiCad 파일 해시를 JSON으로 출력")
@@ -186,6 +223,7 @@ def main(argv=None):
     s.add_argument("--sent", type=Path, help="요청 쪽이 보낸 해시 JSON (hash -o의 출력)")
     s.add_argument("--scope", choices=("all", "nets"))
     s.add_argument("--blocks", type=Path, help="blocks.yaml (계약 2절)")
+    s.add_argument("--fp", type=Path, help="fp list가 낸 footprints.json (묶음마다 풋프린트 항목이 있는지 본다)")
     args = ap.parse_args(argv)
     if args.cmd == "hash":
         if not args.project_dir.is_dir():
@@ -202,16 +240,18 @@ def main(argv=None):
     except (OSError, yaml.YAMLError, UnicodeDecodeError) as e:
         print(f"판정 파일을 읽을 수 없음: {e}")
         return 2
-    sent = blocks = None
+    sent = blocks = fp = None
     try:
         if args.sent:
             sent = json.loads(args.sent.read_text(encoding="utf-8"))
         if args.blocks:
             blocks = [b["id"] for b in yaml.safe_load(args.blocks.read_text(encoding="utf-8"))["blocks"]]
+        if args.fp:
+            fp = json.loads(args.fp.read_text(encoding="utf-8"))["groups"]
     except (OSError, ValueError, yaml.YAMLError, TypeError, KeyError) as e:
-        print(f"--sent·--blocks 파일을 읽을 수 없음: {e}")
+        print(f"--sent·--blocks·--fp 파일을 읽을 수 없음: {e}")
         return 2
-    problems = check(verdict, args.base, args.project_dir, blocks=blocks, scope=args.scope, sent=sent)
+    problems = check(verdict, args.base, args.project_dir, blocks=blocks, scope=args.scope, sent=sent, fp=fp)
     print("\n".join(problems) if problems else "정상")
     return 1 if problems else 0
 

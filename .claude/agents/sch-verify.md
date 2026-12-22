@@ -13,7 +13,7 @@ tools: Read, Write, Grep, Glob, Bash(python scripts/sch_check.py:*), Bash(python
 ## 먼저 읽을 것
 1. 요청 파일 `<P>/98-Bus/02-Claimed/<req_id>.json` — `goal`, `inputs`(`netlist`).
    goal 형식(경로는 `<P>` 기준): `<회로도 최상위 경로>, passives <경로>, blocks <경로>, [pin_candidates <경로>], scope all` 또는 `…, scope nets, prev_netlist <경로>`. `<K>`는 최상위 회로도가 든 폴더다.
-2. 판정 파일 계약 `shared/contracts/sch.md` 5절 (`sch_verdict.yaml` 형식과 `check`가 잡는 12가지).
+2. 판정 파일 계약 `shared/contracts/sch.md` 5절 (`sch_verdict.yaml` 형식과 `check`가 잡는 14가지).
 3. 규칙 `rules/soft-rules.md`의 SCH 절.
 4. spec `<P>/00-Spec/spec.yaml` (레일 전압).
 goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `blocked` + `missing[{kind, why}]`.
@@ -37,34 +37,59 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 ## 순서 (`sch.verify`)
 1. **해시 전**: `python scripts/sch_verdict.py hash <K>` → 출력 JSON을 그대로 `hashes.before`에.
 2. **넷리스트**: `kicad-cli sch export netlist --format kicadxml -o <T>/netlist.xml <최상위 회로도>`. 판정은 이 넷리스트(지금 회로도)로 한다. 입력 `netlist`(`sch`가 낸 것)는 판정에 쓰지 않는다.
-3. **범위**: `scope all`이면 모든 블록. `scope nets`는 `sch.revise`가 핀 재배정을 반영한 뒤의 재검증에만 쓴다(설계 6.5). 값·품번을 고친 뒤의 재검증은 넷이 바뀌지 않으므로 언제나 `scope all`이다. `scope nets`이면 `prev_netlist`와 `<T>/netlist.xml`을 Read·Grep으로 읽어 넷마다(`<net … name="…">` 아래 `<node ref="…" pin="…"/>` 목록) 비교한다. 이름이 새로 생겼거나 없어졌거나 노드가 달라진 넷이 바뀐 넷이다. 그 이름을 판정 파일 `nets`에 쓰고, 그 넷에 닿는 부품이 든 블록(`blocks.yaml`의 `refs`)만 5~7을 한다(4는 언제나 전체). 바뀐 넷이 하나도 없으면 `nets`가 빌 수 없으므로 `scope: all`로 바꿔 전체를 본다.
+3. **범위**: `scope all`이면 모든 블록. `scope nets`는 `sch.revise`가 핀 재배정을 반영한 뒤의 재검증에만 쓴다(설계 6.5). 값·품번을 고친 뒤의 재검증은 넷이 바뀌지 않으므로 언제나 `scope all`이다. `scope nets`이면 `prev_netlist`와 `<T>/netlist.xml`을 Read·Grep으로 읽어 넷마다(`<net … name="…">` 아래 `<node ref="…" pin="…"/>` 목록) 비교한다. 이름이 새로 생겼거나 없어졌거나 노드가 달라진 넷이 바뀐 넷이다. 그 이름을 판정 파일 `nets`에 쓰고, 그 넷에 닿는 부품이 든 블록(`blocks.yaml`의 `refs`)만 6~8을 한다(4·5는 언제나 전체). 바뀐 넷이 하나도 없으면 `nets`가 빌 수 없으므로 `scope: all`로 바꿔 전체를 본다.
 4. **ERC·규칙**: `python scripts/sch_check.py <최상위 회로도> --approved <P>/02-PCB/05-Datasheet/specs --passives <passives.yaml> --rail VBUS=5.0 --rail VDD_<부하>=3.3 … -o <T>/sch_check.json`
    - 레일 넷(`VDD_*`·`VBUS`·`+BAT`)마다 `--rail`을 준다. 전압은 spec 또는 레일을 만드는 IC 데이터시트의 쪽에서 정한다(`blocks.yaml`의 값을 그대로 쓰지 않는다).
    - 종료 코드 0 = 통과, 1 = 실패. `sch_check.json`의 항목마다 판정 항목 하나: ERC는 `kind: erc`, 규칙(SCH-S·RATING 등)은 `kind: rule`, `files: [02-PCB/_temp/<req_id>/sch_check.json]`, `note`에 규칙 ID.
    - L1은 `fail`. L2는 `blocks.yaml`의 `deviations`에 같은 규칙 ID와 사유가 있으면 `pass`(`note`에 사유), 없으면 `fail`.
    - 위반이 없으면 `erc`·`rule` 항목을 하나씩 `pass`로 적는다(`expected: "ERC 오류 0"`, `actual: "0건"`처럼 둘 다 채운다).
    - `TBD-` 임시 심볼의 "승인 대기"(info)는 `unknown`, `need: "<분류> 부품 승인"`.
-5. **블록마다** (데이터시트로 읽은 값만):
+5. **풋프린트** (`kind: footprint`, L1, 범위와 무관하게 전체. 풋프린트는 회로도에서 확정돼 넷리스트로 넘어가므로 여기서 잡는다 — 사용자 결정 2026-12-22):
+   1. `python scripts/sch_verdict.py fp list <T>/netlist.xml --base <P> --project-dir <K> --passives <passives.yaml> -o <T>/fp/footprints.json` — (품번, 풋프린트) 묶음마다 `cls`가 나온다. 풋프린트 파일은 `<K>/fp-lib-table`과 KiCad 설치 라이브러리에서 찾는다.
+   2. `passive` 묶음(2패드 수동 소자) 전체를 항목 하나로(`fp` 키 없음): `size_ok`가 모두 true면 `pass`(`expected: "passives.yaml 크기 코드 = 풋프린트 이름"`, `actual: "N종 일치"`), 하나라도 false면 `fail`(`actual`에 그 값·ref·풋프린트). `files: [02-PCB/_temp/<req_id>/fp/footprints.json]`.
+   3. `missing` 묶음마다 `fail` 항목: `fp: {mpn, footprint, sha256: ""}`, `actual: "풋프린트 파일 없음: <file>"`. `skip`은 항목을 만들지 않는다.
+   4. `datasheet` 묶음에 `reuse`가 있으면(품번·풋프린트·풋프린트 파일 sha256이 같은 이전 판정) 다시 읽지 않는다. `reuse.item`의 `target`·`expected`·`actual`·`result`·`basis`·`files`·`fp`를 그대로 옮기고 `id`만 새로 주고 `note` 앞에 `이전 판정 재사용: <reuse.req_id> <reuse.item.id>`.
+   5. 나머지 `datasheet` 묶음마다 (부품 하나에 항목 하나, `fp: {mpn, footprint, sha256}`는 `footprints.json`의 값 그대로):
+      - 묶음의 `pdfs`에서 권장 랜드 패턴 쪽을 찾는다: `python scripts/ds_figure.py find <pdf> "LAND PATTERN"`(없으면 `"BOARD LAYOUT"`, `"Recommended PCB"`, `"footprint"`, `"PCB layout"`, `"PCB Land"`, `"Land Dimensions"`, `"pad size"`, `"Mounting Hole"`, `"推奨"`). 한 PDF에 패키지가 여럿이면 주문 품번의 패키지 도면 번호(예: `DRC0010J`)로 먼저 `find`해 그 패키지의 쪽을 고른다. 도면이라 그 쪽을 `page`·`crop` 그림으로 읽는다. 패키지 외형 도면(부품 몸체·리드 치수)은 랜드 패턴이 아니다.
+      - 읽은 패드를 `<T>/fp/<품번>.ds.yaml`에 쓴다: `{page: <쪽>, pads: [{name, x, y, w, h}], note: "<계산식>"}`. 단위 mm, 위에서 본(Top view) 기준 Y 위쪽 +, `w`는 x 방향·`h`는 y 방향 크기, 원점은 아무 곳(도구가 중심을 맞춘다). 도면에 있는 패드를 모두(방열 패드·고정 패드 포함), 이름은 핀 번호. 랜드 도면에 핀 번호가 없으면 같은 데이터시트의 핀 배치(Top view) 쪽에서 가져오고 그 쪽도 `basis`에 적는다. 선택 사항인 비아("Vias are optional")와 도금 없는 위치 구멍·배선 금지 영역은 패드가 아니니 뺀다. 한 랜드를 두 핀이 같이 쓰면(USB-C의 A1/B12 등) 풋프린트처럼 같은 좌표로 이름마다 한 번씩 적는다. 스루홀 부품 도면이 구멍 치수만 주면 `w`·`h`에 구멍 크기를 적고 `note`에 "구멍 도면"이라고 쓴다 — 이때 `larger`는 구리가 구멍을 덮는다는 뜻뿐이니 `dims.yaml`의 `drill`이 도면 구멍과 같은지(작으면 `fail`) 직접 보고 `actual`에 적는다. 방열 패드가 본체에 탭이 붙은 모양이면 조각으로 나누지 말고 바깥 사각형 하나로 적고 모양을 `note`에(풋프린트가 조각으로 나뉘어 있으면 `manual`로 가서 그림으로 본다). 치수가 중심 간인지 바깥끝인지 화살표로 확인하고, 직접 적히지 않은 값은 계산식을 `note`에. 못 읽은 패드는 추측하지 말고 뺀다.
+      - `python scripts/sch_verdict.py fp req <T>/fp/footprints.json <품번> --base <P> --datasheet <P 기준 PDF 경로> --pages <쪽>` → `<T>/fp/<품번>.dims.yaml`(풋프린트의 패드. 출력의 `dims` 경로가 파일 이름이다).
+      - `python scripts/sch_verdict.py fp cmp <T>/fp/<품번>.dims.yaml <T>/fp/<품번>.ds.yaml -o <T>/fp/<품번>.cmp.json` — 도면 방향이 달라도 도구가 0·90·180·270° 가운데 맞는 방향으로 돌려 본다(`rot`).
+      - 판정(사용자 결정 2026-12-22): `verdict: fail` — 풋프린트 패드가 더 작거나(`smaller`), 중심이 0.05 mm 넘게 다르거나(`moved`. 권장 패드를 다 덮어도 fail), 패드 이름·핀 1 위치가 다르면(`missing_in_ds`·`extra_in_ds`·`moved`) `fail`. `larger`만 있으면 `pass`(`note`에 초과량). `manual`(같은 이름의 개수가 다름 — 방열 패드 분할 등, custom 모양 패드)은 도구가 견주지 않은 패드다. 그 쪽 그림과 `.kicad_mod`(Read)로 직접 본다: 풋프린트 조각·도형의 바깥 사각형이 도면 패드와 같은 자리(0.05 이내)·같거나 큰 크기면 `pass`, `note`에 본 값을 적는다. 모따기도 도구는 보지 않는다 — 풋프린트 모따기가 도면보다 크면 그만큼 작은 것이다. 풋프린트 이름이 다른 부품의 것이어도(예: S3 모듈에 S2 풋프린트) 패드가 맞으면 `pass`이고 `note`에 적는다.
+      - `fail`이 내 판독 실수(치수 기준·핀 이름)일 수 있으니 `fail`이면 도면을 한 번 더 확인하고 `ds.yaml`을 고쳤으면 `cmp`를 다시 돌린다. 풋프린트에 맞추려고 `ds.yaml`을 고치지 않는다.
+      - `expected`: `"<도면 번호> p<쪽>: 패드 N개, 피치 <값>, 패드 <w>×<h> @ <위치>"`, `actual`: `"<풋프린트 값>; cmp same N, larger N, smaller N, moved N"`, `basis`에 그 쪽(`doc`은 문서 번호, 없으면 도면 번호), `block`은 쓰지 않는다(부품 묶음이 여러 블록에 걸칠 수 있다), `files`에 `footprints.json`·`<품번>.dims.yaml`·`<품번>.ds.yaml`·`<품번>.cmp.json`.
+      - `pdfs`가 비었거나 데이터시트에 권장 랜드 패턴 도면이 없으면 `result: unknown`, `need: "<품번> 권장 랜드 패턴 도면(<패키지 도면 번호>)"`. `fp req`·`cmp`는 하지 않는다(`expected`·`actual`은 비워도 된다).
+6. **블록마다** (데이터시트로 읽은 값만):
    - `kind: typical` — 데이터시트 Typical Application과 부품 하나씩 대조(핀, 권장 값, 실제 값, 다르면 사유).
    - `kind: rating` — 절대 최대 정격·권장 동작 조건 대비 전압·전류·전력. 캐패시터·저항 정격은 `passives.yaml`의 실제 품번 값으로 본다. `mpn`이 빈칸이면 `result: unknown`, `need: "품번"`.
    - `kind: calc` — 저항으로 정하는 값(충전 전류, 전류 제한, 분압 문턱, 출력 전압)을 데이터시트 식으로 다시 계산하고 공차 범위까지 `actual`에 쓴다. 레일별 전류 예산, 풀업·LED 전류, 필터 차단 주파수도 여기.
-6. **ngspice** (블록의 IC마다):
+7. **ngspice** (블록의 IC마다):
    1. `python scripts/spice_run.py find <mpn>` — 종료 0이면 출력 JSON의 `path`가 모델, `spiceinit`이 있으면 run에 그대로 준다.
    2. 없으면 제조사 공식 사이트에서 `agent-browser`로 찾는다(`agent-browser open <주소>`, `agent-browser snapshot`, `agent-browser download <선택자> <T>/spice/<파일>`). 받았으면 `python scripts/spice_run.py register --mpn <mpn> --file <T>/spice/<파일> --url <받은 URL> --official [--spiceinit "<한 줄>"]`. TI 모델은 `--spiceinit "set ngbehavior=ps"`.
    3. deck은 `<T>/sim/<블록>/deck_<번호>.cir`로 쓰고 `python scripts/spice_run.py run <deck> -o <T>/sim/<블록>/<번호>/ [--spiceinit "<한 줄>"]`. 출력 폴더는 비어 있어야 하므로 실행마다 새 번호.
    4. 출력 JSON의 `ok`가 false인 실행의 수치는 쓰지 않는다. 고쳐 다시 돌리거나 그 항목을 `fail`로 적는다. 항목은 `kind: spice`, `files`에 deck과 결과 파일.
-   5. 공식 모델이 없거나, 암호화되었거나, 압축 파일이라 풀 수 없으면 `spice` 항목을 만들지 않는다. 최상위 `notes`에 `"<mpn>: 쓸 수 있는 SPICE 모델 없음(<이유>), <찾아본 주소>"`를 적고 5의 세 가지로 판정한다. 모델이 없는 것은 회로의 결함이 아니다. 데이터시트로 맞춤 모델을 만들지 않는다.
-7. **핀 후보**: goal에 `pin_candidates`가 있으면 넷마다 후보 핀이 그 기능을 실제로 할 수 있는지 MCU 데이터시트 핀 표로 대조한다(전용 기능, 딥슬립 깨움, ADC 채널, 스트래핑, 부팅 때 상태, 입력 전용). `kind: pin`. 빠진 후보가 있으면 그것도 `fail`로. 없으면 건너뛴다.
-8. **해시 후**: `python scripts/sch_verdict.py hash <K>` → `hashes.after`.
-9. **판정 파일**: `<T>/sch_verdict.yaml`을 계약 5절 형식으로 쓴다. `root`는 최상위 회로도의 `<P>` 기준 경로. `summary`는 항목 수를 센 값, `verdict`는 `fail`·`unknown`이 하나라도 있으면 `fail`.
-10. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K> --scope <goal의 scope> [--blocks <goal의 blocks 경로>]`(`--blocks`는 `scope all`일 때만. 보낸 해시는 요청한 `sch`만 갖고 있으므로 `--sent`는 쓰지 않는다). 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
+   5. 공식 모델이 없거나, 암호화되었거나, 압축 파일이라 풀 수 없으면 `spice` 항목을 만들지 않는다. 최상위 `notes`에 `"<mpn>: 쓸 수 있는 SPICE 모델 없음(<이유>), <찾아본 주소>"`를 적고 6의 세 가지로 판정한다. 모델이 없는 것은 회로의 결함이 아니다. 데이터시트로 맞춤 모델을 만들지 않는다.
+8. **핀 후보**: goal에 `pin_candidates`가 있으면 넷마다 후보 핀이 그 기능을 실제로 할 수 있는지 MCU 데이터시트 핀 표로 대조한다(전용 기능, 딥슬립 깨움, ADC 채널, 스트래핑, 부팅 때 상태, 입력 전용). `kind: pin`. 빠진 후보가 있으면 그것도 `fail`로. 없으면 건너뛴다.
+9. **해시 후**: `python scripts/sch_verdict.py hash <K>` → `hashes.after`.
+10. **판정 파일**: `<T>/sch_verdict.yaml`을 계약 5절 형식으로 쓴다. `root`는 최상위 회로도의 `<P>` 기준 경로. `summary`는 항목 수를 센 값, `verdict`는 `fail`·`unknown`이 하나라도 있으면 `fail`.
+11. **검사**: `python scripts/sch_verdict.py check <T>/sch_verdict.yaml --base <P> --project-dir <K> --scope <goal의 scope> --fp <T>/fp/footprints.json [--blocks <goal의 blocks 경로>]`(`--blocks`는 `scope all`일 때만. 보낸 해시는 요청한 `sch`만 갖고 있으므로 `--sent`는 쓰지 않는다). 종료 0이 아니면 **판정 파일만** 고치고 다시 돌린다. 회로도는 고치지 않는다.
     - 남은 문제가 해시 문장뿐이면(`검증 중 파일이 바뀜: …`, `검증 뒤 디스크의 파일이 after와 다름: …`) 판정 파일로는 고칠 수 없다. 거기서 멈추고 판정 파일을 그대로 둔다. `hashes`를 바꿔 맞추지 않는다.
     - 그 밖의 문제는 고쳐 다시 돌리기를 3회까지. 그래도 남으면 멈춘다.
     - 멈춘 경우에도 `status: done`으로 아래 artifact를 싣고, 남은 `check` 출력 문장을 `summary`와 `checks[]`(`name: sch_verdict check`, `level: hard`, `result: fail`, `detail` = 문장)에 그대로 적는다. 받는 `sch`가 `check`를 다시 돌려 통과로 치지 않는다.
 
+## Codex 대조 요청과 재개 (풋프린트)
+- 대상: 순서 5-5에서 이번에 직접 읽어 `<품번>.dims.yaml`과 `<품번>.ds.yaml`을 만든 부품. 재사용(`reuse`)·`unknown`·수동 소자는 뺀다.
+- **첫 실행**: 순서 1~11을 끝내 판정 파일을 써 둔 뒤, 대상이 하나라도 있으면 결과 JSON을 `status: waiting`으로 내고 품번마다 하위 요청을 싣는다:
+  `requests: [{topic: codex.footprint, inputs: [{kind: dims, path: 02-PCB/_temp/<req_id>/fp/<품번>.dims.yaml}], goal: "<ref> <품번> 랜드 패턴 독립 판독 (p<쪽>)"}]`
+  대상이 없으면 바로 `done`.
+- **재개**(지시문 "하위 요청 결과:"에 `codex.footprint` 줄): `codex.footprint`를 다시 올리지 않는다. 품번마다 Codex가 읽은 `<T>/fp/<품번>.codex_fp.yaml`을 같은 기준으로 대조한다: `python scripts/sch_verdict.py fp cmp <T>/fp/<품번>.dims.yaml <T>/fp/<품번>.codex_fp.yaml -o <T>/fp/<품번>.codex_cmp.json`. (`<품번>.fp_diff.json`은 방향을 맞추지 않은 대조라 판정에 쓰지 않는다.)
+  - `verdict`가 내 `cmp.json`과 같으면 그 항목 `note`에 "Codex 대조: 같은 판정(same N)".
+  - 다르면 그 쪽을 `page`·`crop` 그림으로 다시 열어 어느 판독이 맞는지 정한다. Codex도 틀린다(w·h를 바꿔 읽거나 패드를 빼먹는 일이 잦다). 내 판독이 틀렸으면 `ds.yaml`을 고치고 `cmp`를 다시 돌려 항목을 고친다. `note`에 "Codex 대조: 불일치 — <어느 쪽이 맞는지와 근거 쪽>", `files`에 `codex_cmp.json`을 더한다.
+  - 하위 요청이 `failed`·`unhandled`·`cancelled`이거나 `codex_fp.yaml`이 없으면 `note`에 "Codex 대조 실패: <사유>"만 적고 직접 판독 결과를 그대로 둔다.
+  - 판정 파일을 고친 뒤 순서 9(해시 후)와 11(검사)을 다시 하고 `done`.
+
 ## 결과
 - 결과 JSON `<P>/99-Agent/<task_id>.json`, `schemas/agent-result.schema.json` 형식. 필수 `task_id, agent: sch-verify, status, summary, created`. `artifacts[].path`는 `<P>` 기준 상대 경로.
-- `status: done` — 판정이 `fail`이어도 검증 작업은 끝난 것이다. 막힌 경우(필수 입력 없음)만 `blocked`.
+- `status: done` — 판정이 `fail`이어도 검증 작업은 끝난 것이다. 막힌 경우(필수 입력 없음)만 `blocked`. 풋프린트 Codex 대조를 기다릴 때만 `waiting`(+ `requests[]`).
 - `artifacts[]`: `{type: sch_verdict_yaml, path: 02-PCB/_temp/<req_id>/sch_verdict.yaml, summary: "verdict: <pass|fail>, pass N, fail N, unknown N"}` (게시판이 이 type을 요구한다). 같은 폴더의 `netlist.xml`(2에서 낸 것, 검증한 넷리스트의 기록)은 남겨 둔다.
 - `summary` 첫 문장: `verdict: pass|fail, pass N, fail N, unknown N`. 이어서 `check` 결과, SPICE 모델 없음 메모.
 - `checks[]`: `fail`·`unknown` 항목마다 `{name: "<id> <target>", level, result, detail}`. `level`은 L2 규칙 항목이면 `soft`, 나머지는 `hard`. `result`는 fail이면 `fail`, unknown이면 `warn`(`detail` 앞에 `unknown: <need>`). `detail` = 기대·실제 값과 근거 쪽.
@@ -82,5 +107,5 @@ goal에 최상위 회로도나 `passives`가 없거나 파일이 없으면 `bloc
 
 ## 금지
 - 회로도·KiCad 파일·공용 라이브러리 수정, 부품 선정·교체, 다른 에이전트 파일 쓰기.
-- 데이터시트 쪽 번호 없는 `pass`, `blocks.yaml`·goal·`specs/*.yaml` 값을 근거로 한 판정, 실패한 실행·이전 실행의 결과를 통과로 보고.
+- 데이터시트 쪽 번호 없는 `pass`, 풋프린트 이름·패키지 이름만 보고 낸 풋프린트 `pass`(패드 좌표를 `cmp`로 대조한 것만), `blocks.yaml`·goal·`specs/*.yaml` 값을 근거로 한 판정, 실패한 실행·이전 실행의 결과를 통과로 보고.
 - 주문·결제·로그인. `Edit`·MCP 도구 요청, 허용 목록 밖 명령.

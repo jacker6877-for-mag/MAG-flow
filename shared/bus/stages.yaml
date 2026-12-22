@@ -67,14 +67,15 @@ sch.revise:        # sch.md "수정"
   - {id: edit, name: 고치기}
   - {id: check, name: 넘기기 전 점검}
   - {id: verify, name: 검증 요청(sch-verify 대기)}
-sch.verify:        # sch-verify.md 순서 1~10
+sch.verify:        # sch-verify.md 순서 1~11
   - {id: netlist, name: 해시·넷리스트}               # 1~2
   - {id: erc, name: 범위·ERC·규칙 검사}              # 3~4
-  - {id: blocks, name: 블록별 데이터시트 검증}       # 5
-  - {id: spice, name: ngspice 시뮬레이션}            # 6
-  - {id: pins, name: 핀 후보 검토}                   # 7
-  - {id: verdict, name: 판정 파일 작성}              # 8~9
-  - {id: check_verdict, name: 판정 검사}             # 10
+  - {id: footprint, name: 풋프린트 랜드 패턴 대조}   # 5 (+ Codex 대조 재개)
+  - {id: blocks, name: 블록별 데이터시트 검증}       # 6
+  - {id: spice, name: ngspice 시뮬레이션}            # 7
+  - {id: pins, name: 핀 후보 검토}                   # 8
+  - {id: verdict, name: 판정 파일 작성}              # 9~10
+  - {id: check_verdict, name: 판정 검사}             # 11
 bom: []            # 정의 없음
 fw: []             # 정의 없음
 # 파이프라인 단계 주제 stage.<이름> (pipeline.yaml). 같은 절차라고 정의에 적힌 것만 별칭으로 같은 목록을 가리킨다.

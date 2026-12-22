@@ -139,7 +139,7 @@ hashes:
 items:
   - id: V001
     block: charger_bq25185
-    kind: calc          # typical | rating | calc | spice | pin | erc | rule
+    kind: calc          # typical | rating | calc | spice | pin | erc | rule | footprint
     target: "R11 (ISET) 충전 전류"
     expected: "ICHG = KISET/RISET, KISET 300 (285~315)"
     actual: "910R → 330mA (313~346mA)"
@@ -149,6 +149,23 @@ items:
     files: []           # spice: deck·결과 파일(+ basis에 기대값의 데이터시트 쪽), erc/rule: sch_check.json
     note: ""
     need: ""            # unknown일 때 필요한 자료
+  - id: V040            # 풋프린트: 부품(품번 + 풋프린트)마다 하나. block 없음
+    kind: footprint
+    target: "D1, D2 TPD4E05U06DQAR — hw:Texas_DQA0010A_USON-10_2.5x1.0mm_P0.5mm"
+    expected: "DQA0010A p29: 패드 10개, 피치 0.5, 0.565×0.2 @ x ±0.3825"
+    actual: "풋프린트 0.565×0.2 @ ±0.3825; cmp same 10, larger 0, smaller 0, moved 0"
+    result: pass
+    basis:
+      - {doc: SLVSB16, page: 29, file: 02-PCB/05-Datasheet/TPD4E05U06DQAR/ESD_TexasInstruments_TPD4E05U06DQAR.pdf}
+    files: [02-PCB/_temp/R-20261215-0009/fp/footprints.json, 02-PCB/_temp/R-20261215-0009/fp/TPD4E05U06DQAR.cmp.json]
+    fp: {mpn: TPD4E05U06DQAR, footprint: "hw:Texas_DQA0010A_USON-10_2.5x1.0mm_P0.5mm", sha256: "<풋프린트 파일 sha256>"}
+  - id: V041            # 2패드 수동 소자 전체를 한 항목으로 (fp 없음): passives.yaml 크기 코드 = 풋프린트 이름
+    kind: footprint
+    target: "2패드 수동 소자 21종"
+    expected: "passives.yaml size = 풋프린트 이름의 크기 코드"
+    actual: "21종 일치"
+    result: pass
+    files: [02-PCB/_temp/R-20261215-0009/fp/footprints.json]
 summary: {pass: 1, fail: 0, unknown: 0}
 verdict: pass           # fail·unknown이 하나라도 있으면 fail
 notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 모델이 암호화되어 사용 불가, <주소>"). 검사하지 않음
@@ -158,21 +175,22 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 |---|---|
 | `hashes.before/after` | 검증 전후 `*.kicad_sch`·`*.kicad_pcb`·`*.kicad_pro`·`sym-lib-table`의 `{프로젝트 폴더 기준 상대 경로: sha256}`. `python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더>`가 낸다 |
 | `items[].block` | 이 항목의 블록. `blocks.yaml`(2절)의 `id` |
-| `items[].kind` | `typical` 전형 회로, `rating` 절대 최대 정격, `calc` 계산, `spice` 시뮬레이션, `pin` 핀 기능, `erc` ERC, `rule` 규칙 |
+| `items[].kind` | `typical` 전형 회로, `rating` 절대 최대 정격, `calc` 계산, `spice` 시뮬레이션, `pin` 핀 기능, `erc` ERC, `rule` 규칙, `footprint` 풋프린트 랜드 패턴(5.1절) |
 | `items[].basis` | `doc` 문서 번호, `page` PDF 쪽 번호(1부터, PDF 뷰어가 보여 주는 쪽 번호. 인쇄된 쪽 번호가 아님. 정수 또는 `"7, 12"`·`"12-13"`), `file` 데이터시트 PDF (`base` 기준 상대 경로, `02-PCB/05-Datasheet/` 아래의 `.pdf`) |
-| `items[].files` | `spice`: deck·결과 파일. `erc`·`rule`: `sch_check.json`. `base` 기준 상대 경로 |
+| `items[].files` | `spice`: deck·결과 파일. `erc`·`rule`: `sch_check.json`. `footprint`: `footprints.json`과 대조 파일. `base` 기준 상대 경로 |
+| `items[].fp` | `footprint` 부품 항목의 `{mpn, footprint, sha256}`(`footprints.json` 묶음의 값). 수동 소자 묶음 항목에는 없다 |
 | `items[].need` | `result: unknown`일 때 필요한 자료 |
 | `notes` | 선택 항목. 판정에 영향 없는 메모 목록. 최상위·항목의 알 수 없는 추가 키는 모두 무시한다 |
 
-실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`)을 못 읽거나 YAML 오류.
+실행: `python scripts/sch_verdict.py check <sch_verdict.yaml> --base <projects/<p>> [--project-dir <KiCad 프로젝트 폴더>] [--sent <hashes_sent.json>] [--scope all|nets] [--blocks <blocks.yaml>] [--fp <footprints.json>]` — 문제를 한 줄씩 출력. 종료 0 = 정상, 1 = 문제 있음, 2 = 파일(판정·`--sent`·`--blocks`·`--fp`)을 못 읽거나 YAML 오류.
 `--sent`는 요청 쪽이 검증 요청 전에 `python scripts/sch_verdict.py hash <KiCad 프로젝트 폴더> -o <hashes_sent.json>`으로 남긴 해시다(설계 9장).
 
-`check`가 문제로 잡는 것 (12가지):
+`check`가 문제로 잡는 것 (14가지):
 
 1. 최상위 필수 키(`req_id, root, scope, hashes, items, summary, verdict`) 누락, `items`가 비었음.
 2. `result`·`kind`·`scope`·`verdict`가 위 값이 아님, `id` 중복.
 3. `kind`가 `typical|rating|calc|pin|spice`이고 `result`가 `pass` 또는 `fail`인데 `basis`가 비었음, `doc`이 비었음, `page`가 1 이상 정수나 숫자·쉼표·공백·`-`로 된 문자열(숫자 하나 이상, 0 없음)이 아님, `file`이 `base/02-PCB/05-Datasheet/` 아래의 실제 `.pdf`가 아님(절대 경로·`..`로 밖을 가리키면 안 됨).
-4. `kind: spice|erc|rule`인데 `files`가 비었거나 `base` 아래에 없는 파일.
+4. `kind: spice|erc|rule|footprint`인데 `files`가 비었거나 `base` 아래에 없는 파일.
 5. `result: unknown`인데 `need`가 비었음.
 6. `expected` 또는 `actual`이 비었음 (`unknown` 제외, 숫자는 값으로 인정).
 7. `summary` 개수가 `items`와 다름. `verdict: pass`인데 `fail`·`unknown`이 있음. `fail`·`unknown`이 없는데 `verdict: fail`.
@@ -181,5 +199,25 @@ notes: []               # 선택. 문자열 목록(예: "TPS26621: 공식 SPICE 
 10. `verdict: pass`인데 `kind: typical|rating|calc`이고 `result: pass`인 항목이 하나도 없음.
 11. `--blocks`를 주면: 그 파일의 블록 `id`마다 `block`이 같은 `typical|rating|calc` 항목(결과 무관)이 없음. `--scope`를 주면: 판정 파일의 `scope`가 다름.
 12. `--sent`를 주면: `hashes.before`가 보낸 해시와 다름("보낸 해시와 hashes.before가 다름: <파일>").
+13. `kind: footprint`에 `fp`가 있는데 `mpn`·`footprint`가 비었음, `sha256`이 64자리 16진수가 아님, `sha256` 없이 `pass`. `sha256`이 있는 항목이 `pass`·`fail`이면 3과 같은 `basis`(랜드 패턴 쪽) 검사.
+14. `--fp`를 주면: `cls: datasheet|missing` 묶음마다 `fp.mpn`·`fp.footprint`가 같은 항목이 없음, `missing` 묶음의 항목이 `fail`이 아님, `datasheet` 묶음의 항목 `fp.sha256`이 지금 풋프린트 파일과 다름(바뀐 풋프린트에 옛 판정). `passive` 묶음이 있는데 `fp` 없는 `footprint` 항목이 없음, `size_ok: false`가 있는데 그 항목이 `fail`이 아님.
 
 형식이 어긋난 입력(`items`가 목록이 아님 등)은 예외 없이 문제 문장으로 보고한다.
+
+### 5.1 풋프린트 랜드 패턴 대조 (`kind: footprint`, L1 — 사용자 결정 2026-12-22)
+
+부품의 풋프린트는 회로도에서 확정돼 넷리스트로 넘어간다. 고른 쪽(`parts`가 이름을 고르고 `sch`가 넣음)과 다른 쪽인 `sch-verify`가, 넷리스트를 내보내기 전에 풋프린트 파일의 패드를 데이터시트의 권장 랜드 패턴 도면과 대조한다.
+
+도구 `python scripts/sch_verdict.py fp …` (구현 `scripts/sch_fp.py`):
+
+| 명령 | 하는 일 |
+|---|---|
+| `fp list <netlist.xml> --base <P> --project-dir <K> [--passives <passives.yaml>] -o <T>/fp/footprints.json` | (품번, 풋프린트) 묶음마다 `refs`, 풋프린트 파일(`<K>/fp-lib-table` → KiCad 설치 라이브러리)·`sha256`·패드 수, `cls`, 데이터시트 `pdfs`, 이전 판정 `reuse` |
+| `fp req <footprints.json> <품번> --base <P> --datasheet <P 기준 PDF> --pages <쪽[,쪽]>` | 풋프린트의 패드를 `<품번>.dims.yaml`로(대조 기준이자 `codex.footprint` 입력. 파일 이름에 못 쓰는 글자는 `-`) |
+| `fp cmp <dims.yaml> <pads.yaml> [-o <out.json>]` | 풋프린트 ↔ 데이터시트에서 읽은 패드(`pads: [{name, x, y, w, h}]`, mm, Y 위 +) 대조. 종료 0 = `pass`·`manual`, 1 = `fail`, 2 = 입력 오류 |
+
+- `cls`: `datasheet` = 데이터시트와 대조(패드 2개 이상이고 `passives.yaml`에 없는 부품 — IC·커넥터·트랜지스터·다이오드), `passive` = `passives.yaml`의 값이고 패드 2개 이하(`size_ok` = 풋프린트 이름에 `_<size>_`), `missing` = 풋프린트 파일 없음, `skip` = 풋프린트 빈칸(`sch_check.py`의 FP 규칙이 잡음)·`TBD-`·패드 1개 이하(시험점).
+- `cmp` 기준: 풋프린트 패드가 데이터시트보다 0.01 mm 넘게 작거나(`smaller`), 중심이 0.05 mm 넘게 다르거나(`moved` — 권장 패드를 다 덮어도 fail), 패드 이름이 한쪽에만 있으면 `fail`. 더 크기만 하면(`larger`) `pass`. 양쪽을 패드 중심들의 바깥 사각형 가운데로 옮기고, 데이터시트 쪽을 0·90·180·270° 돌려 가장 맞는 방향(`rot`)에서 이름별 가장 가까운 패드끼리 견준다(도면 방향이 달라도 됨, 핀 1이 다르면 `moved`). 같은 이름의 개수가 다른 패드(방열 패드 분할 등)와 custom 모양 패드(중심 맞춤에서도 뺀다)는 `manual` — 그림으로 직접 판정한다.
+- 재사용: `<P>/02-PCB/_temp/*/sch_verdict.yaml`(지금 요청 제외, 새 파일 먼저)의 `footprint` 항목 가운데 `fp`의 품번·풋프린트·`sha256`이 같고 `pass`·`fail`인 것이 `reuse: {req_id, item}`로 붙는다. 풋프린트 파일이 바뀌면 `sha256`이 달라져 다시 읽는다.
+- 데이터시트나 권장 랜드 패턴 도면이 없으면 `unknown` + `need`.
+- Codex 독립 판독: 새로 읽은 부품마다 `codex.footprint` 하위 요청(입력 `dims` = `<T>/fp/<품번>.dims.yaml`). Codex가 낸 `<품번>.codex_fp.yaml`을 `fp cmp`로 같은 기준에서 다시 대조한다(절차는 `.claude/agents/sch-verify.md` "Codex 대조 요청과 재개").

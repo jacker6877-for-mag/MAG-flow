@@ -228,7 +228,9 @@ def cmd_edit(pcb, edits, work):
         elif "via" in e:
             d = e["via"]; v = pcbnew.PCB_VIA(b)
             v.SetPosition(pt(d["at"])); v.SetNet(net(d["net"])); v.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
-            v.SetWidth(pcbnew.F_Cu, ds.GetCurrentViaSize()); v.SetDrill(ds.GetCurrentViaDrill()); b.Add(v)
+            # size·drill은 표준 비아가 안 들어가는 자리에만 준다(제작 한계는 DRC가 본다)
+            v.SetWidth(pcbnew.F_Cu, pcbnew.FromMM(d["size"]) if "size" in d else ds.GetCurrentViaSize())
+            v.SetDrill(pcbnew.FromMM(d["drill"]) if "drill" in d else ds.GetCurrentViaDrill()); b.Add(v)
         else:
             sys.exit("모르는 수정: " + str(e))
     # 새 배선이 다른 넷과 단락되면 SaveBoard가 그 덩어리에 붙은 비아의 넷을 바꿔 저장한다(확인 2026-12-21).

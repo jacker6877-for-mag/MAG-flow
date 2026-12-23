@@ -158,7 +158,15 @@ def _run(project: Path, req: dict, work: Path, prompt=None, parse=None, images=(
     except OSError:
         return None, "codex 마지막 메시지 파일 없음"
     data = (parse or parse_output)(text)
-    return (data, None) if data else (None, "codex 출력에서 yaml 블록을 읽지 못함")
+    if data:
+        return data, None
+    # Codex가 yaml은 냈는데 내용이 비었으면 그 note가 진짜 사유다 (2026-12-22 J5: pads: [] + note를 "yaml 못 읽음"으로 적어 원인을 가렸다)
+    blocks = re.findall(r"```ya?ml\s*\n(.*?)```", text, re.S)
+    try:
+        note = (yaml.safe_load(blocks[-1]) or {}).get("note") if blocks else None
+    except (yaml.YAMLError, AttributeError):
+        note = None
+    return None, (f"codex 결과가 비어 있음 — codex note: {note}" if note else "codex 출력에서 yaml 블록을 읽지 못함")
 
 
 def build_footprint_prompt(dims: dict, pdf: str) -> str:
@@ -167,10 +175,12 @@ def build_footprint_prompt(dims: dict, pdf: str) -> str:
     blank = {"mpn": dims["mpn"], "pdf": pdf, "pages": pages, "pads": [p["name"] for p in dims.get("pads") or []]}
     return (
         "부품 데이터시트의 권장 랜드 패턴(Recommended PCB Layout / Land Pattern)에서 패드를 독립적으로 읽는다. 주어진 PDF만 근거로 쓴다. 웹 검색 금지.\n"
-        "PDF 쪽 텍스트는 `python -X utf8 scripts/ds_figure.py text <pdf> <쪽>`, 그림은 `python -X utf8 scripts/ds_figure.py crop <pdf> <쪽> ...`으로 본다.\n"
+        "PDF 쪽 텍스트는 `python -X utf8 scripts/ds_figure.py text <pdf> <쪽>`으로 본다. 그림은 첨부한 것을 쓴다(읽기 전용이라 crop은 못 쓴다).\n"
         "- 패드마다 {name, x, y, w, h, shape: rect|roundrect|circle|oval, rot, drill: {dia}|{w,h}(관통일 때)}. 단위 mm, 좌표는 위에서 본(Top view) 기준 Y 위쪽 +.\n"
         "- 원점은 아무 곳이나 좋다(대조할 때 랜드 패턴 중심으로 옮긴다). w는 x 방향, h는 y 방향 크기.\n"
         "- 치수가 패드 중심 간인지 바깥끝인지 도면 화살표로 확인한다. 직접 표기가 없는 값은 계산식(예: 피치 × 개수)을 note에 쓴다. 추측 금지, 못 읽으면 그 패드는 빼고 note.\n"
+        "- w·h가 직접 표기되지 않아도 도면의 다른 치수로 계산되면(예: 전체 5.6 − 3.9 = 패드 길이 1.7) 계산한 값을 쓰고 식을 note에 적는다. 계산도 안 되는 패드만 뺀다.\n"
+        "- 핀 수가 다른 대표 도면(물결선으로 생략)이면 주어진 pads의 핀 수에 맞춰 피치로 위치를 계산한다.\n"
         "랜드 패턴 쪽 그림(200 dpi)을 첨부했다. 패드 위치는 그림의 치수선으로 읽는다. 위치를 못 읽은 패드는 x·y를 0으로 쓰지 말고 빼고 note에 적는다.\n"
         "출력은 ```yaml 블록 하나, 최상위 키 pads: [...].\n\n"
         + yaml.safe_dump(blank, allow_unicode=True, sort_keys=False)

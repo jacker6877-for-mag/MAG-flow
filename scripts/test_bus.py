@@ -3034,6 +3034,25 @@ class CodexAgentTest(BusTestBase):
     def test_footprint_empty_pads_fails(self):  # 2026-12-08: Codex가 PDF를 못 열면 pads: [] → 대조 통과가 아니라 실패
         self.assertIsNone(self.ca.parse_footprint("```yaml" + chr(10) + "pads: []" + chr(10) + "```"))
 
+    def test_main_footprint_empty_pads_reports_note(self):  # 2026-12-22 J5: 괄호 든 품번, pads: [] + note → 사유에 Codex note
+        d = self.p / "02-PCB" / "_temp" / "R-000" / "fp"
+        d.mkdir(parents=True)
+        mpn = "BM02B-GHS-TBT(LF)(SN)"
+        (self.p / "x.pdf").write_bytes(b"%PDF")
+        dims = {"mpn": mpn, "datasheet": "x.pdf", "pads": [{"name": "1", "x": 0, "y": 0, "w": 0.6, "h": 1.7, "p": 2}]}
+        (d / f"{mpn}.dims.yaml").write_text(yaml.safe_dump(dims), encoding="utf-8")
+        bus_core.save(self.p, {**self.req, "topic": "codex.footprint",
+                               "inputs": [{"kind": "dims", "path": f"02-PCB/_temp/R-000/fp/{mpn}.dims.yaml"}]})
+        out = "```yaml\npads: []\nnote: \"w·h 직접 표기 없음\"\n```"
+        self.fake(f"Path(sys.argv[1]).write_text({out!r}, encoding='utf-8')")
+        seen, orig_cmd = [], self.ca.CODEX_CMD
+        self.ca.CODEX_CMD = lambda prompt, last_msg: seen.append(prompt) or orig_cmd(prompt, last_msg)
+        rc, _, res = self.run_main()
+        self.assertNotEqual(res["status"], "done")
+        self.assertIn("w·h 직접 표기 없음", res["summary"])
+        self.assertIn(f"mpn: {mpn}", seen[0])  # 괄호 든 품번·경로는 그대로 간다
+        self.assertFalse((d / f"{mpn}.fp_diff.json").exists())
+
     def test_main_parts_compare_group_dir(self):  # 분류별 그룹: inputs의 compare 경로 폴더에 결과, 그림 조각 경로만 Codex에
         import ds_figure
         grp = self.p / "02-PCB" / "_temp" / "R-000" / "compare_Connector"

@@ -1,5 +1,7 @@
 """메인 감독 에이전트용 게시판 보조: 계획 읽기, 안 본 사건, 깨우기. 설계 6.2"""
+import datetime
 import json
+import statistics
 from pathlib import Path
 
 import yaml
@@ -9,6 +11,10 @@ import bus_flow
 
 PLAN = "98-Bus/main/plan.yaml"
 CLOSED = ("done", "failed", "blocked", "cancelled")
+# 단계 비용에 넣을 root 주제: stage.<단계>는 언제나 포함하고 과거 기록이 절차 주제로 올라온 것을 더한다
+STAGE_TOPICS = {"parts_1": ["parts.select"], "interface": ["mech.interface"], "schematic": ["sch.netlist"],
+                "mech_detail": ["mech.detail"], "parts_2": ["parts.verify"], "pcb": ["pcb.place"],
+                "mech_fit": ["mech.fit"]}
 
 
 def load_plan(project):
@@ -72,3 +78,61 @@ def wake(project, reg, agents=None, agents_dir=bus_flow.AGENTS_DIR):
     req, _ = bus_flow._post(project, reg, "main.step", "bus", [], goal,
                             agents=agents, agents_dir=agents_dir)
     return req
+
+
+def _events(project):
+    """events.jsonl의 읽을 수 있는 줄. 파일이 없거나 깨진 줄은 건너뛴다."""
+    path = bus_core.bus_dir(project) / "events.jsonl"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            yield e
+
+
+def _when(x):
+    """ISO 문자열이나 datetime → 시각 있는 datetime (시간대 없으면 이 PC 기준)."""
+    t = x if isinstance(x, datetime.datetime) else datetime.datetime.fromisoformat(str(x))
+    return t.astimezone()
+
+
+def spent(project, since):
+    """since 이후(없으면 전부) 줄의 cost_usd 합. 줄의 cost_usd는 실행 하나의 몫이라 그냥 더한다(bus_flow._run_cost)."""
+    t0 = _when(since) if since else None
+    total = 0.0
+    for e in _events(project):
+        try:
+            if t0 is None or _when(e["at"]) >= t0:
+                total += e.get("cost_usd") or 0
+        except (KeyError, ValueError, TypeError):
+            continue
+    return total
+
+
+def stage_costs(projects_root, reg):
+    """단계 -> 닫힌 root 하나마다의 비용(root 아래 모든 줄의 합) 목록. 합 0인 건은 뺀다."""
+    topics = {}
+    for st, s in reg["stages"].items():
+        if "gate" not in s:
+            for t in [f"stage.{st}"] + STAGE_TOPICS.get(st, []):
+                topics[t] = st
+    out = {st: [] for st in set(topics.values())}
+    for d in sorted(Path(projects_root).iterdir()):
+        if not (d / "98-Bus").is_dir():
+            continue
+        roots = {r["req_id"]: topics[r["topic"]] for r in bus_core.list_requests(d)
+                 if not r.get("parent") and bus_core.is_closed(r) and r.get("topic") in topics}
+        sums = {}
+        for e in _events(d):
+            if e.get("root") in roots:
+                sums[e["root"]] = sums.get(e["root"], 0) + (e.get("cost_usd") or 0)
+        for rid, c in sums.items():
+            if c > 0:
+                out[roots[rid]].append(c)
+    return out

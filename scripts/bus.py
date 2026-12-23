@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+import statistics
 import sys
 import time
 from pathlib import Path
@@ -189,6 +190,15 @@ def cmd_inbox(a, project, reg):
     print(json.dumps({"upto": upto, "events": events}, ensure_ascii=False))
 
 
+def cmd_cost(a, project, reg):
+    since = (bus_main.load_plan(project) or {}).get("budget", {}).get("approved_at")
+    since = str(since) if since else None
+    costs = bus_main.stage_costs(Path(project).resolve().parent, reg)
+    stages = {st: {"n": len(costs.get(st, [])), "median_usd": statistics.median(costs[st]) if costs.get(st) else None}
+              for st, s in reg["stages"].items() if "gate" not in s}
+    print(json.dumps({"spent_usd": bus_main.spent(project, since), "since": since, "stages": stages}, ensure_ascii=False))
+
+
 def cmd_stage(a):
     """진행 단계 보고. 감시용이라 어떤 경우에도 0을 돌려준다."""
     try:
@@ -255,6 +265,7 @@ def build_parser():
     p.add_argument("--goal", help="요청 지시문 (기본: 단계 <이름>)")
     add("cancel", cmd_cancel, "root")
     add("inbox", cmd_inbox)
+    add("cost", cmd_cost)
     p = sub.add_parser("stage", description="진행 단계 보고 (BUS_* 환경 변수 사용, 항상 종료 코드 0)")
     p.add_argument("stage", nargs="?")
     p.add_argument("--list", action="store_true", help="이 요청 주제의 단계 id 목록을 출력")

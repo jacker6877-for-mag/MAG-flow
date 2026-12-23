@@ -195,9 +195,6 @@ class WakeTest(BusTestBase):
         self.assertEqual([e["kind"] for e in got["events"]], ["closed"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class MainAnswerTest(BusTestBase):
     """메인(BUS_AGENT=main)의 카드 답은 왕복 한도 카드의 '계속'만 받는다 (D10)."""
@@ -256,3 +253,76 @@ class MainAnswerTest(BusTestBase):
                 __import__("os").environ["BUS_AGENT"] = old
         self.assertEqual(rc, 2)
         self.assertEqual(self.get(req)["status"], "needs_approval")
+
+
+class CostTest(unittest.TestCase):
+    """비용 출력: 프로젝트 누계(spent)와 단계별 과거 비용(stage_costs)."""
+
+    def setUp(self):
+        import contextlib, io, tempfile  # noqa: E401
+        self._cm = contextlib, io
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.reg = bus_core.load_registry()
+        self.a, self.b, self.c = (self.root / n for n in "abc")
+        for p in (self.a, self.b, self.c):
+            bus_core.ensure_dirs(p)
+        # a: root R1 sch.netlist(닫힘) 3.0 + 하위 sch.sheet 2.0 + sch.verify 1.5, 열린 root R3 parts.select 9.0
+        self.req(self.a, "R1", "sch.netlist", "done")
+        self.req(self.a, "R1a", "sch.sheet", "done", root="R1", parent="R1")
+        self.req(self.a, "R1b", "sch.verify", "done", root="R1", parent="R1")
+        self.req(self.a, "R3", "parts.select", "running")
+        # b: root R2 stage.schematic 4.5
+        self.req(self.b, "R2", "stage.schematic", "done")
+        self.events(self.a, [("R1", "R1", "2026-12-20T10:00:00+09:00", 3.0), ("R1a", "R1", "2026-12-23T10:00:00+09:00", 2.0),
+                             ("R1b", "R1", "2026-12-23T11:00:00+09:00", None), ("R1b", "R1", "2026-12-23T12:00:00+09:00", 1.5),
+                             ("R3", "R3", "2026-12-23T13:00:00+09:00", 9.0)])
+        self.events(self.b, [("R2", "R2", "2026-12-21T10:00:00+09:00", 4.5)])
+
+    def req(self, project, rid, topic, status, root=None, parent=None):
+        r = {"req_id": rid, "topic": topic, "status": status, "root": root or rid, "from": "user", "history": []}
+        if parent:
+            r["parent"] = parent
+        bus_core.save(project, r)
+
+    def events(self, project, rows):
+        with open(bus_core.bus_dir(project) / "events.jsonl", "w", encoding="utf-8") as f:
+            for rid, root, at, cost in rows:
+                f.write(json.dumps({"at": at, "req_id": rid, "root": root, "cost_usd": cost}) + "\n")
+            f.write("깨진 줄\n")
+
+    def cost_cli(self, name):
+        import bus
+        contextlib, io = self._cm
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            bus.main(["cost", "--project-dir", str(self.root / name)])
+        return json.loads(out.getvalue())
+
+    def test_stage_cost_sums_root_and_children(self):
+        got = bus_main.stage_costs(self.root, self.reg)
+        self.assertEqual(sorted(got["schematic"]), [4.5, 6.5])
+
+    def test_null_cost_and_missing_events(self):  # c는 events.jsonl이 없다
+        out = self.cost_cli("a")
+        self.assertEqual(out["stages"]["firmware"], {"n": 0, "median_usd": None})
+        self.assertEqual(out["stages"]["schematic"], {"n": 2, "median_usd": 5.5})
+        self.assertNotIn("gate_1", out["stages"])
+
+    def test_spent_since_approved_at(self):
+        (self.a / "98-Bus/main").mkdir()
+        (self.a / bus_main.PLAN).write_text("budget: {approved_at: '2026-12-23T00:00:00+09:00'}\n", encoding="utf-8")
+        out = self.cost_cli("a")
+        self.assertEqual((out["spent_usd"], out["since"]), (12.5, "2026-12-23T00:00:00+09:00"))
+
+    def test_spent_without_plan_counts_all(self):
+        out = self.cost_cli("a")
+        self.assertEqual((out["spent_usd"], out["since"]), (15.5, None))
+
+    def test_open_root_not_counted(self):
+        self.assertNotIn(9.0, [x for v in bus_main.stage_costs(self.root, self.reg).values() for x in v])
+
+
+if __name__ == "__main__":
+    unittest.main()

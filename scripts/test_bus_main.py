@@ -324,5 +324,35 @@ class CostTest(unittest.TestCase):
         self.assertNotIn(9.0, [x for v in bus_main.stage_costs(self.root, self.reg).values() for x in v])
 
 
+class RegistryMainTest(unittest.TestCase):
+    """main 등록과 정의 파일. watch 항목·watch.md는 사용자 승인 전이라 남아 있다(쓰이지 않음)."""
+    REPO = Path(__file__).resolve().parent.parent
+
+    def test_main_registered(self):
+        reg = bus_core.load_registry()
+        self.assertEqual(reg["topics"]["main.start"], {"owner": "main", "needs": ["spec"]})
+        self.assertEqual(reg["topics"]["main.step"], {"owner": "main", "needs": []})
+        self.assertEqual({reg["topics"][t]["owner"] for t in ("watch.diagnose", "watch.review")}, {"main"})
+        self.assertEqual((reg["agents"]["main"]["model"], reg["agents"]["main"]["effort"]), ("opus", "high"))
+        self.assertNotIn("main", [a for g in reg["groups"].values() for a in g])
+        self.assertEqual([s["id"] for s in reg["topic_stages"]["main.start"]],
+                         ["contract", "functions", "plan", "ask_approval", "start"])
+        self.assertEqual([s["id"] for s in reg["topic_stages"]["main.step"]],
+                         ["read", "budget", "check", "incident", "advance", "finish"])
+
+    def test_main_allowed_tools(self):  # 취소·수정 명령은 허용하지 않는다
+        allowed = " ".join(bus_core.load_registry()["agents"]["main"]["allowed_tools"])
+        for cmd in ("inbox", "cost", "start", "answer", "retry", "post", "note", "next", "status", "stage"):
+            self.assertIn(f"bus.py {cmd}:", allowed)
+        for cmd in ("revise", "cancel", "cancel-root"):
+            self.assertNotIn(f"bus.py {cmd}:", allowed)
+
+    def test_main_md_covers_commands(self):
+        text = (self.REPO / ".claude/agents/main.md").read_text(encoding="utf-8")
+        for needle in ("bus.py inbox", "bus.py cost", "bus.py start", "--from main", "check_spec_contract.py",
+                       "events_done", "watch.diagnose", "watch.review", "최대 2번", "계속"):
+            self.assertIn(needle, text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -784,7 +784,7 @@ class TickTest(BusTestBase):
         self.assertFalse((bus_core.bus_dir(self.p) / "fake_messages.jsonl").exists())  # 실행 안 됨
 
     def test_watch_topic_stays_open_when_owner_off(self):
-        (self.agents_dir / "watch.md").write_text("시험", encoding="utf-8")
+        (self.agents_dir / "main.md").write_text("시험", encoding="utf-8")  # watch.* 담당은 main
         (self.p / "98-Bus" / "watch").mkdir()
         (self.p / "98-Bus" / "watch" / "delay_R-1_1.json").write_text("{}", encoding="utf-8")
         req = self.post("watch.diagnose", [{"kind": "watch_delay", "path": "98-Bus/watch/delay_R-1_1.json"}], frm="watch")
@@ -2502,7 +2502,7 @@ class InterveneTest(BusTestBase):
         for t in self.reg["topics"].values():
             t.pop("returns", None)
             t.pop("cross_check", None)
-        (self.agents_dir / "watch.md").write_text("시험", encoding="utf-8")
+        (self.agents_dir / "main.md").write_text("시험", encoding="utf-8")  # watch.* 담당은 main
         (bus_core.bus_dir(self.p) / "watch").mkdir(parents=True, exist_ok=True)
         (self.p / self.DELAY["path"]).write_text("{}", encoding="utf-8")
 

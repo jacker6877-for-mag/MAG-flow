@@ -100,6 +100,19 @@ pcb.verify:        # pcb-verify.md 순서 1~11
   - {id: assembly, name: 조립}                       # 8
   - {id: verdict, name: 판정 파일 작성}              # 9~10
   - {id: check_verdict, name: 판정 검사}             # 11
+main.start:        # main.md "main.start" 1~6
+  - {id: contract, name: 계약 검사}                  # 1
+  - {id: functions, name: 기능 추출}                 # 2
+  - {id: plan, name: 단계 계획·예상 비용}            # 3~4
+  - {id: ask_approval, name: 계획·예산 승인(사용자 답 대기)}  # 5
+  - {id: start, name: 단계 시작}                     # 6
+main.step:         # main.md "main.step" 1~7
+  - {id: read, name: 계획·사건 읽기}                 # 1
+  - {id: budget, name: 비용 확인}                    # 2
+  - {id: check, name: 범위 확인}                     # 3
+  - {id: incident, name: 사건 처리}                  # 3 미달·사건
+  - {id: advance, name: 다음 단계·게이트}            # 4~5
+  - {id: finish, name: 계획 갱신}                    # 6~7
 bom: []            # 정의 없음
 fw: []             # 정의 없음
 # 파이프라인 단계 주제 stage.<이름> (pipeline.yaml). 같은 절차라고 정의에 적힌 것만 별칭으로 같은 목록을 가리킨다.

@@ -35,7 +35,7 @@
 | spec 전달 계약·검사 | 완료 (v5) | `shared/contracts/`, `scripts/check_spec_contract.py` |
 | 기구 콘셉트 (Fusion 360 STEP) | 완료 | `scripts/fusion/` |
 | **Agent Bus** (요청 게시판) | 완료 | `scripts/bus*.py`, `shared/bus/` |
-| **감시·성능 측정 (watch)** | 구현·실제 실행 확인 완료 (진행률·남은 시간·지연 진단·개입 카드·교훈), 웹훅 알림·단계 목록 확인 전 | `scripts/watch.py`, `.claude/agents/watch.md`, 아래 절 |
+| **감시·성능 측정 (watch)** | 구현·실제 실행 확인 완료 (진행률·남은 시간·지연 진단·개입 카드·교훈), 웹훅 알림·단계 목록 확인 전 | `scripts/watch.py`, `.claude/agents/main.md`(진단·분석), 아래 절 |
 | **토큰 절감** (색인·요약·실행 설정) | 완료, 측정·승인 반영 | 설계 13장, `shared/bus/agents.yaml` |
 | **부품 검증 에이전트 (parts)** | 구현 완료, 실측 5차 완료 (승인·비교표·사양 요약) | `.claude/agents/parts.md`, 아래 절 |
 | **기구 설계 에이전트 (mech)** | 구현 완료, interview-test 케이스 C2 상세 설계 확정 (2026-12-14: 엔코더 EC21A1540401, PCB R31.45, USB 구멍 Dock 방식 MECH-S44, Codex 교차 검증) | `.claude/agents/mech.md`, `shared/mech/`, `scripts/fusion/` |

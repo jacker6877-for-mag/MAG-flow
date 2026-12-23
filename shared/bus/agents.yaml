@@ -67,10 +67,3 @@ agents:
     allowed_tools: ["Bash(python scripts/check_spec_contract.py:*)", "Bash(python scripts/bus.py next:*)", "Bash(python scripts/bus.py start:*)", "Bash(python scripts/bus.py post:*)", "Bash(python scripts/bus.py status:*)", "Bash(python scripts/bus.py retry:*)", "Bash(python scripts/bus.py answer:*)", "Bash(python scripts/bus.py note:*)", "Bash(python scripts/bus.py inbox:*)", "Bash(python scripts/bus.py cost:*)", "Bash(python scripts/bus.py stage:*)", "Bash(python scripts/watch.py:*)"]
     mcp_config: ""
     setting_sources: "project,local"
-  watch:  # 쓰이지 않음: watch.* 담당이 main으로 옮겨 갔다. 사용자 승인 뒤 watch.md와 함께 지운다. 지연 진단·완료 후 분석. 지연·완료 때만 실행 (설계 watch 4.9)
-    model: opus
-    effort: medium
-    tools: [Read, Write, Grep, Glob, Bash]
-    allowed_tools: ["Bash(python scripts/watch.py:*)"]
-    mcp_config: ""
-    setting_sources: "project,local"

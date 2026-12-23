@@ -413,7 +413,7 @@ class CostTest(unittest.TestCase):
 
 
 class RegistryMainTest(unittest.TestCase):
-    """main 등록과 정의 파일. watch 항목·watch.md는 사용자 승인 전이라 남아 있다(쓰이지 않음)."""
+    """main 등록과 정의 파일. watch 에이전트는 없앴다(watch.* 담당은 main, 2026-12-24)."""
     REPO = Path(__file__).resolve().parent.parent
 
     def test_main_registered(self):
@@ -423,6 +423,8 @@ class RegistryMainTest(unittest.TestCase):
         self.assertEqual({reg["topics"][t]["owner"] for t in ("watch.diagnose", "watch.review")}, {"main"})
         self.assertEqual((reg["agents"]["main"]["model"], reg["agents"]["main"]["effort"]), ("opus", "high"))
         self.assertNotIn("main", [a for g in reg["groups"].values() for a in g])
+        self.assertNotIn("watch", reg["agents"])
+        self.assertFalse((self.REPO / ".claude/agents/watch.md").exists())
         self.assertEqual([s["id"] for s in reg["topic_stages"]["main.start"]],
                          ["contract", "functions", "plan", "ask_approval", "start"])
         self.assertEqual([s["id"] for s in reg["topic_stages"]["main.step"]],

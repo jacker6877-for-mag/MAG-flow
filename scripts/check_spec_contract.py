@@ -119,7 +119,9 @@ def main():
     print(f"[INFER] source: inferred {len(r['inferred'])}건 (확인 필요로 전달)")
     print("결과:", "수신 가능" if r["accepted"] else "되돌림 (block 있음)")
     if "--json" in args:
-        Path(args[args.index("--json") + 1]).write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        out = Path(args[args.index("--json") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)  # 새 프로젝트엔 98-Bus/main/이 아직 없다
+        out.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
     sys.exit(0 if r["accepted"] else 1)
 
 

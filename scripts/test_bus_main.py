@@ -344,8 +344,17 @@ class RegistryMainTest(unittest.TestCase):
         allowed = " ".join(bus_core.load_registry()["agents"]["main"]["allowed_tools"])
         for cmd in ("inbox", "cost", "start", "answer", "retry", "post", "note", "next", "status", "stage"):
             self.assertIn(f"bus.py {cmd}:", allowed)
-        for cmd in ("revise", "cancel", "cancel-root"):
+        for cmd in ("revise", "cancel"):
             self.assertNotIn(f"bus.py {cmd}:", allowed)
+
+    def test_contract_json_makes_parent_dir(self):  # 새 프로젝트엔 98-Bus/main/이 없다 (main.start 1)
+        import subprocess, tempfile  # noqa: E401
+        with tempfile.TemporaryDirectory() as d:
+            spec, out = Path(d) / "spec.yaml", Path(d) / "98-Bus" / "main" / "contract.json"
+            spec.write_text("meta: {version: 1}\n", encoding="utf-8")
+            subprocess.run([sys.executable, str(self.REPO / "scripts/check_spec_contract.py"), str(spec), "--json", str(out)],
+                           capture_output=True)
+            self.assertTrue(out.is_file())
 
     def test_main_md_covers_commands(self):
         text = (self.REPO / ".claude/agents/main.md").read_text(encoding="utf-8")

@@ -14,159 +14,149 @@ body:
   p: 43
 pads:
 - name: ''
-  x: -0.4125
-  y: 0.8
-  w: 0.64
-  h: 0.64
-  shape: rect
+  x: 0.0
+  y: 0.63
+  w: 1.5
+  h: 1.06
+  shape: roundrect
   rot: 0.0
   type: smd
+  rratio: 0.04717
 - name: ''
-  x: -0.4125
-  y: -0.0
-  w: 0.64
-  h: 0.64
-  shape: rect
+  x: 0.0
+  y: -0.63
+  w: 1.5
+  h: 1.06
+  shape: roundrect
   rot: 0.0
   type: smd
+  rratio: 0.04717
 - name: ''
-  x: -0.4125
-  y: -0.8
-  w: 0.64
-  h: 0.64
-  shape: rect
+  x: -0.25
+  y: 1.53
+  w: 0.25
+  h: 0.34
+  shape: roundrect
   rot: 0.0
   type: smd
+  rratio: 0.2
 - name: ''
-  x: 0.4125
-  y: 0.8
-  w: 0.64
-  h: 0.64
-  shape: rect
+  x: 0.25
+  y: 1.53
+  w: 0.25
+  h: 0.34
+  shape: roundrect
   rot: 0.0
   type: smd
+  rratio: 0.2
 - name: ''
-  x: 0.4125
-  y: -0.0
-  w: 0.64
-  h: 0.64
-  shape: rect
+  x: -0.25
+  y: -1.53
+  w: 0.25
+  h: 0.34
+  shape: roundrect
   rot: 0.0
   type: smd
+  rratio: 0.2
 - name: ''
-  x: 0.4125
-  y: -0.8
-  w: 0.64
-  h: 0.64
-  shape: rect
+  x: 0.25
+  y: -1.53
+  w: 0.25
+  h: 0.34
+  shape: roundrect
   rot: 0.0
   type: smd
+  rratio: 0.2
 - name: '1'
-  x: -1.475
+  x: -1.4
   y: 1.0
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '2'
-  x: -1.475
+  x: -1.4
   y: 0.5
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '3'
-  x: -1.475
+  x: -1.4
   y: -0.0
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '4'
-  x: -1.475
+  x: -1.4
   y: -0.5
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '5'
-  x: -1.475
+  x: -1.4
   y: -1.0
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '6'
-  x: 1.475
+  x: 1.4
   y: -1.0
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '7'
-  x: 1.475
+  x: 1.4
   y: -0.5
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '8'
-  x: 1.475
+  x: 1.4
   y: -0.0
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '9'
-  x: 1.475
+  x: 1.4
   y: 0.5
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
+  rratio: 0.208333
 - name: '10'
-  x: 1.475
+  x: 1.4
   y: 1.0
-  w: 0.85
-  h: 0.28
+  w: 0.6
+  h: 0.24
   shape: roundrect
   rot: 0.0
   type: smd
-  rratio: 0.25
-- name: '11'
-  x: -0.25
-  y: 1.55
-  w: 0.28
-  h: 0.7
-  shape: rect
-  rot: 0.0
-  type: smd
-- name: '11'
-  x: -0.25
-  y: -1.55
-  w: 0.28
-  h: 0.7
-  shape: rect
-  rot: 0.0
-  type: smd
+  rratio: 0.208333
 - name: '11'
   x: 0.0
   y: -0.0
@@ -176,18 +166,34 @@ pads:
   rot: 0.0
   type: smd
 - name: '11'
-  x: 0.25
-  y: 1.55
-  w: 0.28
-  h: 0.7
+  x: -0.25
+  y: 1.4
+  w: 0.25
+  h: 0.6
   shape: rect
   rot: 0.0
   type: smd
 - name: '11'
   x: 0.25
-  y: -1.55
-  w: 0.28
-  h: 0.7
+  y: 1.4
+  w: 0.25
+  h: 0.6
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: '11'
+  x: -0.25
+  y: -1.4
+  w: 0.25
+  h: 0.6
+  shape: rect
+  rot: 0.0
+  type: smd
+- name: '11'
+  x: 0.25
+  y: -1.4
+  w: 0.25
+  h: 0.6
   shape: rect
   rot: 0.0
   type: smd
@@ -244,11 +250,16 @@ origin_shift:
 - -0.0
 source:
   kind: kicad
-  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Package_SON.pretty/VSON-10-1EP_3x3mm_P0.5mm_EP1.65x2.4mm.kicad_mod
-  footprint: VSON-10-1EP_3x3mm_P0.5mm_EP1.65x2.4mm
-  date: '2026-12-08'
+  file: C:/Users/Jacker_Desk/Desktop/Project/00. Claude Agents/shared/kicad/hw.pretty/Texas_DRC0010J_VSON-10-1EP_3x3mm_P0.5mm_EP1.65x2.4mm.kicad_mod
+  footprint: hw:Texas_DRC0010J_VSON-10-1EP_3x3mm_P0.5mm_EP1.65x2.4mm
+  date: '2026-12-23'
   model: ${KICAD10_3DMODEL_DIR}/Package_SON.3dshapes/VSON-10-1EP_3x3mm_P0.5mm_EP1.65x2.4mm.step
+  land_pattern:
+    doc: TI TPS2662x datasheet
+    drawing: DRC0010J Example Board Layout 4218878/B
+    p: 44
+    checked: 2026-12-23 도면 그림과 패드 길이·폭·피치·열 간격 대조 일치
 pin1_mark:
-  x: -2.6
+  x: -2.4
   y: 1.0
   r: 0.3

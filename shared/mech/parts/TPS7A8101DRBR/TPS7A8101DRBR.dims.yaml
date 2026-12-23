@@ -1,13 +1,16 @@
 mpn: TPS7A8101DRBR
 datasheet: 02-PCB/05-Datasheet/TPS7A8101DRBR/LDO_TexasInstruments_TPS7A8101DRBR.pdf
-# body: DRB0008A PACKAGE OUTLINE p25 — 몸체 2.9~3.1 x 2.9~3.1 (최대 3.1 사용), 높이 1 MAX
-# 랜드 패턴: KiCad Texas_DRB0008A = TI EXAMPLE BOARD LAYOUT p26과 대조 일치
-#   (패드 중심 간격 2.8 → x ±1.4, 패드 0.6x0.31, 피치 0.65, EP 1.5x1.75, 비아 Ø0.2)
 body:
 - box:
-    x: [-1.55, 1.55]
-    y: [-1.55, 1.55]
-    z: [0, 1.0]
+    x:
+    - -1.55
+    - 1.55
+    y:
+    - -1.55
+    - 1.55
+    z:
+    - 0
+    - 1.0
   p: 25
 pads:
 - name: ''
@@ -128,94 +131,94 @@ pads:
   type: smd
   rratio: 0.16
 - name: '9'
+  x: 0.0
+  y: -0.0
+  w: 1.5
+  h: 1.75
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.034
+- name: '9'
+  x: -0.325
+  y: 1.1875
+  w: 0.23
+  h: 1.025
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '9'
+  x: -0.325
+  y: -1.1875
+  w: 0.23
+  h: 1.025
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '9'
+  x: 0.325
+  y: 1.1875
+  w: 0.23
+  h: 1.025
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '9'
+  x: 0.325
+  y: -1.1875
+  w: 0.23
+  h: 1.025
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.22
+- name: '9'
+  x: 0.0
+  y: -0.0
+  w: 1.5
+  h: 1.75
+  shape: roundrect
+  rot: 0.0
+  type: smd
+  rratio: 0.034
+- name: '9'
   x: -0.5
   y: -0.0
-  w: 0.5
-  h: 0.5
+  w: 0.55
+  h: 0.55
   shape: circle
   rot: 0.0
   type: tht
   drill:
     dia: 0.2
-- name: '9'
-  x: -0.325
-  y: 1.1875
-  w: 0.23
-  h: 1.025
-  shape: roundrect
-  rot: 0.0
-  type: smd
-  rratio: 0.22
-- name: '9'
-  x: -0.325
-  y: -1.1875
-  w: 0.23
-  h: 1.025
-  shape: roundrect
-  rot: 0.0
-  type: smd
-  rratio: 0.22
-- name: '9'
-  x: 0.0
-  y: 0.625
-  w: 0.5
-  h: 0.5
-  shape: circle
-  rot: 0.0
-  type: tht
-  drill:
-    dia: 0.2
-- name: '9'
-  x: 0.0
-  y: -0.0
-  w: 1.5
-  h: 1.75
-  shape: roundrect
-  rot: 0.0
-  type: smd
-  rratio: 0.034
-- name: '9'
-  x: 0.0
-  y: -0.0
-  w: 1.5
-  h: 1.75
-  shape: roundrect
-  rot: 0.0
-  type: smd
-  rratio: 0.034
-- name: '9'
-  x: 0.0
-  y: -0.625
-  w: 0.5
-  h: 0.5
-  shape: circle
-  rot: 0.0
-  type: tht
-  drill:
-    dia: 0.2
-- name: '9'
-  x: 0.325
-  y: 1.1875
-  w: 0.23
-  h: 1.025
-  shape: roundrect
-  rot: 0.0
-  type: smd
-  rratio: 0.22
-- name: '9'
-  x: 0.325
-  y: -1.1875
-  w: 0.23
-  h: 1.025
-  shape: roundrect
-  rot: 0.0
-  type: smd
-  rratio: 0.22
 - name: '9'
   x: 0.5
   y: -0.0
-  w: 0.5
-  h: 0.5
+  w: 0.55
+  h: 0.55
+  shape: circle
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.2
+- name: '9'
+  x: 0.0
+  y: 0.625
+  w: 0.55
+  h: 0.55
+  shape: circle
+  rot: 0.0
+  type: tht
+  drill:
+    dia: 0.2
+- name: '9'
+  x: 0.0
+  y: -0.625
+  w: 0.55
+  h: 0.55
   shape: circle
   rot: 0.0
   type: tht
@@ -274,10 +277,16 @@ origin_shift:
 - -0.0
 source:
   kind: kicad
-  file: C:/Program Files/KiCad/10.0/share/kicad/footprints/Package_DFN_QFN.pretty/Texas_DRB0008A.kicad_mod
-  footprint: Texas_DRB0008A
-  date: '2026-12-17'
-  model: ${KICAD10_3DMODEL_DIR}/Package_DFN_QFN.3dshapes/Texas_DRB0008A.step
+  file: C:/Users/Jacker_Desk/Desktop/Project/00. Claude Agents/shared/kicad/hw.pretty/Texas_DRB0008A_ThermalVia_P0.55D0.2.kicad_mod
+  footprint: hw:Texas_DRB0008A_ThermalVia_P0.55D0.2
+  date: '2026-12-23'
+  model: ${KIPRJMOD}/../../../01-Case/03-PCB/parts/TPS7A8101DRBR.step
+  land_pattern:
+    doc: TI TPS7A81 datasheet
+    drawing: DRB0008A Example Board Layout 4218875/A
+    p: 26
+    checked: 2026-12-23 도면 그림과 패드 길이·폭·피치·열 간격 대조 일치
+    note: 열 비아 패드 9의 랜드 지름 0.55는 도면에 없음(도면은 드릴 Ø0.2만). hw 풋프린트 설계값
 pin1_mark:
   x: -2.4
   y: 0.975

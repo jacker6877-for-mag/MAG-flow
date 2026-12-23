@@ -82,27 +82,43 @@ class WakeTest(BusTestBase):
         self.assertEqual(self.steps()[0]["from"], "bus")
         self.assertIn("sch.revise closed", self.steps()[0]["goal"])
 
+    def _wake(self):
+        with bus_core.state_lock(self.p):
+            return bus_main.wake(self.p, self.reg, agents_dir=self.agents_dir)
+
+    def _finish(self, req, status="done"):
+        with bus_core.state_lock(self.p):
+            bus_core.transition(self.p, bus_core.load(self.p, req["req_id"]), status, "main")
+
+    def _main_root_closed(self):  # tick 없이 main 요청자의 root 하나를 닫힌 사건으로 만든다
+        root = self.post("sch.revise", self.SHEET, frm="main")
+        self._finish(root, "blocked")
+
     def test_no_second_step_until_events_done_moves(self):
         self.script({"sch.revise": [{"status": "blocked", "missing": []}]})
         self.post("sch.revise", self.SHEET, frm="main")
         self.run_idle()
         self.plan()  # 사건이 쌓인 뒤 계획을 만든다: tick 없이 wake를 직접 부른다
-
-        def wake():
-            with bus_core.state_lock(self.p):
-                return bus_main.wake(self.p, self.reg, agents_dir=self.agents_dir)
-
-        def finish(req):
-            with bus_core.state_lock(self.p):
-                bus_core.transition(self.p, bus_core.load(self.p, req["req_id"]), "done", "main")
-        first = wake()
-        self.assertIsNone(wake())  # 닫히지 않은 main.step이 있는 동안은 조용
-        finish(first)
-        second = wake()  # events_done가 그대로면 같은 사건으로 또 깨운다
+        first = self._wake()
+        self.assertIsNone(self._wake())  # 닫히지 않은 main.step이 있는 동안은 조용
+        self._finish(first)
+        self.assertIsNone(self._wake())  # events_done가 그대로여도 같은 사건으로는 다시 올리지 않는다
+        self._main_root_closed()  # 새 사건: 딱 한 번 더
+        second = self._wake()
         self.assertIsNotNone(second)
-        finish(second)
+        self._finish(second)
         self.plan(events_done=bus_main.pending(self.p, bus_main.load_plan(self.p))[0])
-        self.assertIsNone(wake())
+        self.assertIsNone(self._wake())
+
+    def test_failed_step_not_rewoken_until_new_event(self):
+        self.plan()
+        self._main_root_closed()
+        step = self._wake()
+        self._finish(step, "failed")
+        self.assertIsNone(self._wake())
+        self._main_root_closed()
+        self.assertIsNotNone(self._wake())
+        self.assertEqual(len(self.steps()), 2)
 
     def test_plan_edit_before_launch_does_not_block_step(self):
         self.plan()

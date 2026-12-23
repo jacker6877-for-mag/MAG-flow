@@ -65,6 +65,10 @@ def wake(project, reg, agents=None, agents_dir=bus_flow.AGENTS_DIR):
     goal = f"계획: {PLAN} | 사건 {len(events)}건: " + "; ".join(f"{e['req_id']} {e['topic']} {e['kind']}" for e in events[:10])
     if len(events) > 10:
         goal += f" 외 {len(events) - 10}건"
+    steps = [r for r in bus_core.list_requests(project) if r["topic"] == "main.step"]
+    last = max(steps, key=lambda r: (r["created"], r["req_id"]), default=None)
+    if last and last["goal"] == goal:  # 같은 사건으로 끝난 step을 tick마다 다시 올리지 않게 (사건이 바뀌면 goal이 달라진다)
+        return None
     req, _ = bus_flow._post(project, reg, "main.step", "bus", [], goal,
                             agents=agents, agents_dir=agents_dir)
     return req

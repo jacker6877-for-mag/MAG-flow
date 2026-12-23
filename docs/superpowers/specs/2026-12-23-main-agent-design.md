@@ -128,8 +128,8 @@
                 ├─ route 항목: 담당별 "미정 해결" 요청 (--from main)
                 └─ 시작 가능한 단계: bus.py start <단계>
                 │
-   실행기(bus.py run) ── 단계·게이트·메인이 올린 요청이 닫힘 ──▶ 98-Bus/main/inbox.jsonl 에 한 줄
-                │                                               + 열린 main.step 이 없으면 하나 올림
+   실행기(bus.py run) ── 단계·게이트·메인이 올린 요청이 닫힘(events.jsonl에 이미 기록됨)
+                │        ──▶ 메인이 아직 안 본 사건이 있고 열린 main.step 이 없으면 하나 올림
         main.step (메인, 사건마다 새 세션)
                 ├─ 범위 확인(D3) → 통과: 다음 단계 시작 / 미달: 사건 처리(D5)
                 ├─ 게이트 차례: 종합 보고서(D4) → 게이트 카드
@@ -146,16 +146,17 @@
 | `watch.diagnose`, `watch.review` | `watch.py` | 지금과 같음 | 지금과 같음. 담당만 `main`으로 |
 
 - `main`은 도구 묶음(`groups`)에 넣지 않는다. 다른 에이전트와 동시에 돈다.
-- `main.step`은 프로젝트마다 동시에 하나만 열린다. 도는 동안 생긴 사건은 `inbox.jsonl`에 쌓이고, 끝났을 때 처리 안 된 줄이 남아 있으면 실행기가 다음 `main.step`을 올린다.
+- `main.step`은 프로젝트마다 동시에 하나만 열린다. 도는 동안 생긴 사건은 `events.jsonl`에 쌓이고, 끝났을 때 메인이 안 본 사건이 남아 있으면 실행기가 다음 `main.step`을 올린다.
 
 ### 6.2 파일 (`projects/<p>/98-Bus/main/`, 작성자 판단)
 
 | 파일 | 쓰는 쪽 | 내용 |
 |---|---|---|
 | `plan.yaml` | 메인만 | 아래 6.3 |
-| `inbox.jsonl` | 실행기만(덧붙이기) | `{n, at, kind, req_id, topic, status}` 한 줄씩. `kind`: `closed`(요청 닫힘), `gate`(게이트 답), `limit`(왕복 한도 초과) |
 | `contract.json` | 메인(`check_spec_contract.py --json`) | 계약 검사 결과 |
 | `reports/<게이트>.html` | 메인 | 종합 보고서. 결과 JSON `artifacts[]`에 실어 대시보드에 보인다 |
+
+사건 목록은 따로 파일을 두지 않는다(2026-12-23 계획 단계에서 바꿈): 게시판이 모든 상태 변화를 이미 `98-Bus/events.jsonl`에 한 줄씩 적으므로, 메인은 `plan.yaml`의 `events_done`(본 줄 수) 뒤의 줄만 읽는다. 메인이 볼 사건은 메인이 올린 root가 닫힘, 그 root 아래의 왕복 한도 카드, 메인이 시작한 게이트의 사용자 답이다.
 
 `98-Bus/watch/`와 같은 자리다. 프로젝트 폴더 트리(`CLAUDE.md`)는 바꾸지 않는다.
 
@@ -186,7 +187,7 @@ incidents:                # D5
   - {id: I01, target: R-..., kind: blocked, attempts: [{at: ..., action: "retry --note ...", result: ...}], state: open}
 fw_requirements:          # D6 — 출처 요청 번호와 함께
   - {text: "VDD_AUDIO가 다 오른 뒤 MIC_EN 켬", from: R-...}
-inbox_done: 17            # 처리한 inbox 줄 번호
+events_done: 17           # 여기까지 본 events.jsonl 줄 수
 ```
 
 ### 6.4 `main.start` 순서
@@ -203,7 +204,7 @@ inbox_done: 17            # 처리한 inbox 줄 번호
 
 ### 6.5 `main.step` 순서
 
-1. `plan.yaml`, `inbox.jsonl`의 처리 안 된 줄, `bus.py status`를 읽는다.
+1. `plan.yaml`, 아직 안 본 사건(`bus.py inbox` 출력), `bus.py status`를 읽는다.
 2. 비용: 프로젝트 `events.jsonl` 합계(메인 자신 포함)를 `budget.spent_usd`에 적는다. 승인 예산을 넘으면 `paused`로 하고 카드(쓴 금액, 남은 단계 예상, 선택지 `예산 추가`(메모에 금액) / `중단`)를 내고 끝낸다. `paused`인 동안 새 단계·새 조치를 시작하지 않는다.
 3. 닫힌 단계마다 범위 확인(D3). 결과 JSON(`99-Agent/<task_id>.json`)의 `status`·`checks`·`artifacts`·`summary`와 `state.json`의 산출물 등록을 본다. 기능 대조는 결과의 `summary`·`artifacts[].index`와 단계 산출물의 목차 색인(`98-Bus/index/`)으로 하고, 거기서 안 보일 때만 원본의 해당 부분을 연다.
    - 넷 다 통과 → `checked`.
@@ -211,7 +212,7 @@ inbox_done: 17            # 처리한 inbox 줄 번호
 4. `bus.py next`가 낸 시작 가능한 단계 중 `ready`이고 보류가 풀린 것을 `bus.py start`로 시작한다. `no_owner`는 건너뛴다.
 5. 다음 차례가 게이트면 종합 보고서(7장)를 쓰고 게이트를 시작한다(게이트 카드에 보고서 경로가 보여야 한다 — 8장).
 6. 닫힌 요청의 결과에서 펌웨어에 넘길 요구사항을 `fw_requirements`에 모은다.
-7. `inbox_done`을 올리고 `done`. 남은 단계가 없고 최종 게이트가 통과됐으면 `plan.yaml`을 `done`으로.
+7. `events_done`을 올리고 `done`. 남은 단계가 없고 최종 게이트가 통과됐으면 `plan.yaml`을 `done`으로.
 
 ### 6.6 사건 처리 (D5)
 
@@ -255,8 +256,8 @@ inbox_done: 17            # 처리한 inbox 줄 번호
 | `shared/bus/agents.yaml` | `main`: opus, effort `high`(작성자 판단), 도구 Read·Write·Grep·Glob·Bash, 허용 `check_spec_contract.py`·`bus.py`(`next`·`start`·`post`·`status`·`retry`·`stage`·`answer`)·`watch.py`, MCP 없음. `watch` 항목 제거. `answer`는 명령 허용만으로는 범위를 못 좁히므로 게시판이 요청자 `main`의 답을 왕복 한도 카드의 `계속`으로만 받게 막는다(D10) |
 | `shared/bus/pipeline.yaml` | `gate_final: {gate: user, needs: [pinmap, fit_report, case_step]}` 추가(작성자 판단 — `bom`·`fw`가 생기면 `fw_src`·`bom_csv`를 더한다). 지금 게시판은 게이트의 `needs`에 다른 게이트 이름을 넣으면 시작하자마자 `blocked`가 되므로 산출물만 적고, 메인이 `gate_pinmap` 통과 뒤에만 시작한다 |
 | `shared/bus/stages.yaml` | `main.start`·`main.step` 단계 목록 |
-| `scripts/bus_flow.py` (실행기) | ① `98-Bus/main/plan.yaml`이 있고 `active`·`paused`인 프로젝트에서만, 단계·게이트·`--from main` 요청과 그 아래 요청의 종료·게이트 답·왕복 한도를 `inbox.jsonl`에 적고 열린 `main.step`이 없으면 올린다 ② 그 프로젝트의 `failed`·`blocked`·왕복 한도는 메인에게 먼저 간다(사용자 카드는 메인이 낸다) ③ 게이트 카드에 보고서 경로를 싣는 방법 |
-| `scripts/bus.py`, `bus_pipeline.py` | `start`에 `--from`·`--goal`. 단계별 비용 중앙값(모든 프로젝트, root + 하위 합)과 프로젝트 누계를 내는 출력(있는 명령에 더할지 새로 둘지는 계획에서). 게이트 카드의 `보류` 답도 `inbox.jsonl`에 적는다(지금은 상태가 안 바뀌어 메인이 모른다) |
+| `scripts/bus_flow.py` (실행기) | ① `98-Bus/main/plan.yaml`이 있고 `active`·`paused`인 프로젝트에서만, 메인이 올린 root의 종료·그 아래 왕복 한도 카드·게이트 답 가운데 메인이 안 본 것이 있고 열린 `main.step`이 없으면 올린다 ② 그 프로젝트의 `failed`·`blocked`·왕복 한도는 메인에게 먼저 간다(사용자 카드는 메인이 낸다) ③ 게이트 카드에 보고서 경로를 싣는 방법 |
+| `scripts/bus.py`, `bus_pipeline.py` | `start`에 `--from`·`--goal`. 단계별 비용 중앙값(모든 프로젝트, root + 하위 합)과 프로젝트 누계를 내는 출력(있는 명령에 더할지 새로 둘지는 계획에서). 게이트 카드의 `보류` 답도 `events.jsonl`에 남긴다(지금은 상태가 안 바뀌어 메인이 모른다). 안 본 사건을 내는 `inbox` 명령 |
 | `shared/bus/bus.md`, `CLAUDE.md`, `docs/architecture.md` | 메인 절, 구조 문단 |
 | `scripts/test_bus.py` | 깨우기·중복 방지·계획 없는 프로젝트는 그대로임을 확인하는 시험 |
 
@@ -264,7 +265,6 @@ inbox_done: 17            # 처리한 inbox 줄 번호
 
 ## 9. 구현하는 쪽에 맡기는 것
 
-- `inbox.jsonl` 줄의 정확한 필드와 실행기 안에서 적는 위치.
 - 메인이 관리하는 프로젝트에서 `failed`·`blocked`·왕복 한도 카드를 메인에게 먼저 보내는 방법(카드를 숨길지, 메인 처리 뒤 바꿀지).
 - 게이트 카드에 보고서 경로를 싣는 방법(`bus.py start`에 메모를 줄지, 게이트 요청의 goal로 줄지).
 - 비용 출력을 `bus.py`와 `watch.py stats` 중 어디에 둘지.

@@ -126,7 +126,8 @@ def ready_stages(project, reg) -> list[str]:
     return [st for st in reg["stages"] if _not_ready(project, reg, st, state, reqs) is None]
 
 
-def start_stage(project, reg, stage, agents=None, agents_dir=bus_flow.AGENTS_DIR) -> dict:
+def start_stage(project, reg, stage, agents=None, agents_dir=bus_flow.AGENTS_DIR,
+                frm="user", goal=None) -> dict:
     if stage not in reg["stages"]:
         raise ValueError(f"없는 단계: {stage}")
     with bus_core.state_lock(project):
@@ -136,7 +137,7 @@ def start_stage(project, reg, stage, agents=None, agents_dir=bus_flow.AGENTS_DIR
             raise ValueError(why)
         inputs = [{"kind": n, "path": SPEC_PATH if n == "spec" else state["artifacts"][n]["path"]}
                   for n in reg["stages"][stage]["needs"] if "gate" not in reg["stages"].get(n, {})]
-        req, _ = bus_flow._post(project, reg, _topic(reg, stage), "user", inputs, f"단계 {stage}",
+        req, _ = bus_flow._post(project, reg, _topic(reg, stage), frm, inputs, goal or f"단계 {stage}",
                                 agents=agents, agents_dir=agents_dir)
         return req
 

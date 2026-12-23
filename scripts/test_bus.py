@@ -524,7 +524,7 @@ class PostTest(unittest.TestCase):
             ins.append({"kind": kind, "path": f"{kind}.yaml"})
         req, _ = self.post("gate.gate_1", ins)
         self.assertEqual(req["status"], "needs_approval")
-        self.assertEqual(req["card"], {"question": "gate_1 통과?", "options": ["통과", "보류"]})
+        self.assertEqual(req["card"], {"question": "gate_1 통과? — 시험 목표", "options": ["통과", "보류"]})
 
     def test_owner_available(self):
         oa = self.flow.owner_available
@@ -1486,7 +1486,7 @@ class PipelineTest(unittest.TestCase):
         self.pl.pass_gate(self.p, "gate_pinmap")
         self.assertTrue(self.provide("pinmap", "v2\n"))
         state = self.pl.load_state(self.p)
-        self.assertEqual(sorted(state["review"]), ["bom", "firmware", "gate_pinmap"])  # 게이트 너머 한 단계까지
+        self.assertEqual(sorted(state["review"]), ["bom", "firmware", "gate_final", "gate_pinmap"])  # 게이트 너머 한 단계까지
         self.assertEqual(state["review"]["gate_pinmap"], "pinmap 변경")
         self.assertNotIn("gate_pinmap", state["gates"])  # 통과 취소
 

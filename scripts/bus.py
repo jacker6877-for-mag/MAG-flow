@@ -171,7 +171,8 @@ def cmd_next(a, project, reg):
 
 
 def cmd_start(a, project, reg):
-    req = bus_pipeline.start_stage(project, reg, a.stage, _agents(a.agents), a.agents_dir)
+    req = bus_pipeline.start_stage(project, reg, a.stage, _agents(a.agents), a.agents_dir,
+                                   frm=a.frm, goal=a.goal)
     print(f"{req['req_id']} ({req['status']})")
 
 
@@ -241,6 +242,8 @@ def build_parser():
     add("next", cmd_next)
     p = add("start", cmd_start, "stage")
     p.add_argument("--agents")
+    p.add_argument("--from", dest="frm", default="user", help="요청자 (메인이 시작할 때 main)")
+    p.add_argument("--goal", help="요청 지시문 (기본: 단계 <이름>)")
     add("cancel", cmd_cancel, "root")
     p = sub.add_parser("stage", description="진행 단계 보고 (BUS_* 환경 변수 사용, 항상 종료 코드 0)")
     p.add_argument("stage", nargs="?")

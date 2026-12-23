@@ -131,7 +131,8 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
         _unhandled_card(req)
     elif topic.startswith("gate."):
         status = "needs_approval"
-        req["card"] = {"question": f"{topic[len('gate.'):]} 통과?", "options": ["통과", "보류"]}
+        gate = topic[len("gate."):]
+        req["card"] = {"question": f"{gate} 통과?" + (f" — {goal}" if goal != f"단계 {gate}" else ""), "options": ["통과", "보류"]}
     else:
         status = "open"
     bus_core.transition(project, req, status, frm, req["detail"])
@@ -1109,6 +1110,8 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
                 bus_core.transition(project, req, "done", "user", "통과")
                 import bus_pipeline  # 지연 import: bus_pipeline이 bus_flow를 import한다
                 bus_pipeline._pass_gate(project, gate)
+            else:  # 보류: 카드는 그대로 두고 기록만 남긴다
+                bus_core.transition(project, req, "needs_approval", "user", "보류")
         elif req["status"] == "unhandled":
             c = choices[0]
             if c == "파일을 직접 지정":

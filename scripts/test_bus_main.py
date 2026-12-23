@@ -104,6 +104,18 @@ class WakeTest(BusTestBase):
         self.plan(events_done=bus_main.pending(self.p, bus_main.load_plan(self.p))[0])
         self.assertIsNone(wake())
 
+    def test_plan_edit_before_launch_does_not_block_step(self):
+        self.plan()
+        self.script({"sch.revise": [{"status": "blocked", "missing": []}], "main.step": [{"status": "done"}]})
+        self.post("sch.revise", self.SHEET, frm="main")
+        self.tick_until(lambda: self.steps())
+        step = self.steps()[0]
+        self.assertEqual(step["inputs"], [])
+        self.assertIn(bus_main.PLAN, step["goal"])
+        self.plan(note="메인이 고침")  # 실행 전에 plan.yaml이 바뀐다 (status는 active 그대로)
+        self.tick_until(lambda: self.get(step)["status"] in ("done", "blocked"))
+        self.assertEqual(self.get(step)["status"], "done")
+
     def test_user_root_does_not_wake(self):  # 계획 전의 옛 사용자 root는 events_done이 없어도 깨우지 않는다
         self.script({"sch.revise": [{"status": "blocked", "missing": []}]})
         self.post("sch.revise", self.SHEET)

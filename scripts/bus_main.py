@@ -62,9 +62,9 @@ def wake(project, reg, agents=None, agents_dir=bus_flow.AGENTS_DIR):
     _, events = pending(project, plan)
     if not events:
         return None
-    goal = f"사건 {len(events)}건: " + "; ".join(f"{e['req_id']} {e['topic']} {e['kind']}" for e in events[:10])
+    goal = f"계획: {PLAN} | 사건 {len(events)}건: " + "; ".join(f"{e['req_id']} {e['topic']} {e['kind']}" for e in events[:10])
     if len(events) > 10:
         goal += f" 외 {len(events) - 10}건"
-    req, _ = bus_flow._post(project, reg, "main.step", "bus", [{"kind": "main_plan", "path": PLAN}], goal,
+    req, _ = bus_flow._post(project, reg, "main.step", "bus", [], goal,
                             agents=agents, agents_dir=agents_dir)
     return req

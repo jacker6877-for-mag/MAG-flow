@@ -365,7 +365,7 @@ class NotifyTest(BusTestBase):
              "stage_elapsed": 0, "delayed": ["silent"], "stage_no": 0, "stage_total": 0, "pct": None, "eta": None}]}
         with mock.patch.object(watch, "snapshot", return_value=snap):
             watch.tick(self.p, self.reg, {}, _m(1), self.p.parent, send=sent.append)
-        self.assertEqual(sent, [f"{self.p.name} ! R-001 sch.sheet 지연: - 0분 (평소 -) · watch가 실행 목록에 없어 진단 대기"])
+        self.assertEqual(sent, [f"{self.p.name} ! R-001 sch.sheet 지연: - 0분 (평소 -) · main이 실행 목록에 없어 진단 대기"])
 
     def test_watch_topic_owned_by_main_not_diagnosed(self):  # 담당이 main으로 옮겨도 watch.* 지연은 알림만
         snap = {"at": "x", "runner_off": False, "watch_off": False, "programs": [], "requests": [

@@ -113,7 +113,7 @@ def test_gate_final_ready_only_with_artifacts(self):
   - `bus_main.pending(project, plan) -> tuple[int, list[dict]]` — `(events.jsonl 전체 줄 수, plan["events_done"](없으면 0) 뒤의 줄 중 메인이 볼 사건)`. 사건 dict는 events 줄 그대로에 `kind`를 더한 것.
   - `bus_main.wake(project, reg, agents=None, agents_dir=...) -> dict | None` — 호출자가 `state_lock`을 잡고 있어야 한다. 올린 요청 또는 `None`.
   - CLI `python scripts/bus.py inbox --project-dir <P>` → 표준 출력에 JSON `{"upto": <줄 수>, "events": [...]}`.
-  - 주제 `main.start`(owner `main`, needs `[spec]`), `main.step`(owner `main`, needs `[main_plan]`).
+  - 주제 `main.start`(owner `main`, needs `[spec]`), `main.step`(owner `main`, needs `[]` — 구현 중 바뀜: 계획 경로는 goal에, 이유는 설계 6.2).
 
 **메인이 볼 사건** (events 줄 `e`, 그 root 요청 `R = 요청[e["root"]]`, `R["from"] == "main"`이고 `R["topic"]`이 `main.`·`watch.`으로 시작하지 않을 때만):
 
@@ -123,7 +123,7 @@ def test_gate_final_ready_only_with_artifacts(self):
 | `limit` | `e["to_status"] == "needs_approval"`, `e["from_status"] == "running"`, 지금 그 요청의 `card.kind == "limit"` |
 | `gate` | `R["topic"]`이 `gate.`으로 시작하고 `e["agent"] == "user"` |
 
-**`wake` 규칙:** `load_plan`이 `None`이거나 `status`가 `active`·`paused`가 아니면 `None`. 닫히지 않은 `main.start`·`main.step` 요청이 있으면 `None`. `pending`의 사건이 비면 `None`. 아니면 `bus_flow._post(project, reg, "main.step", "bus", [{"kind": "main_plan", "path": PLAN}], goal, agents=agents, agents_dir=agents_dir)`. goal = `"사건 N건: "` + `"<req_id> <topic> <kind>"`를 `; `로 이은 것(앞 10건, 넘으면 끝에 `" 외 M건"`).
+**`wake` 규칙:** `load_plan`이 `None`이거나 `status`가 `active`·`paused`가 아니면 `None`. 닫히지 않은 `main.start`·`main.step` 요청이 있으면 `None`. `pending`의 사건이 비면 `None`. 아니면 `bus_flow._post(project, reg, "main.step", "bus", [], goal, agents=agents, agents_dir=agents_dir)`(구현 중 바뀜: 입력 없음). goal = `"계획: " + PLAN + " | 사건 N건: "` + `"<req_id> <topic> <kind>"`를 `; `로 이은 것(앞 10건, 넘으면 끝에 `" 외 M건"`).
 
 - [ ] **Step 1: 실패하는 시험** — `WakeTest(test_bus.BusTestBase)`, `setUp`에서 `main.md`를 `agents_dir`에 만들고 도우미 `plan(**kw)`가 `98-Bus/main/plan.yaml`에 `{"status": "active", "events_done": 0, **kw}`를 쓴다.
 
@@ -325,7 +325,7 @@ def test_open_root_not_counted(self):
 def test_main_registered(self):
     reg = bus_core.load_registry()
     self.assertEqual(reg["topics"]["main.start"], {"owner": "main", "needs": ["spec"]})
-    self.assertEqual(reg["topics"]["main.step"], {"owner": "main", "needs": ["main_plan"]})
+    self.assertEqual(reg["topics"]["main.step"], {"owner": "main", "needs": []})
     self.assertEqual({reg["topics"][t]["owner"] for t in ("watch.diagnose", "watch.review")}, {"main"})
     self.assertNotIn("watch", reg["agents"])
     self.assertEqual((reg["agents"]["main"]["model"], reg["agents"]["main"]["effort"]), ("opus", "high"))

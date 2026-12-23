@@ -142,7 +142,7 @@
 | 주제 | 누가 올리나 | 입력 | 하는 일 |
 |---|---|---|---|
 | `main.start` | 사용자(`--from user`) | `spec` | 최초 분할. 프로젝트당 한 번 |
-| `main.step` | 실행기 | `main_plan` | 쌓인 사건을 읽고 확인·진행·보고·사건 처리 |
+| `main.step` | 실행기 | 없음(계획 경로는 goal에) | 쌓인 사건을 읽고 확인·진행·보고·사건 처리 |
 | `watch.diagnose`, `watch.review` | `watch.py` | 지금과 같음 | 지금과 같음. 담당만 `main`으로 |
 
 - `main`은 도구 묶음(`groups`)에 넣지 않는다. 다른 에이전트와 동시에 돈다.
@@ -155,6 +155,8 @@
 | `plan.yaml` | 메인만 | 아래 6.3 |
 | `contract.json` | 메인(`check_spec_contract.py --json`) | 계약 검사 결과 |
 | `reports/<게이트>.html` | 메인 | 종합 보고서. 결과 JSON `artifacts[]`에 실어 대시보드에 보인다 |
+
+`main.step`은 입력을 싣지 않는다. goal이 `계획: 98-Bus/main/plan.yaml | 사건 N건: <req_id> <topic> <kind>; …`(앞 10건, 넘으면 ` 외 M건`)이다. **구현 중 바뀐 것:** 입력 `main_plan`을 두면 메인이 plan.yaml을 고칠 때마다 입력 해시가 바뀌어 `main.step`이 "입력이 바뀜"으로 `blocked`되기 때문이다. 같은 goal(사건 목록)로 끝난 가장 최근 `main.step`이 있으면 실행기는 다시 올리지 않는다.
 
 사건 목록은 따로 파일을 두지 않는다(2026-12-23 계획 단계에서 바꿈): 게시판이 모든 상태 변화를 이미 `98-Bus/events.jsonl`에 한 줄씩 적으므로, 메인은 `plan.yaml`의 `events_done`(본 줄 수) 뒤의 줄만 읽는다. 메인이 볼 사건은 메인이 올린 root가 닫힘, 그 root 아래의 왕복 한도 카드, 메인이 시작한 게이트의 사용자 답이다.
 

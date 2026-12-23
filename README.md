@@ -73,11 +73,11 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 
 - 에이전트가 단계마다 `python scripts/bus.py stage <단계>`로 보고한다(`98-Bus/progress.jsonl`). 단계 목록은 `shared/bus/stages.yaml`.
 - 모델 없는 `scripts/watch.py run`이 30초마다 진행률·남은 예상 시간·지연을 계산해 `98-Bus/watch/status.json`(대시보드가 읽음)에 쓰고 디스코드 웹훅(`shared/bus/watch.local.json`, git 제외)으로 알린다. 지연 기준은 `shared/bus/watch.yaml`.
-- 지연이면 `watch` 에이전트가 원인을 진단해 개입 카드를 낸다. 사용자가 `멈추고 피드백으로 재개`를 골라야만 실행기가 대상을 멈추고 같은 세션을 피드백과 함께 다시 연다.
+- 지연이면 `main` 에이전트가 원인을 진단해 개입 카드를 낸다. 사용자가 `멈추고 피드백으로 재개`를 골라야만 실행기가 대상을 멈추고 같은 세션을 피드백과 함께 다시 연다.
 - 늦게 끝난 요청은 분석해 교훈을 `projects/_watch/lessons/<에이전트>.md`에 쌓고, 실행기가 다음 실행 지시문에 붙인다. 정의·스크립트 변경은 제안만 하고 자동으로 적용하지 않는다.
 
 ```
-python scripts/watch.py run --projects-root <주 체크아웃>/projects   # 감시 루프 (실행기는 --agents …,watch)
+python scripts/watch.py run --projects-root <주 체크아웃>/projects   # 감시 루프 (실행기는 --agents …,main)
 python scripts/watch.py stats                                       # 주제·단계별 소요·비용 통계
 ```
 

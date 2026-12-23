@@ -104,7 +104,7 @@ python scripts/bus.py run  --project <p> --agents sch,parts
 - **지연 알림·진단 횟수:** 단계 초과는 요청·단계마다 한 번, 요청 초과·무응답은 요청마다 한 번이다. 같은 대상의 `watch.diagnose`가 아직 닫히지 않았으면 새 알림·진단을 내지 않는다. Codex 담당 요청은 알림만 보낸다(재개가 피드백을 쓰지 않는다). `watch.*` 요청의 시작·끝은 알리지 않는다(승인 필요는 알린다). 파이프라인 주제 `stage.*`의 단계 목록은 `stages.yaml`에서 같은 절차 주제의 목록을 별칭으로 가리킨다(근거가 정의에 없는 단계는 빈 목록).
 
 ## 메인 감독 (설계 `docs/superpowers/specs/2026-12-23-main-agent-design.md`, 절차 `.claude/agents/main.md`)
-메인(`main`, opus·`high`)은 승인된 spec 하나로 계약 검사 → 기능 추출 → 단계 계획 → 예산 승인 → 단계 자동 진행·범위 확인·게이트 보고를 하는 게시판 에이전트다. 판단은 `main.md`가 하고, 게시판 코드는 도구만 준다. `main`은 `groups`에 없어 다른 에이전트와 동시에 돈다. `watch.diagnose`·`watch.review`의 담당도 `main`이다(`watch` 에이전트 항목·`watch.md`는 아직 남아 있지만 쓰이지 않는다).
+메인(`main`, opus·`high`)은 승인된 spec 하나로 계약 검사 → 기능 추출 → 단계 계획 → 예산 승인 → 단계 자동 진행·범위 확인·게이트 보고를 하는 게시판 에이전트다. 판단은 `main.md`가 하고, 게시판 코드는 도구만 준다. `main`은 `groups`에 없어 다른 에이전트와 동시에 돈다. `watch.diagnose`·`watch.review`의 담당도 `main`이다(`watch` 에이전트 항목·`watch.md`는 2026-12-24에 없앴다).
 - **시작:** 프로젝트마다 한 번 사용자가 올린다.
   ```
   python scripts/bus.py post --project <p> --topic main.start --from user --input spec=00-Spec/spec.yaml --goal "<지시>"

@@ -1020,6 +1020,8 @@ def tick(project, reg, launcher, agents=None, procs=None, agents_dir: Path = AGE
         with bus_core.state_lock(project):
             _resume_parents(project)
             _launch_ready(project, reg, launcher, procs, agents, agents_dir)
+            import bus_main  # bus_main이 bus_flow를 import하므로 지연 import. 깨우기 오류가 실행을 막지 않게 launch 뒤에 둔다
+            bus_main.wake(project, reg, agents, agents_dir)
     except Exception as e:  # 잠금을 못 잡으면 다음 tick에 다시
         _log(project, f"tick 오류: {e!r}")
     return procs

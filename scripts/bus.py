@@ -1,5 +1,6 @@
 """Agent Bus CLI. 사용: python scripts/bus.py <명령> --project <이름> ... (명령 설명: shared/bus/bus.md)"""
 import argparse
+import json
 import os
 import re
 import sys
@@ -9,6 +10,7 @@ from pathlib import Path
 import bus_core
 import bus_datasheet
 import bus_flow
+import bus_main
 import bus_pipeline
 
 REPO = Path(__file__).resolve().parent.parent
@@ -180,6 +182,12 @@ def cmd_cancel(a, project, reg):
     print(f"취소한 요청 {bus_flow.cancel_root(project, a.root)}개")
 
 
+def cmd_inbox(a, project, reg):
+    plan = bus_main.load_plan(project) or {}
+    upto, events = bus_main.pending(project, plan)
+    print(json.dumps({"upto": upto, "events": events}, ensure_ascii=False))
+
+
 def cmd_stage(a):
     """진행 단계 보고. 감시용이라 어떤 경우에도 0을 돌려준다."""
     try:
@@ -245,6 +253,7 @@ def build_parser():
     p.add_argument("--from", dest="frm", default="user", help="요청자 (메인이 시작할 때 main)")
     p.add_argument("--goal", help="요청 지시문 (기본: 단계 <이름>)")
     add("cancel", cmd_cancel, "root")
+    add("inbox", cmd_inbox)
     p = sub.add_parser("stage", description="진행 단계 보고 (BUS_* 환경 변수 사용, 항상 종료 코드 0)")
     p.add_argument("stage", nargs="?")
     p.add_argument("--list", action="store_true", help="이 요청 주제의 단계 id 목록을 출력")

@@ -5,7 +5,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
-from test_bus import PipelineTest  # noqa: E402
+import bus_core  # noqa: E402
+import bus_main  # noqa: E402
+import yaml  # noqa: E402
+from test_bus import BusTestBase, PipelineTest  # noqa: E402
 
 
 class StartTest(PipelineTest):
@@ -44,6 +47,124 @@ class StartTest(PipelineTest):
             self.provide(k)
         self.assertIn("gate_final", self.ready())
         self.assertEqual(self.start("gate_final")["status"], "needs_approval")
+
+
+class WakeTest(BusTestBase):
+    SHEET = [{"kind": "netlist", "path": "00-Spec/spec.yaml"}]
+
+    def setUp(self):
+        super().setUp()
+        for t in self.reg["topics"].values():  # 가짜 결과로 닫으므로 returns·교차 검증 강제를 끈다
+            t.pop("returns", None)
+            t.pop("cross_check", None)
+        (self.agents_dir / "main.md").write_text("시험", encoding="utf-8")
+
+    def plan(self, **kw):
+        (self.p / "98-Bus/main").mkdir(parents=True, exist_ok=True)
+        (self.p / bus_main.PLAN).write_text(
+            yaml.safe_dump({"status": "active", "events_done": 0, **kw}), encoding="utf-8")
+
+    def steps(self):
+        return [r for r in bus_core.list_requests(self.p) if r["topic"] == "main.step"]
+
+    def test_no_plan_no_wake(self):
+        self.script({"sch.revise": [{"status": "blocked", "missing": []}]})
+        self.post("sch.revise", self.SHEET, frm="main")
+        self.run_idle()
+        self.assertEqual([r["topic"] for r in bus_core.list_requests(self.p)], ["sch.revise"])
+
+    def test_wake_once_on_main_root_closed(self):
+        self.plan()
+        self.script({"sch.revise": [{"status": "blocked", "missing": []}], "main.step": [{"status": "done"}]})
+        self.post("sch.revise", self.SHEET, frm="main")
+        self.tick_until(lambda: self.steps())
+        self.assertEqual(len(self.steps()), 1)
+        self.assertEqual(self.steps()[0]["from"], "bus")
+        self.assertIn("sch.revise closed", self.steps()[0]["goal"])
+
+    def test_no_second_step_until_events_done_moves(self):
+        self.script({"sch.revise": [{"status": "blocked", "missing": []}]})
+        self.post("sch.revise", self.SHEET, frm="main")
+        self.run_idle()
+        self.plan()  # 사건이 쌓인 뒤 계획을 만든다: tick 없이 wake를 직접 부른다
+
+        def wake():
+            with bus_core.state_lock(self.p):
+                return bus_main.wake(self.p, self.reg, agents_dir=self.agents_dir)
+
+        def finish(req):
+            with bus_core.state_lock(self.p):
+                bus_core.transition(self.p, bus_core.load(self.p, req["req_id"]), "done", "main")
+        first = wake()
+        self.assertIsNone(wake())  # 닫히지 않은 main.step이 있는 동안은 조용
+        finish(first)
+        second = wake()  # events_done가 그대로면 같은 사건으로 또 깨운다
+        self.assertIsNotNone(second)
+        finish(second)
+        self.plan(events_done=bus_main.pending(self.p, bus_main.load_plan(self.p))[0])
+        self.assertIsNone(wake())
+
+    def test_user_root_does_not_wake(self):  # 계획 전의 옛 사용자 root는 events_done이 없어도 깨우지 않는다
+        self.script({"sch.revise": [{"status": "blocked", "missing": []}]})
+        self.post("sch.revise", self.SHEET)
+        self.run_idle()
+        (self.p / "98-Bus/main").mkdir(parents=True, exist_ok=True)
+        (self.p / bus_main.PLAN).write_text("status: active\n", encoding="utf-8")
+        for _ in range(3):
+            self.tick()
+        self.assertEqual(self.steps(), [])
+
+    def test_broken_plan_skips_and_logs(self):
+        (self.p / "98-Bus/main").mkdir(parents=True, exist_ok=True)
+        (self.p / bus_main.PLAN).write_text("status: [active\n", encoding="utf-8")
+        self.tick()  # 예외 없이 지나간다
+        self.assertIn("plan.yaml", (self.p / "98-Bus/bus.log").read_text(encoding="utf-8"))
+
+    def test_main_off_makes_one_unhandled_card(self):
+        (self.agents_dir / "main.md").unlink()
+        self.plan()
+        self.script({"sch.revise": [{"status": "blocked", "missing": []}] * 2})
+        for _ in range(2):
+            self.post("sch.revise", self.SHEET + [{"kind": "file", "path": "00-Spec/spec.yaml"}] * _, frm="main")
+            self.run_idle()
+            for _ in range(3):
+                self.tick()
+        self.assertEqual([r["status"] for r in self.steps()], ["unhandled"])
+
+    def test_gate_answer_is_event(self):
+        ins = []
+        for kind in self.reg["topics"]["gate.gate_1"]["needs"]:
+            (self.p / f"{kind}.yaml").write_text(kind, encoding="utf-8")
+            ins.append({"kind": kind, "path": f"{kind}.yaml"})
+        gate = self.post("gate.gate_1", ins, frm="main")
+        self.assertEqual(bus_main.pending(self.p, {})[1], [])  # 카드가 뜬 것만으로는 사건이 아니다
+        self.flow.answer(self.p, gate["req_id"], ["보류"])
+        self.assertEqual([e["kind"] for e in bus_main.pending(self.p, {})[1]], ["gate"])
+
+    def test_limit_card_is_event(self):
+        runs = []
+        for i in range(4):
+            (self.p / f"후보 {i}.yaml").write_text(str(i), encoding="utf-8")
+            runs.append(self.waiting_on("parts.verify", [self.SPEC, {"kind": "file", "path": f"후보 {i}.yaml"}]))
+        self.script({"sch.netlist": runs, "parts.verify": [{"status": "done"}]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE], frm="main")
+        self.run_idle()
+        self.assertEqual(self.get(parent)["card"]["kind"], "limit")
+        self.assertIn("limit", [e["kind"] for e in bus_main.pending(self.p, {})[1]])
+
+    def test_inbox_cli_prints_json(self):
+        import contextlib
+        import io
+        import bus
+        self.script({"sch.revise": [{"status": "blocked", "missing": []}]})
+        self.post("sch.revise", self.SHEET, frm="main")
+        self.run_idle()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            bus.main(["inbox", "--project-dir", str(self.p), "--agents-dir", str(self.agents_dir)])
+        got = json.loads(out.getvalue())
+        self.assertIsInstance(got["upto"], int)
+        self.assertEqual([e["kind"] for e in got["events"]], ["closed"])
 
 
 if __name__ == "__main__":

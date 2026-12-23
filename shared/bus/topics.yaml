@@ -50,6 +50,12 @@ topics:
     owner: sch-verify
     needs: [netlist]
     returns: sch_verdict_yaml
+  main.start:              # 메인 시작 (사용자가 올린다). 입력 spec = 00-Spec/spec.yaml
+    owner: main
+    needs: [spec]
+  main.step:               # 메인 한 걸음 (실행기가 안 본 사건이 있으면 올린다). 입력 main_plan = 98-Bus/main/plan.yaml
+    owner: main
+    needs: [main_plan]
   watch.diagnose:          # 지연 진단 (watch.py가 올린다). 입력 watch_delay = 98-Bus/watch/delay_<req_id>_<n>.json
     owner: watch
     needs: [watch_delay]

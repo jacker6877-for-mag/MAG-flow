@@ -143,7 +143,8 @@ def cmd_answer(a, project, reg):
     else:
         picks = _pick(card.get("options", []), a.numbers)
         shown = ", ".join(picks)
-    got = bus_flow.answer(project, a.req_id, picks, a.file, a.note)
+    got = bus_flow.answer(project, a.req_id, picks, a.file, a.note,
+                         by="main" if os.environ.get("BUS_AGENT") == "main" else "user")
     print(f"{a.req_id}: {shown} -> {got['status']}")
 
 

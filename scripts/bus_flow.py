@@ -1088,7 +1088,7 @@ def _cancel_root(project, root) -> int:
     return len(todo)
 
 
-def answer(project, req_id, choices: list[str], file: str | None = None, note: str | None = None) -> dict:
+def answer(project, req_id, choices: list[str], file: str | None = None, note: str | None = None, by: str = "user") -> dict:
     with bus_core.state_lock(project):
         req = bus_core.load(project, req_id)
         card = req.get("card") or {}
@@ -1099,6 +1099,8 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
             choices = _question_answers(card["questions"], choices)
         elif not choices or any(c not in card.get("options", []) for c in choices) or len(set(choices)) < len(choices):
             raise ValueError(f"선택지에 없음 또는 중복: {choices} (선택지: {card.get('options')})")
+        if by == "main" and not (card.get("kind") == "limit" and choices == ["계속"]):  # 상태를 바꾸기 전에 거부 (D10)
+            raise ValueError(f"메인은 왕복 한도 카드의 '계속'만 답할 수 있음: {req_id}")
         if closed_card:  # 사용자가 결과를 봤다: 카드만 내리고 상태는 그대로
             req["card"] = None
             bus_core.transition(project, req, req["status"], "user", "확인")
@@ -1129,7 +1131,7 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
         elif card.get("kind") == "intervene":
             _answer_intervene(project, req, card, choices)
         elif card.get("kind") == "limit":
-            _answer_limit(project, req, "취소" in choices)
+            _answer_limit(project, req, "취소" in choices, by)
         else:
             if not card.get("questions") and not card.get("multi") and len(choices) > 1:
                 raise ValueError(f"하나만 고르는 질문입니다: {choices}")
@@ -1216,7 +1218,7 @@ def _answer_intervene(project, req, card, choices):
     bus_core.transition(project, req, "done", "user", detail)
 
 
-def _answer_limit(project, req, cancel):
+def _answer_limit(project, req, cancel, by="user"):
     """상한·순환·하위 취소 카드. 그 전에 이미 올린 하위 요청도 함께 처리한다 (부분 팬아웃)."""
     reqs = bus_core.list_requests(project)
     if cancel:
@@ -1226,11 +1228,11 @@ def _answer_limit(project, req, cancel):
             family, grew = family | new, bool(new)
         for r in reqs:
             if r["req_id"] in family and r["req_id"] != req["req_id"] and not bus_core.is_closed(r):
-                bus_core.transition(project, r, "cancelled", "user", f"상위 {req['req_id']} 취소")
-        return bus_core.transition(project, req, "cancelled", "user", "취소")
+                bus_core.transition(project, r, "cancelled", by, f"상위 {req['req_id']} 취소")
+        return bus_core.transition(project, req, "cancelled", by, "취소")
     by_id = {r["req_id"]: r for r in reqs}
     if not all(c in by_id and bus_core.is_closed(by_id[c]) for c in req.get("waiting_on", [])):
         req["answers"] = None
-        return bus_core.transition(project, req, "waiting", "user", "계속: 올린 하위 요청을 기다림")
+        return bus_core.transition(project, req, "waiting", by, "계속: 올린 하위 요청을 기다림")
     req["answers"] = ["계속"]
-    _resume(project, req, "limit", "user", "계속")
+    _resume(project, req, "limit", by, "계속")

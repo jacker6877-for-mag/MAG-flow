@@ -197,3 +197,62 @@ class WakeTest(BusTestBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MainAnswerTest(BusTestBase):
+    """메인(BUS_AGENT=main)의 카드 답은 왕복 한도 카드의 '계속'만 받는다 (D10)."""
+
+    def limit_card(self):  # test_bus.test_round_trip_needs_approval과 같은 준비
+        runs = []
+        for i in range(4):
+            (self.p / f"후보 {i}.yaml").write_text(str(i), encoding="utf-8")
+            runs.append(self.waiting_on("parts.verify", [self.SPEC, {"kind": "file", "path": f"후보 {i}.yaml"}]))
+        self.script({"sch.netlist": runs, "parts.verify": [{"status": "done"}]})
+        req = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        self.run_idle()
+        self.assertEqual(self.get(req)["card"]["kind"], "limit")
+        return req
+
+    def approval_card(self):
+        self.script({"parts.verify": [{"status": "needs_approval",
+                                       "approvals": [{"id": "a", "question": "q", "options": ["예", "아니오"]}]}]})
+        req = self.post("parts.verify", [self.SPEC])
+        self.run_idle()
+        return req
+
+    def test_main_can_continue_limit_card(self):
+        req = self.limit_card()
+        self.flow.answer(self.p, req["req_id"], ["계속"], by="main")
+        self.assertNotEqual(self.get(req)["status"], "needs_approval")
+        self.assertEqual(self.get(req)["history"][-1]["by"], "main")
+
+    def test_main_cannot_cancel_limit_card(self):
+        req = self.limit_card()
+        before = self.get(req)
+        with self.assertRaisesRegex(ValueError, "메인은 왕복 한도 카드의 '계속'만"):
+            self.flow.answer(self.p, req["req_id"], ["취소"], by="main")
+        self.assertEqual(self.get(req), before)  # 거부는 상태를 바꾸지 않는다
+
+    def test_main_cannot_answer_other_cards(self):
+        req = self.approval_card()
+        before = self.get(req)
+        with self.assertRaisesRegex(ValueError, "메인은"):
+            self.flow.answer(self.p, req["req_id"], ["예"], by="main")
+        self.assertEqual(self.get(req), before)
+        self.flow.answer(self.p, req["req_id"], ["예"])  # 사용자는 그대로 된다
+        self.assertEqual(self.get(req)["answers"], ["예"])
+
+    def test_cli_uses_env(self):
+        import bus
+        req = self.approval_card()
+        old = __import__("os").environ.get("BUS_AGENT")
+        __import__("os").environ["BUS_AGENT"] = "main"
+        try:
+            rc = bus.main(["answer", req["req_id"], "1", "--project-dir", str(self.p)])
+        finally:
+            if old is None:
+                del __import__("os").environ["BUS_AGENT"]
+            else:
+                __import__("os").environ["BUS_AGENT"] = old
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.get(req)["status"], "needs_approval")

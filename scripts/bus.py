@@ -191,12 +191,24 @@ def cmd_inbox(a, project, reg):
 
 
 def cmd_cost(a, project, reg):
-    since = (bus_main.load_plan(project) or {}).get("budget", {}).get("approved_at")
-    since = str(since) if since else None
+    plan, since, error = bus_main.load_plan(project) or {}, None, None
+    budget = plan.get("budget")
+    if isinstance(budget, dict):
+        since = str(budget["approved_at"]) if budget.get("approved_at") else None
+    elif "budget" in plan:  # 메인(LLM)이 쓴 값이라 틀릴 수 있다: 죽지 않고 전체 누계와 오류를 낸다
+        error = f"budget이 맵이 아님: {budget!r}"
+    if since:
+        try:
+            bus_main._when(since)
+        except ValueError as e:
+            since, error = None, f"budget.approved_at 형식 오류: {e}"
     costs = bus_main.stage_costs(Path(project).resolve().parent, reg)
     stages = {st: {"n": len(costs.get(st, [])), "median_usd": statistics.median(costs[st]) if costs.get(st) else None}
               for st, s in reg["stages"].items() if "gate" not in s}
-    print(json.dumps({"spent_usd": bus_main.spent(project, since), "since": since, "stages": stages}, ensure_ascii=False))
+    out = {"spent_usd": bus_main.spent(project, since), "since": since, "stages": stages}
+    if error:
+        out["error"] = error
+    print(json.dumps(out, ensure_ascii=False))
 
 
 def cmd_stage(a):
@@ -220,6 +232,9 @@ def cmd_stage(a):
     if not bus_core.report(stage=a.stage, note=a.note, unknown=unknown):
         print("경고: 진행 보고를 쓰지 못함 (BUS_PROJECT_DIR 없음 등)", file=sys.stderr)
     return 0
+
+
+WRITE_CMDS = {"post", "run", "answer", "revise", "retry", "note", "provide", "start", "cancel"}  # stage는 자기 진행 보고라 뺀다
 
 
 def build_parser():
@@ -276,6 +291,10 @@ def build_parser():
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
+    topic = os.environ.get("BUS_TOPIC") or ""
+    if topic.startswith("watch.") and a.cmd in WRITE_CMDS:  # 감시 세션은 남의 기록을 읽는다: 주입이 통해도 게시판을 못 바꾸게 (I2)
+        print(f"오류: 감시 세션({topic})에서는 게시판 상태를 바꾸는 명령을 쓸 수 없음: {a.cmd}", file=sys.stderr)
+        return 2
     if getattr(a, "project_free", False):  # stage는 프로젝트를 환경 변수에서 얻는다
         try:
             return a.fn(a)

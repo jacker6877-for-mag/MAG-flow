@@ -156,7 +156,7 @@
 | `contract.json` | 메인(`check_spec_contract.py --json`) | 계약 검사 결과 |
 | `reports/<게이트>.html` | 메인 | 종합 보고서. 결과 JSON `artifacts[]`에 실어 대시보드에 보인다 |
 
-`main.step`은 입력을 싣지 않는다. goal이 `계획: 98-Bus/main/plan.yaml | 사건 N건: <req_id> <topic> <kind>; …`(앞 10건, 넘으면 ` 외 M건`)이다. **구현 중 바뀐 것:** 입력 `main_plan`을 두면 메인이 plan.yaml을 고칠 때마다 입력 해시가 바뀌어 `main.step`이 "입력이 바뀜"으로 `blocked`되기 때문이다. 같은 goal(사건 목록)로 끝난 가장 최근 `main.step`이 있으면 실행기는 다시 올리지 않는다.
+`main.step`은 입력을 싣지 않는다. goal이 `계획: 98-Bus/main/plan.yaml | 사건 N건: <req_id>#<줄 번호> <topic> <kind>; …`(앞 10건, 넘으면 ` 외 M건`, 줄 번호 = 그 사건의 `events.jsonl` 줄 번호, 1부터)이다. **구현 중 바뀐 것:** 입력 `main_plan`을 두면 메인이 plan.yaml을 고칠 때마다 입력 해시가 바뀌어 `main.step`이 "입력이 바뀜"으로 `blocked`되기 때문이다. 같은 goal(사건 목록)로 끝난 가장 최근 `main.step`이 있으면 실행기는 다시 올리지 않는다. **전체 검토에서 바뀐 것:** 줄 번호가 없으면 `retry`한 root가 다시 닫힌 사건의 goal이 앞 사건과 같아져 메인이 깨지 않았다. 줄 번호로 사건을 구별한다.
 
 사건 목록은 따로 파일을 두지 않는다(2026-12-23 계획 단계에서 바꿈): 게시판이 모든 상태 변화를 이미 `98-Bus/events.jsonl`에 한 줄씩 적으므로, 메인은 `plan.yaml`의 `events_done`(본 줄 수) 뒤의 줄만 읽는다. 메인이 볼 사건은 메인이 올린 root가 닫힘, 그 root 아래의 왕복 한도 카드, 메인이 시작한 게이트의 사용자 답이다.
 
@@ -255,7 +255,7 @@ events_done: 17           # 여기까지 본 events.jsonl 줄 수
 |---|---|
 | `.claude/agents/main.md` (새로) | `main.start`·`main.step` 절차 + `watch.md`에서 옮긴 두 절차 |
 | `shared/bus/topics.yaml` | `main.start`·`main.step` 추가, `watch.*` 담당 → `main` |
-| `shared/bus/agents.yaml` | `main`: opus, effort `high`(작성자 판단), 도구 Read·Write·Grep·Glob·Bash, 허용 `check_spec_contract.py`·`bus.py`(`next`·`start`·`post`·`status`·`retry`·`stage`·`answer`)·`watch.py`, MCP 없음. `watch` 항목 제거. `answer`는 명령 허용만으로는 범위를 못 좁히므로 게시판이 요청자 `main`의 답을 왕복 한도 카드의 `계속`으로만 받게 막는다(D10) |
+| `shared/bus/agents.yaml` | `main`: opus, effort `high`(작성자 판단), 도구 Read·Write·Grep·Glob·Bash, 허용 `check_spec_contract.py`·`bus.py`(`next`·`start`·`post`·`status`·`retry`·`stage`·`answer`)·`watch.py`, MCP 없음. `watch` 항목 제거. `answer`는 명령 허용만으로는 범위를 못 좁히므로 게시판이 요청자 `main`의 답을 왕복 한도 카드의 `계속`으로만 받게 막는다(D10. 전체 검토 뒤: 카드에 저장한 생성 사유 `why`가 왕복 초과이고 root의 `from`이 `main`일 때만) |
 | `shared/bus/pipeline.yaml` | `gate_final: {gate: user, needs: [pinmap, fit_report, case_step]}` 추가(작성자 판단 — `bom`·`fw`가 생기면 `fw_src`·`bom_csv`를 더한다). 지금 게시판은 게이트의 `needs`에 다른 게이트 이름을 넣으면 시작하자마자 `blocked`가 되므로 산출물만 적고, 메인이 `gate_pinmap` 통과 뒤에만 시작한다 |
 | `shared/bus/stages.yaml` | `main.start`·`main.step` 단계 목록 |
 | `scripts/bus_flow.py` (실행기) | ① `98-Bus/main/plan.yaml`이 있고 `active`·`paused`인 프로젝트에서만, 메인이 올린 root의 종료·그 아래 왕복 한도 카드·게이트 답 가운데 메인이 안 본 것이 있고 열린 `main.step`이 없으면 올린다 ② 그 프로젝트의 `failed`·`blocked`·왕복 한도는 메인에게 먼저 간다(사용자 카드는 메인이 낸다) ③ 게이트 카드에 보고서 경로를 싣는 방법 |

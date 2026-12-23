@@ -640,7 +640,8 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
             if child is not None and child["req_id"] in ancestors:  # 자신·상위 요청을 기다리면 영영 안 끝난다
                 child, why = None, f"순환: 상위 요청 {child['req_id']}을 다시 요청함, 사용자 판단 필요"
             if child is None:
-                req["card"] = {"question": LIMIT_QUESTION.get(why, why), "options": ["계속", "취소"], "kind": "limit"}
+                req["card"] = {"question": LIMIT_QUESTION.get(why, why), "options": ["계속", "취소"], "kind": "limit",
+                               "why": why}
                 return bus_core.transition(project, req, "needs_approval", "bus", why, cost)
             if child["req_id"] not in req["waiting_on"]:
                 req["waiting_on"].append(child["req_id"])
@@ -1088,6 +1089,11 @@ def _cancel_root(project, root) -> int:
     return len(todo)
 
 
+def main_may_continue(card, root) -> bool:
+    """메인이 '계속'할 수 있는 카드: 왕복 한도로 생긴 카드이고 그 root를 main이 올렸다 (D10). why 없는 옛 카드는 아니다."""
+    return (card or {}).get("kind") == "limit" and card.get("why") == "왕복 3회 초과" and (root or {}).get("from") == "main"
+
+
 def answer(project, req_id, choices: list[str], file: str | None = None, note: str | None = None, by: str = "user") -> dict:
     with bus_core.state_lock(project):
         req = bus_core.load(project, req_id)
@@ -1099,8 +1105,9 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
             choices = _question_answers(card["questions"], choices)
         elif not choices or any(c not in card.get("options", []) for c in choices) or len(set(choices)) < len(choices):
             raise ValueError(f"선택지에 없음 또는 중복: {choices} (선택지: {card.get('options')})")
-        if by == "main" and not (card.get("kind") == "limit" and choices == ["계속"]):  # 상태를 바꾸기 전에 거부 (D10)
-            raise ValueError(f"메인은 왕복 한도 카드의 '계속'만 답할 수 있음: {req_id}")
+        if by == "main" and not (choices == ["계속"] and main_may_continue(
+                card, bus_core.load(project, req.get("root") or req_id))):  # 상태를 바꾸기 전에 거부 (D10)
+            raise ValueError(f"메인은 왕복 한도 카드의 '계속'만 답할 수 있음(메인이 올린 root만): {req_id}")
         if closed_card:  # 사용자가 결과를 봤다: 카드만 내리고 상태는 그대로
             req["card"] = None
             bus_core.transition(project, req, req["status"], "user", "확인")

@@ -74,9 +74,9 @@ events_done: 17           # 여기까지 본 events.jsonl 줄 수 = bus.py inbox
 - 게이트(`gate_*`)는 여기서 시작하지 않는다(아래 "게이트"). `no_owner`·`hold`는 건너뛴다. `status: paused`면 아무 단계도 시작하지 않는다.
 
 ## main.step
-실행기가 올린다. 입력은 없고 계획 경로는 goal의 `계획:`(언제나 `98-Bus/main/plan.yaml`)이다. goal의 사건 목록은 요약이고 원본은 `inbox` 출력이다.
-1. 읽기: `<M>/plan.yaml`, `python scripts/bus.py inbox --project-dir <P>` → `{"upto": N, "events": [{req_id, root, topic, to_status, kind: closed|limit|gate, …}]}`, `python scripts/bus.py status --project-dir <P>`.
-2. 비용: `python scripts/bus.py cost --project-dir <P>`의 `spent_usd`를 `budget.spent_usd`에 쓴다. `approved_usd`를 넘으면 `status: paused`로 하고 결과 `status: needs_approval`, `approvals[0]` = `{id: budget, question: "쓴 금액 $<spent> / 승인 $<approved> / 남은 단계 예상 $<합>(기록 없음: …) — 예산 추가면 메모에 금액", options: [예산 추가, 중단]}`. 이미 `paused`여도 같다. `paused`인 동안 새 단계·새 조치·게이트를 시작하지 않는다: 3·4는 기록만 하고 7로 가서 이 카드를 낸다. 돌고 있는 요청은 끊지 않는다.
+실행기가 올린다. 입력은 없고 계획 경로는 goal의 `계획:`(언제나 `98-Bus/main/plan.yaml`)이다. goal의 사건 목록(`<req_id>#<줄 번호> <topic> <kind>`, 줄 번호 = `inbox`의 `line`)은 요약이고 원본은 `inbox` 출력이다.
+1. 읽기: `<M>/plan.yaml`, `python scripts/bus.py inbox --project-dir <P>` → `{"upto": N, "events": [{req_id, root, topic, to_status, kind: closed|limit|gate, line, …}]}`, `python scripts/bus.py status --project-dir <P>`.
+2. 비용: `python scripts/bus.py cost --project-dir <P>`의 `spent_usd`를 `budget.spent_usd`에 쓴다. 출력에 `error`가 있으면 `budget`·`approved_at`을 `main.start` 때 쓴 형식(`budget: {approved_usd: <숫자>, approved_at: "<ISO 시각>", spent_usd: …}`)으로 고쳐 쓰고 `cost`를 다시 부른다. `approved_usd`를 넘으면 `status: paused`로 하고 결과 `status: needs_approval`, `approvals[0]` = `{id: budget, question: "쓴 금액 $<spent> / 승인 $<approved> / 남은 단계 예상 $<합>(기록 없음: …) — 예산 추가면 메모에 금액", options: [예산 추가, 중단]}`. 이미 `paused`여도 같다. `paused`인 동안 새 단계·새 조치·게이트를 시작하지 않는다: 3·4는 기록만 하고 7로 가서 이 카드를 낸다. 돌고 있는 요청은 끊지 않는다.
    재개: `예산 추가` → 메모의 금액을 `approved_usd`에 더하고 `status: active`, 이어서 3부터. `중단` → `status: done`, 결과 `done`.
 3. 사건마다(`kind`):
    - `closed`이고 그 root가 단계의 `stages.<단계>.root` → `done`이면 범위 확인, `failed`·`blocked`·`cancelled`면 사건 처리. 게이트의 root가 `done`이면(사용자 통과) 그 게이트 `state: checked`.
@@ -94,12 +94,12 @@ events_done: 17           # 여기까지 본 events.jsonl 줄 수 = bus.py inbox
 7. 끝내기: **언제나** 1의 `upto`를 `events_done`에 쓴다 — 풀지 못한 사건이 있어도 그 사실을 `incidents`에 적고 쓴다(실행기는 같은 사건으로 `main.step`을 다시 올리지 않는다). 남은 단계가 `no_owner`·`hold`뿐이고 `gate_final`이 `checked`면 `plan.yaml` `status: done`. 결과 `status: done`(카드를 냈으면 `needs_approval`), `summary`에 처리한 사건·시작한 단계 한 줄. 보고서를 썼으면 `artifacts[]`에 `{type: main_report, path: 98-Bus/main/reports/<게이트>.html, summary: <결론 한 줄>}`.
 
 ## 사건 처리 (D5)
-사건 = 메인이 올린 요청(단계·조치)이나 그 아래 요청이 `failed`·`blocked`로 닫힘, 왕복 한도 카드, 범위 확인 미달. 하위 에이전트가 사용자에게 낸 승인 카드(부품 승인, 기구 승인, L2 예외)는 사건이 아니다. 건드리지 않는다.
+사건 = 메인이 올린 root(단계·조치)가 `failed`·`blocked`·`cancelled`로 닫힘(그 아래 요청의 실패는 부모가 재개되어 처리하고, root까지 닫혀야 사건이 된다), 왕복 한도 카드, 범위 확인 미달. 하위 에이전트가 사용자에게 낸 승인 카드(부품 승인, 기구 승인, L2 예외)는 사건이 아니다. 건드리지 않는다.
 - 진단: 결과 JSON(`missing`·`checks`·`summary`), 요청 파일 `history`, 필요하면 `python scripts/watch.py tail <req_id> --project-dir <P>`.
 - 사건을 `incidents`에 `state: open`으로 적고, 조치할 때마다 `attempts`에 `{at, action, result}`를 적는다(`action`에 명령과, `post`면 출력된 요청 번호). 조치는 **사건마다 최대 2번**, 아래 넷뿐이다:
   1. 지시를 붙여 재시도: `python scripts/bus.py retry <req_id> --note "<빠진 것·거부 사유>" --project-dir <P>`. 세션이 있는(요청 파일 `session_started`) `failed`·`blocked` 요청에만. 입력이 없어 바로 `blocked`된 요청은 입력을 채운 뒤 단계를 새로 시작한다("단계 시작").
   2. 빠진 자료를 만들 요청: `python scripts/bus.py post --topic <주제> --from main --input <kind>=<path> --goal "<무엇을 만들지>" --project-dir <P>`(예: 사양 요약 누락 → `parts.verify`). 닫히면 원래 요청을 1로 재시도.
-  3. 한도 카드: 카드 질문이 `왕복`으로 시작할 때만. 막힌 요청 결과의 `requests[]`에 있던 주제·입력으로 독립 요청을 올린다(`bus.py post --from main`, 예: 4번째 `sch.verify`). 그 요청이 `done`이고 판정이 통과면 `python scripts/bus.py answer <req_id> 1 --project-dir <P>`(1 = `계속`). 통과 못 하면 답하지 않고 `python scripts/bus.py note <req_id> --note "메인 진단: <원인·근거>" --project-dir <P>`만 하고 카드는 사용자에게 둔다. `깊이 초과` 등 다른 한도 카드에는 답하지 않는다(바로 카드).
+  3. 한도 카드: `inbox`가 준 `limit` 사건에만. 게시판은 메인이 올린 root 아래의 왕복 한도 카드만 `limit` 사건으로 내고, 그 밖의 카드에 메인이 `answer`하면 거부한다. 막힌 요청 결과의 `requests[]`에 있던 주제·입력으로 독립 요청을 올린다(`bus.py post --from main`, 예: 4번째 `sch.verify`). 그 요청이 `done`이고 판정이 통과면 `python scripts/bus.py answer <req_id> 1 --project-dir <P>`(1 = `계속`). 통과 못 하면 답하지 않고 `python scripts/bus.py note <req_id> --note "메인 진단: <원인·근거>" --project-dir <P>`만 하고 카드는 사용자에게 둔다. `깊이 초과`·순환·하위 요청 취소 카드는 사건으로 오지 않고 사용자에게 남는다.
   4. 범위 확인 미달: 수정 주제가 있는 담당(`sch` → `sch.revise`, `mech` → `mech.revise`)에 `python scripts/bus.py post --topic <수정 주제> --from main --input <kind>=<path> --goal "빠진 것: …" --project-dir <P>`. `<kind>`는 `shared/bus/topics.yaml`에서 그 수정 주제의 `needs`(예: `sch.revise` → `netlist`, `mech.revise` → `case_step`), `<path>`는 `state.json` `artifacts.<kind>.path`. 수정 주제가 없는 담당(`parts`, `pcb`)은 조치 없이 바로 카드(D9).
 - 사건이 풀리면(재시도·수정 뒤 범위 확인 통과) `state: resolved`.
 - 카드: 2번 해도 안 풀리면, 풀려면 부품 변경·확정 파일 수정·요청 취소·규칙 예외가 필요하면, 또는 헛돌기(같은 root 아래 같은 주제의 요청이 입력만 바뀌어 3번째 올라옴)면 조치 없이. `main.step` 결과 `status: needs_approval`, `approvals`에 `{id: incident-<I번호>, question: "<대상 요청 번호> / 진단: … / 한 조치와 결과: … / 사용자가 할 일", options: [처리했음, 이 단계 보류]}`. 사건 `state: carded`, 단계 `state: failed`.
@@ -113,7 +113,7 @@ events_done: 17           # 여기까지 본 events.jsonl 줄 수 = bus.py inbox
 - 새 수치를 계산하지 않는다. 담당 자료끼리 어긋나면 고치지 않고 "어긋남"으로 적는다.
 
 ## watch.diagnose
-`watch.diagnose`·`watch.review` 공통: 다른 에이전트를 멈추거나 메시지를 보내지도 않는다. 멈춤은 사용자가 카드에 답하면 실행기가 한다. 이 두 주제에서는 `watch.py` 밖의 게시판 명령(`retry`·`note`·`post`·`answer`·`start`)을 쓰지 않는다.
+`watch.diagnose`·`watch.review` 공통: 다른 에이전트를 멈추거나 메시지를 보내지도 않는다. 멈춤은 사용자가 카드에 답하면 실행기가 한다. 이 두 주제에서는 `watch.py` 밖의 게시판 명령(`retry`·`note`·`post`·`answer`·`start`)을 쓰지 않는다. 써도 게시판이 거부한다(`BUS_TOPIC`이 `watch.*`이면 상태를 바꾸는 `bus.py` 명령은 종료 코드 2).
 
 1. 입력 `delay_*.json`(`watch_delay`)을 읽는다. 대상 요청 번호와 지연 사유가 있다.
 2. `python scripts/watch.py tail <대상> --project-dir <P>`. 요청 자신의 세션 기록만 보고 하위 에이전트 기록(`subagents/`)은 보지 않는다.

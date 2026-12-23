@@ -31,12 +31,14 @@ def load_plan(project):
 
 
 def pending(project, plan):
-    """(events.jsonl 전체 줄 수, events_done 뒤의 줄 중 메인이 볼 사건)."""
+    """(events.jsonl의 완성된 줄 수, events_done 뒤의 줄 중 메인이 볼 사건). 사건의 line = 1부터 센 줄 번호."""
     path = bus_core.bus_dir(project) / "events.jsonl"
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    # 개행으로 끝난 줄만 센다: 실행기가 쓰는 도중인 마지막 줄을 upto에 넣으면 그 사건을 영영 못 본다
+    lines = path.read_text(encoding="utf-8").split("\n")[:-1] if path.exists() else []
     reqs = {r["req_id"]: r for r in bus_core.list_requests(project)}
     out = []
-    for line in lines[int(plan.get("events_done") or 0):]:
+    start = int(plan.get("events_done") or 0)
+    for n, line in enumerate(lines[start:], start + 1):
         try:
             e = json.loads(line)
         except ValueError:
@@ -47,13 +49,13 @@ def pending(project, plan):
         if e["req_id"] == e["root"] and e["to_status"] in CLOSED:
             kind = "closed"
         elif (e["to_status"] == "needs_approval" and e["from_status"] == "running"
-              and (reqs.get(e["req_id"], {}).get("card") or {}).get("kind") == "limit"):
+              and bus_flow.main_may_continue(reqs.get(e["req_id"], {}).get("card"), root)):
             kind = "limit"
         elif root["topic"].startswith("gate.") and e["agent"] == "user":
             kind = "gate"
         else:
             continue
-        out.append({**e, "kind": kind})
+        out.append({**e, "kind": kind, "line": n})
     return len(lines), out
 
 
@@ -68,12 +70,12 @@ def wake(project, reg, agents=None, agents_dir=bus_flow.AGENTS_DIR):
     _, events = pending(project, plan)
     if not events:
         return None
-    goal = f"계획: {PLAN} | 사건 {len(events)}건: " + "; ".join(f"{e['req_id']} {e['topic']} {e['kind']}" for e in events[:10])
+    goal = f"계획: {PLAN} | 사건 {len(events)}건: " + "; ".join(f"{e['req_id']}#{e['line']} {e['topic']} {e['kind']}" for e in events[:10])
     if len(events) > 10:
         goal += f" 외 {len(events) - 10}건"
     steps = [r for r in bus_core.list_requests(project) if r["topic"] == "main.step"]
     last = max(steps, key=lambda r: (r["created"], r["req_id"]), default=None)
-    if last and last["goal"] == goal:  # 같은 사건으로 끝난 step을 tick마다 다시 올리지 않게 (사건이 바뀌면 goal이 달라진다)
+    if last and last["goal"] == goal:  # 같은 사건으로 끝난 step을 tick마다 다시 올리지 않게 (줄 번호가 있어 같은 root의 새 사건이면 goal이 달라진다)
         return None
     req, _ = bus_flow._post(project, reg, "main.step", "bus", [], goal,
                             agents=agents, agents_dir=agents_dir)

@@ -194,21 +194,83 @@ class WakeTest(BusTestBase):
         self.assertIsInstance(got["upto"], int)
         self.assertEqual([e["kind"] for e in got["events"]], ["closed"])
 
+    def test_retried_root_reclosed_wakes_again(self):  # C1: retry 뒤 같은 root가 다시 닫히면 새 사건
+        self.plan()
+        root = self.post("sch.revise", self.SHEET, frm="main")
+        self._finish(root, "failed")
+        step = self._wake()
+        upto = bus_main.pending(self.p, bus_main.load_plan(self.p))[0]
+        self._finish(root, "open")  # 메인이 retry: 다시 열림 → 실행 → done
+        self._finish(root, "running")
+        self.plan(events_done=upto)
+        self._finish(step)
+        self._finish(root, "done")
+        second = self._wake()
+        self.assertIsNotNone(second)
+        self.assertNotEqual(second["goal"], step["goal"])
+        self.assertIn(f"{root['req_id']}#", second["goal"])
+
+    def test_partial_last_line_not_counted(self):  # I1: 쓰는 중인 마지막 줄은 upto에도 events에도 없다
+        self.plan()
+        self._main_root_closed()
+        upto, events = bus_main.pending(self.p, bus_main.load_plan(self.p))
+        path = bus_core.bus_dir(self.p) / "events.jsonl"
+        line = json.dumps({**events[-1], "to_status": "failed"}, ensure_ascii=False)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line)  # 개행 없음: 실행기가 쓰는 도중
+        self.assertEqual(bus_main.pending(self.p, bus_main.load_plan(self.p)), (upto, events))
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("\n")
+        self.assertEqual(bus_main.pending(self.p, bus_main.load_plan(self.p))[0], upto + 1)
+
+    def test_depth_limit_card_is_not_event(self):  # C2: 메인이 답할 수 없는 한도 카드는 사건이 아니다
+        self.reg["limits"]["depth"] = 0
+        self.script({"sch.netlist": [self.waiting_on("parts.verify")]})
+        parent = self.post("sch.netlist", [self.SPEC, self.IFACE], frm="main")
+        self.run_idle()
+        self.assertEqual(self.get(parent)["card"]["kind"], "limit")
+        self.assertNotIn("limit", [e["kind"] for e in bus_main.pending(self.p, {})[1]])
+
 
 
 class MainAnswerTest(BusTestBase):
     """메인(BUS_AGENT=main)의 카드 답은 왕복 한도 카드의 '계속'만 받는다 (D10)."""
 
-    def limit_card(self):  # test_bus.test_round_trip_needs_approval과 같은 준비
+    def limit_card(self, frm="main"):  # test_bus.test_round_trip_needs_approval과 같은 준비
         runs = []
         for i in range(4):
             (self.p / f"후보 {i}.yaml").write_text(str(i), encoding="utf-8")
             runs.append(self.waiting_on("parts.verify", [self.SPEC, {"kind": "file", "path": f"후보 {i}.yaml"}]))
         self.script({"sch.netlist": runs, "parts.verify": [{"status": "done"}]})
-        req = self.post("sch.netlist", [self.SPEC, self.IFACE])
+        req = self.post("sch.netlist", [self.SPEC, self.IFACE], frm=frm)
         self.run_idle()
         self.assertEqual(self.get(req)["card"]["kind"], "limit")
         return req
+
+    def assert_main_refused(self, req, choice="계속"):
+        before = self.get(req)
+        with self.assertRaisesRegex(ValueError, "메인은 왕복 한도 카드의 '계속'만"):
+            self.flow.answer(self.p, req["req_id"], [choice], by="main")
+        self.assertEqual(self.get(req), before)
+
+    def test_main_cannot_continue_user_root_limit_card(self):  # C2: 사용자가 올린 root
+        self.assert_main_refused(self.limit_card(frm="user"))
+
+    def test_main_cannot_continue_depth_card(self):  # C2: 깊이 초과는 사용자 판단
+        self.reg["limits"]["depth"] = 0
+        self.script({"sch.netlist": [self.waiting_on("parts.verify")]})
+        req = self.post("sch.netlist", [self.SPEC, self.IFACE], frm="main")
+        self.run_idle()
+        self.assertEqual(self.get(req)["card"]["kind"], "limit")
+        self.assert_main_refused(req)
+
+    def test_main_cannot_continue_card_without_why(self):  # C2: 고치기 전에 만든 카드는 메인이 답하지 않는다
+        req = self.limit_card()
+        with bus_core.state_lock(self.p):
+            r = self.get(req)
+            r["card"].pop("why", None)
+            bus_core.save(self.p, r)
+        self.assert_main_refused(req)
 
     def approval_card(self):
         self.script({"parts.verify": [{"status": "needs_approval",
@@ -253,6 +315,24 @@ class MainAnswerTest(BusTestBase):
                 __import__("os").environ["BUS_AGENT"] = old
         self.assertEqual(rc, 2)
         self.assertEqual(self.get(req)["status"], "needs_approval")
+
+    def bus_cli(self, topic, *argv):
+        import unittest.mock
+        import bus
+        with unittest.mock.patch.dict("os.environ", {"BUS_TOPIC": topic}):
+            return bus.main([*argv, "--project-dir", str(self.p), "--agents-dir", str(self.agents_dir)])
+
+    def test_watch_session_cannot_change_bus(self):  # I2: watch.* 세션은 상태를 바꾸는 명령을 쓸 수 없다
+        req = self.approval_card()
+        before = bus_core.list_requests(self.p)
+        post = ["post", "--topic", "parts.verify", "--from", "main", "--input", "spec=00-Spec/spec.yaml", "--goal", "x"]
+        self.assertEqual(self.bus_cli("watch.diagnose", *post), 2)
+        self.assertEqual(self.bus_cli("watch.review", "retry", req["req_id"], "--note", "x"), 2)
+        self.assertEqual(self.bus_cli("watch.diagnose", "answer", req["req_id"], "1"), 2)
+        self.assertEqual(bus_core.list_requests(self.p), before)
+        self.assertEqual(self.bus_cli("watch.diagnose", "status"), 0)  # 읽기는 된다
+        self.assertEqual(self.bus_cli("main.step", *post), 0)  # 다른 주제는 영향 없음
+        self.assertEqual(len(bus_core.list_requests(self.p)), len(before) + 1)
 
 
 class CostTest(unittest.TestCase):
@@ -319,6 +399,14 @@ class CostTest(unittest.TestCase):
     def test_spent_without_plan_counts_all(self):
         out = self.cost_cli("a")
         self.assertEqual((out["spent_usd"], out["since"]), (15.5, None))
+
+    def test_bad_budget_reports_error(self):  # I3: 메인이 잘못 쓴 budget에도 죽지 않고 전체 누계 + error
+        (self.a / "98-Bus/main").mkdir()
+        for budget in ("{approved_at: '2026-12-23 10:00 KST'}", "null", "'300'"):
+            (self.a / bus_main.PLAN).write_text(f"budget: {budget}\n", encoding="utf-8")
+            out = self.cost_cli("a")
+            self.assertEqual((out["spent_usd"], out["since"]), (15.5, None), budget)
+            self.assertIn("budget", out["error"])
 
     def test_open_root_not_counted(self):
         self.assertNotIn(9.0, [x for v in bus_main.stage_costs(self.root, self.reg).values() for x in v])

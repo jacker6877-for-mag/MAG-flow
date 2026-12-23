@@ -479,7 +479,14 @@
      - 한 일: ① 작업 1 `bus.py start --from·--goal`, 게이트 `보류` 기록, `gate_final` (37fc6af) ② 작업 2 깨우기 `bus_main.wake`·`bus.py inbox`·주제 `main.start`·`main.step` (8640596, c954902, 3091d2b) ③ 작업 3 메인의 답은 왕복 한도 카드의 `계속`만 (da9a195) ④ 작업 4 `bus.py cost` (c148e19) ⑤ 작업 5 메인 정의 `.claude/agents/main.md`·등록, `watch.*` 담당 → `main` (48f44ba, 7f02a5e) ⑥ 작업 6 문서: `shared/bus/bus.md` "메인 감독" 절, `CLAUDE.md` 구조 문단, `docs/architecture.md`, README·dashboard README의 실행 목록 안내 `watch` → `main`, `watch.py` 알림 문구, 설계·계획 문서의 `main_plan` 입력 정정, 이 기록.
      - 구현 중 내린 판정: ① `main.step`은 입력을 싣지 않고(`needs: []`) 계획 경로는 goal에 둔다 — plan.yaml을 메인이 고칠 때마다 입력 해시가 바뀌어 "입력이 바뀜"으로 `blocked`되기 때문(설계 6.2에 기록) ② 같은 사건 목록(goal이 같음)으로 끝난 가장 최근 `main.step`이 있으면 실행기는 다시 올리지 않는다(5초마다 opus 실행이 반복되는 것을 막음) ③ 사건 카드·예산 카드는 `main.step` 결과의 `needs_approval`이라 카드가 열려 있는 동안 새 `main.step`이 안 올라온다 ④ 실행기는 `_launch_ready` 뒤에 메인을 깨운다(깨우기 오류가 실행을 막지 않게).
      - 사용자 승인 대기: ① `watch` 에이전트 제거 — `git mv .claude/agents/watch.md _trash/261223_watch.md`와 `agents.yaml`의 `watch:` 항목 삭제(지금은 둘 다 남아 있고 쓰이지 않음) ② `main-core` push·PR·`master` 병합 ③ 작업 7: 실제 `claude -p` 실행 1회(예상 비용을 보여 주고 승인받은 뒤).
-     - 다음 할 일: 브랜치 전체 검토 → 작업 7(승인 뒤) → 사용자 확인 뒤 `master` 병합(병합 뒤 주 체크아웃을 `master`로 돌리고 여기에 병합 사실을 적는다).
+     - **브랜치 전체 검토 수정 (2026-12-23, 보고서 `.superpowers/sdd/2026-12-23-main-agent/final-review.md`, 커밋 "게시판: 전체 검토 수정 — …"):**
+       ① C1 `main.step` goal의 사건 항목에 `events.jsonl` 줄 번호(`<req_id>#<줄> <topic> <kind>`, `inbox`의 `line`) — `retry`한 root가 다시 닫히면 메인이 다시 깬다
+       ② C2 메인의 `계속`은 카드에 저장한 `why`가 `왕복 3회 초과`이고 root의 `from`이 `main`일 때만(`bus_flow.main_may_continue`), `inbox`의 `limit` 사건도 같은 조건. `why` 없는 옛 카드는 사용자 몫
+       ③ I1 `inbox`·`wake`는 개행으로 끝난 줄만 센다(쓰는 도중인 마지막 줄을 `upto`에 넣지 않음)
+       ④ I2 `BUS_TOPIC`이 `watch.*`이면 `bus.py`의 상태를 바꾸는 명령(`post`·`run`·`start`·`answer`·`retry`·`revise`·`note`·`provide`·`cancel`)을 종료 코드 2로 거부
+       ⑤ I3 `bus.py cost`는 `budget`이 맵이 아니거나 `approved_at` 형식이 틀리면 `since: null`·전체 누계·`error`로 종료 코드 0
+       ⑥ M6 `main.md`의 사건 정의를 코드(root가 닫힐 때만)에 맞춤. 문서: `bus.md`·`main.md`·설계·계획 문서
+     - 다음 할 일: 브랜치 전체 검토 수정의 재검토 → 작업 7(승인 뒤) → 사용자 확인 뒤 `master` 병합(병합 뒤 주 체크아웃을 `master`로 돌리고 여기에 병합 사실을 적는다).
      - 알려진 한계: ① `main.step`이 실패했거나 `events_done`을 못 올리면 새 사건이 생길 때까지 다시 시도되지 않고 알림도 없다(`failed`·`blocked`면 `bus.py retry <req_id>`로 같은 세션을 다시 연다, 세션이 있을 때만) ② 사건·예산 카드가 열려 있는 동안 다른 단계의 완료 확인·다음 단계 시작이 멈춘다(돌고 있는 하위 에이전트는 계속 돈다) ③ `scripts/test_check_spec_contract.py`는 기준 zip(`projects/test-product/…`, git 밖)이 없는 체크아웃에서는 돌지 않는다 ④ 메인 자신의 비용은 첫 실제 실행에서 잰다.
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다
 4. 체크리스트에서 보류한 항목(IP 시험 조건, EVT/DVT/PVT, 안전 요구, 수명·신뢰성, 보안, 유해물질)은 사용하다 필요하면 추가 (사용자 결정 2026-11-28)

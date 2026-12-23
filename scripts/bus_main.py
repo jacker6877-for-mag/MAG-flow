@@ -17,6 +17,9 @@ STAGE_TOPICS = {"parts_1": ["parts.select"], "interface": ["mech.interface"], "s
                 "mech_fit": ["mech.fit"]}
 
 
+_LOGGED = set()
+
+
 def load_plan(project):
     """메인 장부. 없거나 깨졌거나 맵이 아니면 None (깨졌으면 bus.log에 한 줄)."""
     path = Path(project) / PLAN
@@ -25,9 +28,24 @@ def load_plan(project):
     except FileNotFoundError:
         return None
     except (OSError, yaml.YAMLError) as e:  # 메인이 쓰는 도중일 수 있다: 이번 tick만 건너뛴다
-        bus_flow._log(project, f"plan.yaml 읽기 실패, 깨우기 건너뜀: {e!r}")
+        key = (str(path), path.stat().st_mtime_ns if path.exists() else 0)
+        if key not in _LOGGED:  # 같은 파일 상태로는 한 번만 (tick마다 찍으면 bus.log가 덮인다)
+            _LOGGED.add(key)
+            bus_flow._log(project, f"plan.yaml 읽기 실패, 깨우기 건너뜀: {e}")
         return None
     return plan if isinstance(plan, dict) else None
+
+
+def plan_error(project):
+    """plan.yaml이 있는데 YAML로 읽히지 않거나 맵이 아니면 그 까닭(한 줄), 아니면 None. 메인이 쓴 뒤 스스로 확인하는 데 쓴다."""
+    path = Path(project) / PLAN
+    try:
+        plan = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, yaml.YAMLError) as e:
+        return "plan.yaml을 읽을 수 없음: " + " ".join(str(e).split())
+    return None if isinstance(plan, dict) else "plan.yaml이 맵이 아님"
 
 
 def pending(project, plan):

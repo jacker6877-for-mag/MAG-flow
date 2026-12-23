@@ -486,7 +486,8 @@
        ④ I2 `BUS_TOPIC`이 `watch.*`이면 `bus.py`의 상태를 바꾸는 명령(`post`·`run`·`start`·`answer`·`retry`·`revise`·`note`·`provide`·`cancel`)을 종료 코드 2로 거부
        ⑤ I3 `bus.py cost`는 `budget`이 맵이 아니거나 `approved_at` 형식이 틀리면 `since: null`·전체 누계·`error`로 종료 코드 0
        ⑥ M6 `main.md`의 사건 정의를 코드(root가 닫힐 때만)에 맞춤. 문서: `bus.md`·`main.md`·설계·계획 문서
-     - 다음 할 일: 브랜치 전체 검토 수정의 재검토 → 작업 7(승인 뒤) → 사용자 확인 뒤 `master` 병합(병합 뒤 주 체크아웃을 `master`로 돌리고 여기에 병합 사실을 적는다).
+     - **작업 7 실제 실행 1회 (2026-12-23, 사용자 승인 "동작해", 평가 `docs/evaluations/2026-12-23_main-agent-run.md`):** `projects/main-run/`(interview-test의 spec 사본)에서 `main.start` 1회, 계획 카드까지. $0.78, 2분 25초. 기능 13개(근거 경로 49개 모두 spec에 있음), 단계 11개(`firmware`·`bom`은 `no_owner`). 결함 2건을 고쳤다: ① 메인이 쓴 `plan.yaml`이 YAML 문법 오류(흐름 목록 안의 따옴표 없는 `[0]`)로 읽히지 않음 → `bus.py inbox`·`cost`가 `error`를 내고(`bus_main.plan_error`) `main.md`가 쓴 뒤 확인하게 함 ② 그 오류가 tick마다 `bus.log`에 찍힘(30초 509줄) → 같은 파일 상태로는 한 번만. 전체 검토 수정의 재검토는 통과(지적 6건 해결).
+     - 다음 할 일: ① 고친 `main.md`로 `main.start`를 한 번 더 돌려 `plan.yaml`이 읽히는지 확인(유료, 승인 필요) ② 단계 자동 진행(`main.step`)의 실제 실행(유료, 따로 승인) ③ 승인 카드 문구 줄이기(평가 문서 "남은 것") ④ 사용자 확인 뒤 `master` 병합(병합 뒤 주 체크아웃을 `master`로 돌리고 여기에 병합 사실을 적는다).
      - 알려진 한계: ① `main.step`이 실패했거나 `events_done`을 못 올리면 새 사건이 생길 때까지 다시 시도되지 않고 알림도 없다(`failed`·`blocked`면 `bus.py retry <req_id>`로 같은 세션을 다시 연다, 세션이 있을 때만) ② 사건·예산 카드가 열려 있는 동안 다른 단계의 완료 확인·다음 단계 시작이 멈춘다(돌고 있는 하위 에이전트는 계속 돈다) ③ `scripts/test_check_spec_contract.py`는 기준 zip(`projects/test-product/…`, git 밖)이 없는 체크아웃에서는 돌지 않는다 ④ 메인 자신의 비용은 첫 실제 실행에서 잰다.
 3. ~~`git init`~~ — 완료 (2026-11-29, 커밋 e6519d0). `projects/`·`_backup/`·`_trash/`는 git에서 제외(.gitignore)되어 기존 백업 폴더 규칙은 그대로 쓴다
 4. 체크리스트에서 보류한 항목(IP 시험 조건, EVT/DVT/PVT, 안전 요구, 수명·신뢰성, 보안, 유해물질)은 사용하다 필요하면 추가 (사용자 결정 2026-11-28)

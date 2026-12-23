@@ -187,11 +187,14 @@ def cmd_cancel(a, project, reg):
 def cmd_inbox(a, project, reg):
     plan = bus_main.load_plan(project) or {}
     upto, events = bus_main.pending(project, plan)
-    print(json.dumps({"upto": upto, "events": events}, ensure_ascii=False))
+    out = {"upto": upto, "events": events}
+    if bus_main.plan_error(project):  # 깨진 plan은 events_done 0으로 읽힌다: 메인이 알아채게 알린다
+        out["error"] = bus_main.plan_error(project)
+    print(json.dumps(out, ensure_ascii=False))
 
 
 def cmd_cost(a, project, reg):
-    plan, since, error = bus_main.load_plan(project) or {}, None, None
+    plan, since, error = bus_main.load_plan(project) or {}, None, bus_main.plan_error(project)
     budget = plan.get("budget")
     if isinstance(budget, dict):
         since = str(budget["approved_at"]) if budget.get("approved_at") else None

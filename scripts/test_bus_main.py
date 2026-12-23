@@ -451,5 +451,31 @@ class RegistryMainTest(unittest.TestCase):
             self.assertIn(needle, text)
 
 
+class PlanErrorTest(unittest.TestCase):
+    """메인이 쓴 plan.yaml이 YAML로 읽히지 않을 때 (2026-12-23 실제 실행: 흐름 목록 안의 따옴표 없는 [0])."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = Path(self.tmp.name) / "p"
+        bus_core.ensure_dirs(self.p)
+        (self.p / "98-Bus" / "main").mkdir(parents=True)
+        self.plan = self.p / bus_main.PLAN
+
+    def test_broken_plan_reported_and_logged_once(self):
+        self.plan.write_text("status: active\nrefs: [outputs.exposed_parts[0], a]\n", encoding="utf-8")
+        self.assertIn("plan.yaml을 읽을 수 없음", bus_main.plan_error(self.p))
+        for _ in range(5):
+            self.assertIsNone(bus_main.load_plan(self.p))
+        log = (self.p / "98-Bus" / "bus.log").read_text(encoding="utf-8")
+        self.assertEqual(log.count("plan.yaml 읽기 실패"), 1)
+
+    def test_good_or_missing_plan_has_no_error(self):
+        self.assertIsNone(bus_main.plan_error(self.p))
+        self.plan.write_text('status: active\nrefs: ["outputs.exposed_parts[0]", a]\n', encoding="utf-8")
+        self.assertIsNone(bus_main.plan_error(self.p))
+
+
 if __name__ == "__main__":
     unittest.main()

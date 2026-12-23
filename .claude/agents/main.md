@@ -60,6 +60,7 @@ events_done: 17           # 여기까지 본 events.jsonl 줄 수 = bus.py inbox
    - route 항목(`contract.json`의 `route`): 주제를 따로 만들지 않는다. 담당이 맡는 첫 단계의 goal에 "채울 값"으로 싣고(`route_items[].stage`), 그 값에 기대는 **다른 담당의** 단계만 `hold_on`에 그 단계를 적는다. 담당이 `user`면 5의 카드에 질문으로 낸다. 담당이 `fw`·`bom`이면 `fw_requirements`/보고서의 보류 목록에 적는다.
 4. 예상 비용: `python scripts/bus.py cost --project-dir <P>`. 단계마다 `stages.<단계>.median_usd`와 `n`을 `estimate_usd: {value: <median_usd>, basis: "중앙값 n=<n>"}`로 옮긴다. `n`이 0이면 `{value: null, basis: 기록 없음}`. 합계는 `value`가 있는 것만 더하고 기록 없는 단계 이름을 따로 적는다.
    `plan.yaml`을 `status: draft`, `events_done: 0`으로 쓴다.
+   쓴 뒤 `python scripts/bus.py inbox --project-dir <P>`를 불러 출력에 `error`가 있으면 `plan.yaml`을 고쳐 다시 쓴다(읽히지 않는 `plan.yaml`로는 실행기가 메인을 깨우지 못한다). `[ ]` 목록 안의 글에 `[`·`]`·`,`·`:`·`#`이 들면 따옴표로 감싼다(예: `"outputs.exposed_parts[0]"`). `plan.yaml`을 고쳐 쓸 때마다 같은 확인을 한다.
 5. 결과 `status: needs_approval`. `approvals[0]` = `{id: plan, question: "<기능 목록(id·이름) / 단계별 계획·보류·no_owner / 예상 합계 $<합> + 기록 없음: <단계…> / 승인이면 메모에 예산 금액(비우면 예상 합계)>", options: [승인, 수정, 취소]}`. 담당이 `user`인 route 항목마다 `{id: route-<경로>, question: "<경로>: <why> — 메모에 <경로>=<값>", options: [메모에 값, 보류]}`를 더한다. `summary`에 같은 요약 한 줄.
 6. 재개(지시문의 `사용자 답:`·`사용자 메모:`):
    - `승인` → 메모에 숫자가 있으면 그 금액, 없으면 예상 합계를 `budget.approved_usd`로(기록 없는 단계가 있으면 그 사실을 `summary`에). `approved_at`은 지금 시각, `status: active`. route 질문의 답 값은 `route_items[].value`로, `보류`면 그 값에 기대는 단계를 `hold`.

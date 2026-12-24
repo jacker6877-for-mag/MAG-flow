@@ -1,4 +1,4 @@
-# 전달 계약: 기능 명세서 (spec.yaml) — contract_version 5
+# 전달 계약: 기능 명세서 (spec.yaml) — contract_version 6
 
 | 항목 | 내용 |
 |---|---|
@@ -7,7 +7,7 @@
 | 대상 파일 | `projects/<프로젝트>/00-Spec/spec.yaml` (사람용 `spec.md`는 계약 대상 아님) |
 | 필드 규칙 원본 | `shared/contracts/spec.contract.yaml` — **이 문서와 다르면 YAML이 우선** |
 | 검사 | `python scripts/check_spec_contract.py <spec.yaml> [--json out.json]` (종료 코드 0 = 수신 가능, 1 = 되돌림) |
-| 자체 검사 | `python scripts/test_check_spec_contract.py` (15건) |
+| 자체 검사 | `python scripts/test_check_spec_contract.py` (25건) |
 
 ## 1. 언제 검사하나
 - **생산자**: 4단계 승인 요청 **전**에 실행한다. block이 있으면 승인을 묻지 않고 먼저 해결한다.
@@ -31,12 +31,19 @@
 `sensors.list`(센서마다 `range`·`accuracy`·`interval_s` — 부품 선정 기준, 단위 포함), `mcu.family`(미정이면 route→parts),
 `mechanical.size.x_mm·y_mm·z_mm`, `production.pcb_maker`(L1 DFM 기준 공정),
 `pcb.special_signals`(고속·RF·차동, 없으면 `[없음]`)·`pcb.max_internal_V`(절연·안전 규격 판단), `firmware.fault_handling`·`debug_lock`(출하 시 처리),
-`production.parts_policy`(부품 에이전트 판단 기준), `certification.standards`·`mandatory_cert`(판매 제품일 때 — `market`에 "내부용"이 없으면 검사, 미정이면 route→user), 등록부 4개(`user_specified_parts`, `consistency_checks`, `open_items`, `sources`) 키.
+`production.parts_policy`(부품 에이전트 판단 기준), `functions`(기능 목록, 아래 2-1), `certification.standards`·`mandatory_cert`(판매 제품일 때 — `market`에 "내부용"이 없으면 검사, 미정이면 route→user), 등록부 4개(`user_specified_parts`, `consistency_checks`, `open_items`, `sources`) 키.
 
 ### route 필드 (담당)
 `power.rails`→sch, `power.low_power`→parts, `power.per_module_peak_mA`→parts(모듈일 때), `outputs.exposed_parts`→mech,
 `mechanical.concept`→mech, `firmware.features·framework`→fw, `certification.market`→user, `production.layers`→sch, `production.target_cost`→bom(미정 승인 시 allow),
 `power.power_tree`→sch, `pcb.board_outline.source`→mech, `pcb.connectors`→sch, `mechanical.manufacturing.method`·`service`→mech, `firmware.modes`→fw, `verification.acceptance`→main, `verification.production_test`→sch, `verification.calibration`→fw(센서 있을 때), `mechanical.appearance`→mech, `overview.external_docs`→user. (`pcb.deliverables`는 allow)
+
+### 2-1. 기능 목록 `functions[]` (v6)
+사용자가 승인한 **완전한** 기능 목록이다. 메인은 spec에서 기능을 다시 뽑지 않고 이 목록을 그대로 쓴다.
+- 항목: `{function, from: [spec 경로…], needs: [hw|mech|fw…], purpose?, constraints?}`. `needs`로 메인이 단계를 정하고(`hw` 부품·회로·PCB / `mech` 기구 / `fw` 펌웨어), 기구 인터페이스 검사는 `hw`가 있는 기능에만 배치 부품을 요구한다. `purpose`·`constraints`는 부품 방식 카드 입력이다(`rules/parts-methods.md`).
+- 빠짐 검사(block): 기능 원천 항목 — `firmware.features[i]`, `power.charging[i]`, `outputs.indicators[i]`·`display`·`actuators[i]`, `sensors.list[i]`, `comms.wired[i]`·`wireless[i]`, `power.battery`, `firmware.update`, `mechanical.concept` 중 비지 않은 것 — 은 모두 어느 기능의 `from`에 있어야 한다. 여러 원천을 한 기능으로 합쳐도 된다. `from`에는 기능 원천 경로만 쓴다(다른 경로는 block).
+- `power.protection`과 `verification.production_test`는 기능이 아니다(제약·route 항목으로 전달).
+- 초안: `python scripts/check_spec_contract.py <spec.yaml> --functions`.
 
 ## 3. 값 해석 규칙
 1. **추측·조용한 기본값 금지.** 메인과 서브에이전트는 빠진 값을 스스로 채우지 않는다. route Task로 담당에게 넘기거나 사용자에게 묻는다.
@@ -70,13 +77,13 @@
 | v3 | 2026-11-27 | 설계 착수 정보(조사: `docs/research/2026-11-27_hw-design-inputs.md`): 특수 신호·최대 내부 전압, 고장 대응·디버그 출하 처리, 적용 규격·법정 인증 필수. 외곽·커넥터·전원 트리·제조/서비스·모드는 route. `when`에 `!~`(포함 안 함) 추가 |
 | v4 | 2026-11-27 | 검증·양산 준비: 수용 기준·생산 테스트·교정 route (block 추가 없음) |
 | v5 | 2026-11-27 | 부품 정책 필수, 외관 사양·외부 의존 문서 route |
+| v6 | 2026-12-25 | `functions[]` 필수: 승인된 완전한 기능 목록(`function`·`from`·`needs`), 기능 원천 빠짐 검사. 메인은 기능을 다시 뽑지 않는다 (사용자 결정 2026-12-25) |
 
 ## 6. L1 규칙과의 관계
 요구사항 단계에서는 DFM·절대 최대 정격·ERC/DRC를 **검사할 수 없다**(부품·회로 없음). 이 계약을 통과한 spec은 "L1 검증됨"이 아니다.
 메인은 L1 검사를 각 담당 Task의 필수 항목으로 넣는다.
 
 ## 7. 계약 변경 규칙
-- 계약 밖 선택 필드: `functions[]`(`function`·`purpose`·`constraints`)는 부품 방식 카드 입력용이다(`rules/parts-methods.md`). 검사하지 않으며 없어도 되므로 계약 버전을 올리지 않는다.
 - 필드 추가·동작 변경은 `spec.contract.yaml`을 고치고 `contract_version`을 올린다. 생산자(템플릿·스킬)와 소비자(메인)를 **같이** 고친다.
 - 고친 뒤 `test_check_spec_contract.py`를 실행한다.
 

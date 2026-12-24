@@ -43,7 +43,7 @@ description: 새 하드웨어 제품의 요구사항을 인터뷰 방식으로 �
 - `quick`이 아닌 항목 중 `when` 조건이 맞는 것만 대상이다 (예: 모듈형이면 `host_link` 섹션).
 - 우선순위: ① 필수 항목 ② 회로·기구 구조를 바꾸는 항목(입력 전압 범위, 버스 구조, 커넥터 핀 배정, 크기) ③ 나머지.
   ③은 묻지 않고 inferred 기본값으로 채워도 된다.
-- **방식 카드용 기능 정보**: 방식(안테나·마이크 연결·앰프·다이얼 구조 등)은 묻지 않는다. 다만 `rules/parts-methods.md`가 요구하는 기능 정보(무선 거리·안테나 근처 금속, 마이크·소리 용도·음량, 사용 시간·패턴, 누름 다이얼 여부·높이)는 해당 기능이 있을 때 `when` 항목으로 묻고 spec `functions[]`의 `purpose`·`constraints`에 기록한다. 새 단계·질문 호출은 늘리지 않고 2단계 호출 칸에 묶는다.
+- **방식 카드용 기능 정보**: 방식(안테나·마이크 연결·앰프·다이얼 구조 등)은 묻지 않는다. 다만 `rules/parts-methods.md`가 요구하는 기능 정보(무선 거리·안테나 근처 금속, 마이크·소리 용도·음량, 사용 시간·패턴, 누름 다이얼 여부·높이)는 해당 기능이 있을 때 `when` 항목으로 묻고 spec `functions[]`에서 그 기능 항목의 `purpose`·`constraints`에 기록한다. 새 단계·질문 호출은 늘리지 않고 2단계 호출 칸에 묶는다.
 - 답 때문에 새 질문이 생기면 바로 따로 묻지 않고 다음 호출에 묶는다.
 
 **기구 콘셉트 3안** — 크기와 외부 노출 부품 위치가 정해지면 `shared/mech/concept.md` 절차대로 실행한다. 사용자가 기존 기구·배치 파일을 줬으면(0단계) 3안은 건너뛴다.
@@ -77,6 +77,9 @@ description: 새 하드웨어 제품의 요구사항을 인터뷰 방식으로 �
 
 ### 4단계 — 확정 (승인 1회)
 1. 초안 `00-Spec/_temp/T-REQ-001/`에 `spec.yaml`과 `spec.md`(사람용 요약, 1~2쪽)를 완성한다.
+   - **기능 목록(`functions[]`, 계약 v6 필수)**: `python scripts/check_spec_contract.py <초안 spec.yaml> --functions`의 출력을 초안으로 `functions[]`를 쓴다. 메인 감독은 이 목록을 그대로 기능 목록으로 쓰고, `needs`로 단계를 정한다(`hw` 부품·회로 / `mech` 기구 / `fw` 펌웨어).
+     이름(`function`)은 사용자가 알아볼 말로 고쳐도 된다. 같은 기능이 여러 항목에 나오면 한 항목으로 합쳐 `from`에 경로를 모두 적는다(스크립트가 낸 `from` 경로는 하나도 빠지면 안 된다 — 계약 검사가 block). `needs`는 실제에 맞게 고친다: `outputs.exposed_parts`·`mechanical.mounting`에 나오는 부품의 기능에는 `mech`를 더하고, 전용 부품·회로가 필요한 `firmware.features` 항목에는 `hw`를 더한다. 방식 카드용 `purpose`·`constraints`는 해당 기능 항목에 적는다(`checklist.yaml` note의 `functions[무선]`·`functions[battery]` 같은 표기는 이름이 아니라 그 원천 — `comms.wireless[i]`·`power.battery` 등 — 이 `from`에 든 항목을 뜻한다). `from`에는 스크립트가 낸 경로만 쓴다. 보호 회로(`power.protection`)는 기능이 아니라 제약이라 넣지 않는다.
+     `spec.md`에 기능 목록 표(기능·`needs`·근거 경로)를 넣어 3번 승인에서 함께 확인받는다.
    - 전달 계약 검사: `python scripts/check_spec_contract.py <초안 spec.yaml>` (규칙: `shared/contracts/spec.md`).
      초안이라 생기는 `meta.status`·`meta.approved` block 2건만 허용하고, 다른 block은 승인을 묻기 전에 해결한다. route·inferred 목록은 요약에 넣는다.
 2. 승인을 묻기 **전에** 반드시 아래를 사용자에게 보여준다.

@@ -89,6 +89,14 @@ Codex가 낸 규칙의 구멍과 조치:
 - (치명) 보호·생산 시험·"없음"까지 기능으로 올린다, 제약과 기능을 나눠야 한다 → "없음"만 반영. 보호 항목을 기능으로 두는 것은 유지했다(작성자 판단: 범위 확인이 항목별로 되게 하려는 것이고, 사용자가 승인한 방향 "항목 하나가 기능 하나"다). 틀리면 `power.protection`을 `constraints`로 옮긴다.
 - (중요) spec `functions[]`는 계약상 부품 방식 카드 입력용 선택 필드인데 메인이 기능 원천으로 쓴다 → 유지하되 "일부만 있을 수 있으니 ②~⑧도 한다"로 적었다. 요구사항 단계가 완전한 `functions[]`를 내도록 바꾸는 것은 요구사항 에이전트 쪽 일이라 여기서 하지 않았다(HANDOFF 다음 할 일).
 
+## 기능 목록을 요구사항 단계로 (2026-12-25, 사용자 결정)
+- 결정: ① 보호 항목은 기능이 아니라 제약 ② 요구사항 에이전트가 완전한 `functions[]`를 낸다 ③ `main-core` push·PR·병합.
+- 한 일: spec 계약 v6(`functions[]` 필수, `function`·`from`·`needs`, 기능 원천 빠짐 검사, `--functions` 초안), 요구사항 스킬 4단계, `main.md`(기능을 다시 뽑지 않고 그대로 옮김, 단계는 `needs`로), `check_interface.py`(`hw`가 있는 기능만 배치 부품 요구).
+- `interview-test` spec의 초안은 17개다(5차의 22개에서 보호 4개·생산 시험 1개가 빠짐).
+- 확인: `test_check_spec_contract.py` 25건, `test_check_interface`·`test_bus_main` 73건, `test_bus`·`test_watch` 363건, 대시보드 29건 OK. 실제 `main.start` 실행은 하지 않았다(유료).
+- Codex 검토(변경분, 읽기 전용) 지적 7건 반영: `functions`가 목록이 아니거나 `from`·`needs`가 비었거나 `from`에 원천이 아닌 경로가 있으면 block, `{value: […]}` 꼴 원천 풀기, `spec_refs`는 `from` 그대로(메인이 경로를 고르지 않음), 템플릿 구형 예시 정리, 체크리스트의 `functions[이름]` 표기 뜻을 스킬에 명시.
+- 앞 절의 Codex 지적 중 "보호를 제약으로", "`functions[]` 계약과의 충돌"은 이 변경으로 해소됐다.
+
 ## 남은 것 (고치지 않음)
 - `plan.yaml` 형식 검사 스크립트는 여전히 없다(설계 9장에서 미룸). 지금은 YAML 문법만 잡는다. 필드 이름·상태 값이 틀린 것은 못 잡는다.
 - 기능 22개는 겹치는 것이 있다(예: `firmware.features`의 상태 표시와 `outputs.indicators`의 LED·스피커). 단계 goal의 기능 목록이 길다(`parts_1` 17개 안팎).

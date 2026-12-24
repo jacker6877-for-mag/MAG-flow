@@ -198,12 +198,12 @@ class T(unittest.TestCase):
 
     def test_functions_coverage(self):  # 기능마다 배치된 부품
         (self.root / "00-Spec").mkdir()
-        (self.root / "00-Spec" / "spec.yaml").write_text(yaml.safe_dump({"functions": [{"function": "충전"}, {"function": "입력"}]},
+        (self.root / "00-Spec" / "spec.yaml").write_text(yaml.safe_dump({"functions": [{"function": "충전"}, {"function": "입력"}, {"function": "OTA", "needs": ["fw"]}]},
                                                                       allow_unicode=True), encoding="utf-8")
         self.iface["functions"] = [{"function": "충전", "refs": ["J1"]}, {"function": "입력", "refs": ["SW9"]}]
         e = self.run_check()[0]
         self.assertIn("functions/입력: fixed_parts에 없는 ref SW9", e)
-        self.assertFalse(any(m.startswith("functions/충전") for m in e))
+        self.assertFalse(any(m.startswith(("functions/충전", "functions/OTA")) for m in e))  # needs에 hw가 없으면 검사 안 함
         del self.iface["functions"]
         self.assertIn("functions/충전: 배치된 부품 없음 (interface.yaml functions[{function, refs}])", self.run_check()[0])
 

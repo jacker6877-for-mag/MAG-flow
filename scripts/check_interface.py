@@ -302,10 +302,11 @@ def check(iface, root):
 
 def _check_functions(iface, root, errs):
     """요구사항 기능마다 배치된 부품이 있어야 한다 (2026-12-08 원칙: 기능에 해당하는 모든 부품이 PCB에 실장).
-    spec functions[]가 있으면 interface.yaml functions[{function, refs}]의 refs가 모두 fixed_parts에 있어야 한다."""
+    spec functions[] 중 needs에 hw가 있는(또는 needs가 없는) 기능은 interface.yaml functions[{function, refs}]의 refs가 모두 fixed_parts에 있어야 한다."""
     spec = Path(root) / "00-Spec" / "spec.yaml"
     try:
-        want = [f.get("function") for f in (load(spec).get("functions") or []) if isinstance(f, dict)] if spec.is_file() else []
+        want = [f.get("function") for f in (load(spec).get("functions") or [])
+                if isinstance(f, dict) and "hw" in (f.get("needs") or ["hw"])] if spec.is_file() else []
     except (yaml.YAMLError, OSError, AttributeError):
         return errs.append("functions: spec.yaml 읽기 실패")
     if not want:

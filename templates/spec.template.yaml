@@ -5,7 +5,7 @@
 meta:
   project: ""
   version: 1
-  contract_version: 5      # 전달 계약 버전 (shared/contracts/spec.md)
+  contract_version: 6      # 전달 계약 버전 (shared/contracts/spec.md)
   status: draft            # draft | approved
   created: ""              # YYYY-MM-DD
   approved: ""
@@ -136,10 +136,12 @@ production:
   target_cost: ""
   deadline: ""
 
-functions: []              # 선택. 방식 카드 입력 (rules/parts-methods.md '필요한 정보'). 계약 검사 대상 아님
-#  - {function: 무선, purpose: "", constraints: {range_m: null, metal_near_antenna: "", case_material: ""}, source: user}
-#  - {function: 음성 입력, purpose: 웨이크워드|녹음|통화}  /  {function: 소리 출력, purpose: 알림음|음성|음악, constraints: {loudness: ""}}
-#  - {function: 배터리, constraints: {runtime_h: null, usage_pattern: ""}}  /  {function: 누름 다이얼, constraints: {push: true, max_height_mm: null}}
+functions: []              # 필수(계약 v6). 사용자가 승인한 완전한 기능 목록 — 메인이 그대로 쓴다. 초안: check_spec_contract.py <spec> --functions
+#  - {function: WiFi, from: ["comms.wireless[0]"], needs: [hw, fw], purpose: "", constraints: {range_m: null}, source: user}
+#    from = 이 기능이 나온 spec 경로(기능 원천 항목은 모두 어느 from에 실려야 한다). needs = hw(부품·회로) | mech(기구) | fw(펌웨어)
+#    purpose·constraints = 방식 카드 입력 (rules/parts-methods.md '필요한 정보'), 해당 기능에만:
+#    무선: constraints {range_m, metal_near_antenna, case_material} / 마이크: purpose 웨이크워드|녹음|통화 / 소리 출력: purpose 알림음|음성|음악, constraints {loudness}
+#    배터리: constraints {runtime_h, usage_pattern} / 누름 다이얼: constraints {push, max_height_mm}
 
 user_specified_parts: []   # 사용자가 직접 지정한 부품만 (에이전트가 선정하지 않음)
 #  - {function: 전원 ORing, part: TPS259470A, reason: ""}

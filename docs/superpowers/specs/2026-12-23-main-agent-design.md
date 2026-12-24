@@ -195,7 +195,7 @@ events_done: 17           # 여기까지 본 events.jsonl 줄 수
 ### 6.4 `main.start` 순서
 
 1. `python scripts/check_spec_contract.py <spec> --json 98-Bus/main/contract.json`. 종료 코드 1(block·모순)이면 분배하지 않고 `blocked`로 끝낸다. 결과에 빠진 경로 목록과 "요구사항 인터뷰로 되돌림"을 적는다. 사용자가 올린 root라 기존 확인 카드가 뜬다.
-2. 기능 추출. spec에 `functions[]`가 있으면 그것이 원본이다. 없으면 spec 본문(개요·입출력·센서·통신·전원·펌웨어 기능)에서 뽑고, 항목마다 근거 경로(`spec_refs`)를 적는다. 근거 없는 기능은 만들지 않는다. `source: inferred` 값에서 나온 기능은 `inferred: true`로 표시해 담당의 확인 항목으로 넘긴다.
+2. 기능 추출. spec에 `functions[]`가 있으면 그것이 원본이다. 없으면 spec 본문(개요·입출력·센서·통신·전원·펌웨어 기능)에서 뽑고, 항목마다 근거 경로(`spec_refs`)를 적는다. 근거 없는 기능은 만들지 않는다. `source: inferred` 값에서 나온 기능은 `inferred: true`로 표시해 담당의 확인 항목으로 넘긴다. (2026-12-24 정정: 실행마다 목록이 달라져 원천 목록 방식으로 바꿨다. 기준은 `.claude/agents/main.md` `main.start` 2번.)
 3. 단계 계획. `pipeline.yaml`의 단계마다 맡을 기능, 확인 항목(계약의 `warn`, `open_items`, `inferred`, L1 검사 필수), 보류 조건(route)을 정한다. 담당의 에이전트 정의(`.claude/agents/<owner>.md`)가 없으면 `no_owner`.
    - route 항목(작성자 판단 — 계약의 "미정 해결 Task"를 이렇게 푼다): 따로 주제를 만들지 않는다. 담당이 그 값을 정하는 단계의 goal에 "채울 값"으로 싣는다(예: `power.rails` → `schematic`, `power.low_power` → `parts_1`). 그 값에 기대는 **다른 담당의** 단계만 그 단계가 끝날 때까지 보류한다. 담당이 `user`면 계획 승인 카드의 질문으로 낸다. 담당이 `fw`·`bom`이면 D6대로 보류 목록에 적는다. 기존 에이전트 정의를 고치지 않기 위해서다.
 4. 예상 비용. 단계별 과거 비용의 중앙값을 스크립트 출력으로 읽는다. 기록은 `projects/` 아래 모든 프로젝트의 `events.jsonl`(`cost_usd`)에서 모으고, 단계 하나의 비용은 그 root와 아래 하위 요청을 모두 합친 값이다(작성자 판단). 그래도 기록이 없는 단계는 숫자를 지어내지 않고 "기록 없음"으로 둔다.

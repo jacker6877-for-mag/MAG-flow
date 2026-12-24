@@ -33,7 +33,8 @@ functions:                # 기능 목록 (D2)
     function: 음성 재생
     purpose: ...
     constraints: [...]
-    spec_refs: [outputs.audio, power.rails]   # 근거 spec 경로
+    source: "firmware.features[0]"   # 이 기능을 만든 원천 항목 (main.start 2)
+    spec_refs: ["firmware.features[0]", outputs.audio, power.rails]   # 근거 spec 경로, 첫 항목 = source
     inferred: false       # source: inferred 값에서 나왔으면 true
     stages: [parts_1, schematic, pcb, mech_detail]
 stages:                   # pipeline.yaml의 단계·게이트 전부
@@ -45,6 +46,8 @@ stages:                   # pipeline.yaml의 단계·게이트 전부
     estimate_usd: {value: 12, basis: "중앙값 n=4"}   # n이 0이면 {value: null, basis: 기록 없음}
     root: R-...           # 시작한 뒤
     check: {artifacts: ok, l1: ok, functions: {F01: ok, F02: missing}, l2: ok}   # 범위 확인 뒤
+constraints: [{path: production.layers, stages: [pcb]}]   # 기능이 아닌 제약과 지킬 단계
+unassigned: []            # 어디에도 싣지 못한 spec 항목 {path, why}
 route_items: [{path: power.rails, owner: sch, stage: schematic, holds: [pcb], value: null}]   # value는 담당이 user일 때 사용자 답
 incidents:
   - {id: I01, target: R-..., stage: parts_1, kind: blocked, attempts: [{at: ..., action: "retry --note ...", result: ...}], state: open}   # state: open | resolved | carded
@@ -55,13 +58,20 @@ events_done: 17           # 여기까지 본 events.jsonl 줄 수 = bus.py inbox
 ## main.start
 입력 `spec` = `00-Spec/spec.yaml`. 사용자가 올린 요청이다.
 1. 계약 검사: `python scripts/check_spec_contract.py <P>/00-Spec/spec.yaml --json <M>/contract.json`. 종료 코드 1(block·모순)이면 분배하지 않는다: `status: blocked`, `missing: [{kind: spec_contract, why: "<block 항목의 path 목록> — 요구사항 인터뷰로 되돌림"}]`로 끝낸다.
-2. 기능 추출: spec에 `functions[]`가 있으면 그것이 원본이다. 없으면 spec 본문(개요·입출력·센서·통신·전원·펌웨어 기능)에서 뽑고 항목마다 `spec_refs`를 적는다. 근거 없는 기능은 만들지 않는다. `inferred` 값에서 나온 기능은 `inferred: true`, 그 단계의 확인 항목에 넣는다.
+2. 기능 추출: 기능 하나 = 아래 원천 목록의 항목 하나다. **합치지도 나누지도 않고**, 비어 있지 않은 항목마다 이 순서대로 `F01`부터 번호를 매긴다(실행마다 같은 목록이 나와야 한다). 기능마다 `source: <그 항목의 spec 경로>`를 적는다. 이름(`function`)은 그 항목의 글 그대로다(줄이거나 풀어 쓰지 않는다. 항목이 맵이면 `type`·`part`·`summary`·`value` 중 처음 있는 것, ⑧에서 그런 키가 없으면 경로).
+   빈 값 = `null`, 빈 글, `[]`, `{}`, `없음`, `[없음]`, 값이 모두 빈 맵(`source`·`note` 키는 빼고 본다). 빈 항목은 기능으로 만들지 않는다.
+   ① `functions[i]`(요구사항 단계가 쓴 것. 부품 방식 카드용이라 일부 기능만 있을 수 있으니 ②~⑧도 그대로 한다. `purpose`·`constraints`는 옮긴다) ② `firmware.features[i]` ③ `power.charging[i]` ④ `power.protection[i]` ⑤ `outputs.indicators[i]`, `outputs.display`, `outputs.actuators[i]` ⑥ `sensors.list[i]` ⑦ `comms.wired[i]`, `comms.wireless[i]` ⑧ 값이 목록이어도 경로 하나에 기능 하나: `power.battery`, `firmware.update`, `verification.production_test`, `mechanical.concept`.
+   - 원천 경로의 꼴이 다르면(①~⑦이 목록이 아니거나 ⑧이 없음) 고쳐 읽지 않는다: 값이 있으면 `unassigned`에 `{path, why: 꼴이 다름}`으로 적는다.
+   - 내용이 겹쳐도(예: `firmware.features`의 "LED로 상태 표시"와 `outputs.indicators`의 LED) 각각 기능으로 둔다. 원천 목록 밖의 것은 기능으로 만들지 않고 관련 기능의 `spec_refs`에 넣는다. `spec_refs`의 첫 항목은 `source`다.
+   - `source` 항목이 `source: inferred`이거나 글에 `(inferred)`가 있으면 `inferred: true`, 그 단계의 확인 항목에 넣는다.
+   - 기능의 `stages`(정해진 기준, 실행마다 같아야 한다): `parts_1`·`parts_ref`·`schematic`·`parts_2`·`pcb` = 부품이나 회로가 있어야 하는 기능 전부(`mechanical.concept` 제외). 기구 단계(`mech_concept`·`interface`·`mech_detail`·`mech_fit`) = `mechanical.concept`·`power.battery`와, 그 기능의 부품이 `outputs.exposed_parts`·`mechanical.mounting`의 글에 이름으로 나오는 기능만(나오지 않으면 넣지 않는다). `firmware` = ②·⑦과 `firmware.update`·`verification.production_test`. `bom`·게이트에는 기능을 두지 않는다.
+   - 빠짐 검사: spec 최상위 절의 바로 아래 항목(`<절>.<키>`, 값이 비지 않은 것. `meta`·`sources` 제외. 절이 목록이면 절 이름)은 모두 ⓐ 기능의 `spec_refs` ⓑ `constraints`(기능이 아닌 제약: `{path, stages: [그 제약을 지킬 단계…]}`, 그 단계의 확인 항목에 싣는다) ⓒ `route_items` 중 하나에 그 경로 또는 그 아래 경로로 실려야 한다. 어디에도 실을 수 없으면 `unassigned: [{path, why}]`에 적는다.
 3. 단계 계획: `shared/bus/pipeline.yaml`의 단계·게이트마다 맡을 기능, 확인 항목(`contract.json`의 `warn`, spec `open_items`, `inferred`, "L1 검사 필수"), 보류를 정한다. 담당(`owner`)의 `.claude/agents/<owner>.md`가 없으면(Glob) `no_owner`(지금은 `firmware`·`bom`).
    - route 항목(`contract.json`의 `route`): 주제를 따로 만들지 않는다. 담당이 맡는 첫 단계의 goal에 "채울 값"으로 싣고(`route_items[].stage`), 그 값에 기대는 **다른 담당의** 단계만 `hold_on`에 그 단계를 적는다. 담당이 `user`면 5의 카드에 질문으로 낸다. 담당이 `fw`·`bom`이면 `fw_requirements`/보고서의 보류 목록에 적는다.
 4. 예상 비용: `python scripts/bus.py cost --project-dir <P>`. 단계마다 `stages.<단계>.median_usd`와 `n`을 `estimate_usd: {value: <median_usd>, basis: "중앙값 n=<n>"}`로 옮긴다. `n`이 0이면 `{value: null, basis: 기록 없음}`, 게이트는 `{value: null, basis: 게이트}`. 합계는 `value`가 있는 것만 더하고 기록 없는 단계 이름을 따로 적는다. `value`가 하나도 없으면 합계는 `$0`이 아니라 `기록 없음`이다.
    `plan.yaml`을 `status: draft`, `events_done: 0`으로 쓴다.
    쓴 뒤 `python scripts/bus.py inbox --project-dir <P>`를 불러 출력에 `error`가 있으면 `plan.yaml`을 고쳐 다시 쓴다(읽히지 않는 `plan.yaml`로는 실행기가 메인을 깨우지 못한다). `[ ]` 목록 안의 글에 `[`·`]`·`,`·`:`·`#`이 들면 따옴표로 감싼다(예: `"outputs.exposed_parts[0]"`). `plan.yaml`을 고쳐 쓸 때마다 같은 확인을 한다.
-5. 결과 `status: needs_approval`. `approvals[0]` = `{id: plan, question: "<기능 <N>개·단계 <M>개 / 먼저 시작: <단계…> / 보류: <단계…> / 담당 없음: <단계…> / 예상 합계 $<합>(기록 없는 단계 <K>개) 또는 '예상 비용 기록 없음' / 상세: 98-Bus/main/plan.yaml / 승인이면 메모에 예산 금액>"(200자 안, 기능·단계를 하나씩 늘어놓지 않는다), options: [승인, 수정, 취소]}`. 담당이 `user`인 route 항목마다 `{id: route-<경로>, question: "<경로>: <why> — 메모에 <경로>=<값>", options: [메모에 값, 보류]}`를 더한다. `summary`에 같은 요약 한 줄. 예상 합계가 `기록 없음`인데 메모에 금액이 없으면 6에서 승인으로 받지 않고 카드를 다시 낸다.
+5. 결과 `status: needs_approval`. `approvals[0]` = `{id: plan, question: "<기능 <N>개·단계 <M>개 / 못 실은 spec 항목 <U>개(0이면 생략) / 먼저 시작: <단계…> / 보류: <단계…> / 담당 없음: <단계…> / 예상 합계 $<합>(기록 없는 단계 <K>개) 또는 '예상 비용 기록 없음' / 상세: 98-Bus/main/plan.yaml / 승인이면 메모에 예산 금액>"(200자 안, 기능·단계를 하나씩 늘어놓지 않는다), options: [승인, 수정, 취소]}`. 담당이 `user`인 route 항목마다 `{id: route-<경로>, question: "<경로>: <why> — 메모에 <경로>=<값>", options: [메모에 값, 보류]}`를 더한다. `summary`에 같은 요약 한 줄. 예상 합계가 `기록 없음`인데 메모에 금액이 없으면 6에서 승인으로 받지 않고 카드를 다시 낸다.
 6. 재개(지시문의 `사용자 답:`·`사용자 메모:`):
    - `승인` → 메모에 숫자가 있으면 그 금액, 없으면 예상 합계를 `budget.approved_usd`로(기록 없는 단계가 있으면 그 사실을 `summary`에). `approved_at`은 지금 시각, `status: active`. route 질문의 답 값은 `route_items[].value`로, `보류`면 그 값에 기대는 단계를 `hold`.
      `python scripts/bus.py inbox --project-dir <P>`의 `upto`를 `events_done`에 쓴다. 그다음 아래 "단계 시작"을 하고 `status: done`.

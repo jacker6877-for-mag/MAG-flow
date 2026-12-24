@@ -131,7 +131,8 @@ def _post(project, reg, topic, frm, inputs, goal, parent=None, agents=None, agen
         _unhandled_card(req)
     elif topic.startswith("gate."):
         status = "needs_approval"
-        req["card"] = {"question": f"{topic[len('gate.'):]} 통과?", "options": ["통과", "보류"]}
+        gate = topic[len("gate."):]
+        req["card"] = {"question": f"{gate} 통과?" + (f" — {goal}" if goal != f"단계 {gate}" else ""), "options": ["통과", "보류"]}
     else:
         status = "open"
     bus_core.transition(project, req, status, frm, req["detail"])
@@ -639,7 +640,8 @@ def _finish(project, reg, rid, cost, agents, agents_dir):
             if child is not None and child["req_id"] in ancestors:  # 자신·상위 요청을 기다리면 영영 안 끝난다
                 child, why = None, f"순환: 상위 요청 {child['req_id']}을 다시 요청함, 사용자 판단 필요"
             if child is None:
-                req["card"] = {"question": LIMIT_QUESTION.get(why, why), "options": ["계속", "취소"], "kind": "limit"}
+                req["card"] = {"question": LIMIT_QUESTION.get(why, why), "options": ["계속", "취소"], "kind": "limit",
+                               "why": why}
                 return bus_core.transition(project, req, "needs_approval", "bus", why, cost)
             if child["req_id"] not in req["waiting_on"]:
                 req["waiting_on"].append(child["req_id"])
@@ -1019,6 +1021,8 @@ def tick(project, reg, launcher, agents=None, procs=None, agents_dir: Path = AGE
         with bus_core.state_lock(project):
             _resume_parents(project)
             _launch_ready(project, reg, launcher, procs, agents, agents_dir)
+            import bus_main  # bus_main이 bus_flow를 import하므로 지연 import. 깨우기 오류가 실행을 막지 않게 launch 뒤에 둔다
+            bus_main.wake(project, reg, agents, agents_dir)
     except Exception as e:  # 잠금을 못 잡으면 다음 tick에 다시
         _log(project, f"tick 오류: {e!r}")
     return procs
@@ -1085,7 +1089,12 @@ def _cancel_root(project, root) -> int:
     return len(todo)
 
 
-def answer(project, req_id, choices: list[str], file: str | None = None, note: str | None = None) -> dict:
+def main_may_continue(card, root) -> bool:
+    """메인이 '계속'할 수 있는 카드: 왕복 한도로 생긴 카드이고 그 root를 main이 올렸다 (D10). why 없는 옛 카드는 아니다."""
+    return (card or {}).get("kind") == "limit" and card.get("why") == "왕복 3회 초과" and (root or {}).get("from") == "main"
+
+
+def answer(project, req_id, choices: list[str], file: str | None = None, note: str | None = None, by: str = "user") -> dict:
     with bus_core.state_lock(project):
         req = bus_core.load(project, req_id)
         card = req.get("card") or {}
@@ -1096,6 +1105,9 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
             choices = _question_answers(card["questions"], choices)
         elif not choices or any(c not in card.get("options", []) for c in choices) or len(set(choices)) < len(choices):
             raise ValueError(f"선택지에 없음 또는 중복: {choices} (선택지: {card.get('options')})")
+        if by == "main" and not (choices == ["계속"] and main_may_continue(
+                card, bus_core.load(project, req.get("root") or req_id))):  # 상태를 바꾸기 전에 거부 (D10)
+            raise ValueError(f"메인은 왕복 한도 카드의 '계속'만 답할 수 있음(메인이 올린 root만): {req_id}")
         if closed_card:  # 사용자가 결과를 봤다: 카드만 내리고 상태는 그대로
             req["card"] = None
             bus_core.transition(project, req, req["status"], "user", "확인")
@@ -1109,6 +1121,8 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
                 bus_core.transition(project, req, "done", "user", "통과")
                 import bus_pipeline  # 지연 import: bus_pipeline이 bus_flow를 import한다
                 bus_pipeline._pass_gate(project, gate)
+            else:  # 보류: 카드는 그대로 두고 기록만 남긴다
+                bus_core.transition(project, req, "needs_approval", "user", "보류")
         elif req["status"] == "unhandled":
             c = choices[0]
             if c == "파일을 직접 지정":
@@ -1124,7 +1138,7 @@ def answer(project, req_id, choices: list[str], file: str | None = None, note: s
         elif card.get("kind") == "intervene":
             _answer_intervene(project, req, card, choices)
         elif card.get("kind") == "limit":
-            _answer_limit(project, req, "취소" in choices)
+            _answer_limit(project, req, "취소" in choices, by)
         else:
             if not card.get("questions") and not card.get("multi") and len(choices) > 1:
                 raise ValueError(f"하나만 고르는 질문입니다: {choices}")
@@ -1211,7 +1225,7 @@ def _answer_intervene(project, req, card, choices):
     bus_core.transition(project, req, "done", "user", detail)
 
 
-def _answer_limit(project, req, cancel):
+def _answer_limit(project, req, cancel, by="user"):
     """상한·순환·하위 취소 카드. 그 전에 이미 올린 하위 요청도 함께 처리한다 (부분 팬아웃)."""
     reqs = bus_core.list_requests(project)
     if cancel:
@@ -1221,11 +1235,11 @@ def _answer_limit(project, req, cancel):
             family, grew = family | new, bool(new)
         for r in reqs:
             if r["req_id"] in family and r["req_id"] != req["req_id"] and not bus_core.is_closed(r):
-                bus_core.transition(project, r, "cancelled", "user", f"상위 {req['req_id']} 취소")
-        return bus_core.transition(project, req, "cancelled", "user", "취소")
+                bus_core.transition(project, r, "cancelled", by, f"상위 {req['req_id']} 취소")
+        return bus_core.transition(project, req, "cancelled", by, "취소")
     by_id = {r["req_id"]: r for r in reqs}
     if not all(c in by_id and bus_core.is_closed(by_id[c]) for c in req.get("waiting_on", [])):
         req["answers"] = None
-        return bus_core.transition(project, req, "waiting", "user", "계속: 올린 하위 요청을 기다림")
+        return bus_core.transition(project, req, "waiting", by, "계속: 올린 하위 요청을 기다림")
     req["answers"] = ["계속"]
-    _resume(project, req, "limit", "user", "계속")
+    _resume(project, req, "limit", by, "계속")

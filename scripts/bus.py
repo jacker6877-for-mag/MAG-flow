@@ -1,7 +1,9 @@
 """Agent Bus CLI. 사용: python scripts/bus.py <명령> --project <이름> ... (명령 설명: shared/bus/bus.md)"""
 import argparse
+import json
 import os
 import re
+import statistics
 import sys
 import time
 from pathlib import Path
@@ -9,6 +11,7 @@ from pathlib import Path
 import bus_core
 import bus_datasheet
 import bus_flow
+import bus_main
 import bus_pipeline
 
 REPO = Path(__file__).resolve().parent.parent
@@ -141,7 +144,8 @@ def cmd_answer(a, project, reg):
     else:
         picks = _pick(card.get("options", []), a.numbers)
         shown = ", ".join(picks)
-    got = bus_flow.answer(project, a.req_id, picks, a.file, a.note)
+    got = bus_flow.answer(project, a.req_id, picks, a.file, a.note,
+                         by="main" if os.environ.get("BUS_AGENT") == "main" else "user")
     print(f"{a.req_id}: {shown} -> {got['status']}")
 
 
@@ -171,12 +175,43 @@ def cmd_next(a, project, reg):
 
 
 def cmd_start(a, project, reg):
-    req = bus_pipeline.start_stage(project, reg, a.stage, _agents(a.agents), a.agents_dir)
+    req = bus_pipeline.start_stage(project, reg, a.stage, _agents(a.agents), a.agents_dir,
+                                   frm=a.frm, goal=a.goal)
     print(f"{req['req_id']} ({req['status']})")
 
 
 def cmd_cancel(a, project, reg):
     print(f"취소한 요청 {bus_flow.cancel_root(project, a.root)}개")
+
+
+def cmd_inbox(a, project, reg):
+    plan = bus_main.load_plan(project) or {}
+    upto, events = bus_main.pending(project, plan)
+    out = {"upto": upto, "events": events}
+    if bus_main.plan_error(project):  # 깨진 plan은 events_done 0으로 읽힌다: 메인이 알아채게 알린다
+        out["error"] = bus_main.plan_error(project)
+    print(json.dumps(out, ensure_ascii=False))
+
+
+def cmd_cost(a, project, reg):
+    plan, since, error = bus_main.load_plan(project) or {}, None, bus_main.plan_error(project)
+    budget = plan.get("budget")
+    if isinstance(budget, dict):
+        since = str(budget["approved_at"]) if budget.get("approved_at") else None
+    elif "budget" in plan:  # 메인(LLM)이 쓴 값이라 틀릴 수 있다: 죽지 않고 전체 누계와 오류를 낸다
+        error = f"budget이 맵이 아님: {budget!r}"
+    if since:
+        try:
+            bus_main._when(since)
+        except ValueError as e:
+            since, error = None, f"budget.approved_at 형식 오류: {e}"
+    costs = bus_main.stage_costs(Path(project).resolve().parent, reg)
+    stages = {st: {"n": len(costs.get(st, [])), "median_usd": statistics.median(costs[st]) if costs.get(st) else None}
+              for st, s in reg["stages"].items() if "gate" not in s}
+    out = {"spent_usd": bus_main.spent(project, since), "since": since, "stages": stages}
+    if error:
+        out["error"] = error
+    print(json.dumps(out, ensure_ascii=False))
 
 
 def cmd_stage(a):
@@ -200,6 +235,9 @@ def cmd_stage(a):
     if not bus_core.report(stage=a.stage, note=a.note, unknown=unknown):
         print("경고: 진행 보고를 쓰지 못함 (BUS_PROJECT_DIR 없음 등)", file=sys.stderr)
     return 0
+
+
+WRITE_CMDS = {"post", "run", "answer", "revise", "retry", "note", "provide", "start", "cancel"}  # stage는 자기 진행 보고라 뺀다
 
 
 def build_parser():
@@ -241,7 +279,11 @@ def build_parser():
     add("next", cmd_next)
     p = add("start", cmd_start, "stage")
     p.add_argument("--agents")
+    p.add_argument("--from", dest="frm", default="user", help="요청자 (메인이 시작할 때 main)")
+    p.add_argument("--goal", help="요청 지시문 (기본: 단계 <이름>)")
     add("cancel", cmd_cancel, "root")
+    add("inbox", cmd_inbox)
+    add("cost", cmd_cost)
     p = sub.add_parser("stage", description="진행 단계 보고 (BUS_* 환경 변수 사용, 항상 종료 코드 0)")
     p.add_argument("stage", nargs="?")
     p.add_argument("--list", action="store_true", help="이 요청 주제의 단계 id 목록을 출력")
@@ -252,6 +294,10 @@ def build_parser():
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
+    topic = os.environ.get("BUS_TOPIC") or ""
+    if topic.startswith("watch.") and a.cmd in WRITE_CMDS:  # 감시 세션은 남의 기록을 읽는다: 주입이 통해도 게시판을 못 바꾸게 (I2)
+        print(f"오류: 감시 세션({topic})에서는 게시판 상태를 바꾸는 명령을 쓸 수 없음: {a.cmd}", file=sys.stderr)
+        return 2
     if getattr(a, "project_free", False):  # stage는 프로젝트를 환경 변수에서 얻는다
         try:
             return a.fn(a)

@@ -3,7 +3,7 @@
 입력: spec(`mechanical.concept`·`mechanical.inputs`), 확정 콘셉트(`00-Spec/01-Concept/`) 또는 사용자 파일(`00-Spec/02-Input/`), `gate_1`에서 승인된 부품 후보와 노출 부품 위치, 승인 부품 사양 `02-PCB/05-Datasheet/specs/<order_mpn>.yaml`.
 
 0. **시작점 [D12]**: `mechanical.inputs`에 파일이 있으면 콘셉트 3안은 건너뛰고 그 파일에서 출발한다. 배치 파일 원점이 D10과 다르면 변환하고 변환값을 기록한다. 파일이 없으면 `00-Spec/01-Concept/`의 확정 콘셉트에서 시작하고, 콘셉트도 없으면 `blocked` + `missing[{kind: concept, why}]` (콘셉트 절차는 `shared/mech/concept.md`, 요구사항 스킬이 실행한다).
-1. **부품 목록**: 요구사항 `functions[]`의 기능마다 그 기능을 맡는 부품(MCU·USB-C·JST·LDO·센서·스위치·커넥터 등 PCB에 실장되는 모든 기능 부품)을 정해 `interface.yaml` `functions: [{function, refs}]`에 쓴다. 노출 부품만이 아니다 (MECH-S22, 검사가 막는다).
+1. **부품 목록**: 요구사항 `functions[]`에서 `needs`에 `hw`가 있는(또는 `needs`가 없는) 기능마다 그 기능을 맡는 부품(MCU·USB-C·JST·LDO·센서·스위치·커넥터 등 PCB에 실장되는 모든 기능 부품)을 정해 `interface.yaml` `functions: [{function, refs}]`에 쓴다. 노출 부품만이 아니다 (MECH-S22, 검사가 막는다).
 2. **부품 모델** [D8·D9·D10, MECH-S23] — 부품마다 (`<mpn>` = 주문 품번 `order_mpn`, 작업은 `<P>/01-Case/03-PCB/parts/`, 형식 `shared/contracts/pcb_part.md`):
    1. **라이브러리 먼저**: `python scripts/check_pcb_part.py find <mpn>` — exit 0이면 출력된 `shared/mech/parts/<mpn>/` 파일을 복사하고 6번(검사)으로 간다.
    2. **원본 랜드 패턴**: `python scripts/footprint.py find <제조사 품번 일부>` → 있으면 `python scripts/footprint.py kicad <라이브러리:이름> <mpn>.dims.yaml`. 없으면 제조사 웹에서 랜드 패턴·STEP을 찾는다(내려받기는 사용자 승인 `approvals[]`). 원본 값은 손으로 고치지 않는다.

@@ -524,7 +524,7 @@ class PostTest(unittest.TestCase):
             ins.append({"kind": kind, "path": f"{kind}.yaml"})
         req, _ = self.post("gate.gate_1", ins)
         self.assertEqual(req["status"], "needs_approval")
-        self.assertEqual(req["card"], {"question": "gate_1 통과?", "options": ["통과", "보류"]})
+        self.assertEqual(req["card"], {"question": "gate_1 통과? — 시험 목표", "options": ["통과", "보류"]})
 
     def test_owner_available(self):
         oa = self.flow.owner_available
@@ -784,7 +784,7 @@ class TickTest(BusTestBase):
         self.assertFalse((bus_core.bus_dir(self.p) / "fake_messages.jsonl").exists())  # 실행 안 됨
 
     def test_watch_topic_stays_open_when_owner_off(self):
-        (self.agents_dir / "watch.md").write_text("시험", encoding="utf-8")
+        (self.agents_dir / "main.md").write_text("시험", encoding="utf-8")  # watch.* 담당은 main
         (self.p / "98-Bus" / "watch").mkdir()
         (self.p / "98-Bus" / "watch" / "delay_R-1_1.json").write_text("{}", encoding="utf-8")
         req = self.post("watch.diagnose", [{"kind": "watch_delay", "path": "98-Bus/watch/delay_R-1_1.json"}], frm="watch")
@@ -1486,7 +1486,7 @@ class PipelineTest(unittest.TestCase):
         self.pl.pass_gate(self.p, "gate_pinmap")
         self.assertTrue(self.provide("pinmap", "v2\n"))
         state = self.pl.load_state(self.p)
-        self.assertEqual(sorted(state["review"]), ["bom", "firmware", "gate_pinmap"])  # 게이트 너머 한 단계까지
+        self.assertEqual(sorted(state["review"]), ["bom", "firmware", "gate_final", "gate_pinmap"])  # 게이트 너머 한 단계까지
         self.assertEqual(state["review"]["gate_pinmap"], "pinmap 변경")
         self.assertNotIn("gate_pinmap", state["gates"])  # 통과 취소
 
@@ -2502,7 +2502,7 @@ class InterveneTest(BusTestBase):
         for t in self.reg["topics"].values():
             t.pop("returns", None)
             t.pop("cross_check", None)
-        (self.agents_dir / "watch.md").write_text("시험", encoding="utf-8")
+        (self.agents_dir / "main.md").write_text("시험", encoding="utf-8")  # watch.* 담당은 main
         (bus_core.bus_dir(self.p) / "watch").mkdir(parents=True, exist_ok=True)
         (self.p / self.DELAY["path"]).write_text("{}", encoding="utf-8")
 

@@ -27,6 +27,8 @@ spec["pcb"] = {"special_signals": ["없음"], "max_internal_V": {"value": "DC 5V
 spec["firmware"].update(fault_handling=["워치독", "브라운아웃"], debug_lock="읽기 보호")
 spec["certification"].update(standards=[{"name": "KS C 9832"}], mandatory_cert="없음")
 spec["production"]["parts_policy"] = ["JLCPCB Basic 우선"]
+spec["functions"] = [{"function": n, "from": [p], "needs": nd} for p, n, nd in c.function_sources(spec)]
+assert spec["functions"], "기준 spec에서 기능 원천이 나와야 함"
 
 
 def mut(fn):
@@ -52,4 +54,15 @@ assert not any(e["path"] == "verification.calibration" for e in mut(lambda s: s[
 assert any(e["path"] == "production.parts_policy" for e in mut(lambda s: s["production"].pop("parts_policy"))["block"])
 # mechanical.inputs (사용자 보유 기구·배치 파일, D12)는 없으면 mech로 route
 assert any(e["path"] == "mechanical.inputs" and e["owner"] == "mech" for e in mut(lambda s: s["mechanical"].pop("inputs", None))["route"])
-print("ok 16/16")
+# 기능 목록 (계약 v6): 없으면 block, 원천 항목이 from에서 빠지면 block, needs 값이 틀리면 block, 합친 기능은 허용
+assert any(e["path"] == "functions" for e in mut(lambda s: s.pop("functions"))["block"])
+lost = spec["functions"][0]["from"][0]
+assert any(e["path"] == lost for e in mut(lambda s: s["functions"].pop(0))["block"])
+assert any(e["path"] == "functions[0]" for e in mut(lambda s: s["functions"][0].update(needs=["pcb"]))["block"])
+assert not mut(lambda s: s.update(functions=[{"function": "전부", "from": [p for f in s["functions"] for p in f["from"]], "needs": ["hw"]}]))["block"]
+assert not any(p.startswith("power.protection") for p, _, _ in c.function_sources(spec)), "보호는 기능이 아니라 제약"
+assert any(e["path"] == "functions" for e in mut(lambda s: s.update(functions="x"))["block"]), "목록이 아니면 block"
+assert any(e["path"] == "functions[0]" for e in mut(lambda s: s["functions"][0]["from"].append("power.rails"))["block"]), "원천이 아닌 경로"
+assert any(e["path"] == "functions[0]" for e in mut(lambda s: s["functions"][0].update(needs=[]))["block"])
+assert [p for p, _, _ in c.function_sources({"comms": {"wireless": {"value": ["WiFi", "없음"]}}, "outputs": {"display": {"value": ["없음"]}}})] == ["comms.wireless[0]"]
+print("ok 25/25")

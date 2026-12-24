@@ -26,7 +26,7 @@
 `run`을 시작할 때 `recover`가 claim 도중 강제 종료로 남은 `02-Claimed/*.lock`(짝 요청이 claimed/running이 아닌 것)을 지운다.
 상태의 원천은 요청 파일이다. `events.jsonl`은 감사 로그이고 상태 복원에 쓰지 않는다.
 
-## 명령 8개
+## 명령 8개 (+ 메인용 `inbox`·`cost`, 아래 "메인 감독")
 ```
 python scripts/bus.py post   --project <p> --topic sch.netlist --from user --goal "회로 작성" --input spec=00-Spec/spec.yaml
 python scripts/bus.py run    --project <p> --agents sch,parts
@@ -87,20 +87,51 @@ python scripts/bus.py run  --project <p> --agents sch,parts
 - 시험: `python -m unittest scripts.test_sch_block scripts.test_sch_check scripts.test_spice_run scripts.test_sch_symbol_check` (kicad-cli·ngspice가 없으면 해당 시험은 건너뜀).
 
 ## 감시·개입 (설계 `docs/superpowers/specs/2026-12-21-watch-agent-design.md`)
-- **진행 보고:** 실행기가 `BUS_PROJECT_DIR`·`BUS_REQ_ID`·`BUS_TOPIC`·`BUS_AGENT` 환경 변수를 넘긴다. 에이전트는 `python scripts/bus.py stage <단계> [--note ...]`로 `98-Bus/progress.jsonl`에 한 줄씩 남긴다(항상 종료 코드 0). `events.jsonl`은 상태 전이 전용이다. `scripts/watch.py`가 이것으로 진행률·지연을 계산하고, 지연이면 `watch.diagnose`, 늦게 끝난 요청은 `watch.review`를 `--from watch`로 올린다.
-- **`watch` 주제 예외:** `watch.*` 요청은 `watch` 에이전트가 실행 목록에 없어도 `unhandled` 카드가 되지 않고 `open`으로 기다린다(지연마다 카드가 쌓이지 않게).
+- **진행 보고:** 실행기가 `BUS_PROJECT_DIR`·`BUS_REQ_ID`·`BUS_TOPIC`·`BUS_AGENT` 환경 변수를 넘긴다. 에이전트는 `python scripts/bus.py stage <단계> [--note ...]`로 `98-Bus/progress.jsonl`에 한 줄씩 남긴다(항상 종료 코드 0). `events.jsonl`은 상태 전이 전용이다. `scripts/watch.py`가 이것으로 진행률·지연을 계산하고, 지연이면 `watch.diagnose`, 늦게 끝난 요청은 `watch.review`를 `--from watch`로 올린다(담당은 `main`, 아래 "메인 감독").
+- **`watch` 주제 예외:** `watch.*` 요청은 담당(`main`)이 실행 목록에 없어도 `unhandled` 카드가 되지 않고 `open`으로 기다린다(지연마다 카드가 쌓이지 않게).
+- **감시 세션의 명령 제한:** 환경 변수 `BUS_TOPIC`이 `watch.`으로 시작하면 `bus.py`는 게시판 상태를 바꾸는 명령(`post`·`run`·`start`·`answer`·`retry`·`revise`·`note`·`provide`·`cancel`)을 종료 코드 2로 거부한다. 감시 세션은 다른 에이전트의 세션 기록(신뢰할 수 없는 글)을 읽기 때문이다. `status`·`next`·`inbox`·`cost`·`stage`는 된다.
 - **개입 카드:** `watch.diagnose` 결과의 `approvals[0]`에 `kind: intervene`, `target`(멈출 요청), `note`(피드백)가 있으면 질문이 하나이고 선택지가 정확히 `계속 기다림`, `멈추고 피드백으로 재개`, `요청 취소`여야 한다(아니면 결과 거부·재시도). `kind`는 `intervene`만 받고, 개입 카드는 `watch.*` 결과에서만 받으며 `watch.diagnose`의 `needs_approval`은 개입 카드여야 한다. 게시판은 카드를 저장할 때 질문 끝에 `대상: <번호> <주제>`, `피드백: <note>`, `"요청 취소"는 <root> 아래 요청 N건을 모두 취소합니다`, `"멈추고 피드백으로 재개"를 고르면 진행 중이던 단계는 다시 합니다`를 덧붙인다(대상이 없으면 그 사실). 그래서 `bus.py status`와 대시보드가 사용자가 동의하는 피드백 문구를 그대로 보여 준다. 답:
   - `계속 기다림`: 진단 요청만 `done`. 대상은 그대로 돈다.
   - `멈추고 피드백으로 재개`: 대상이 `running`이면 대상 요청에 `interrupt` 표시를 남기고 진단 요청을 `done`으로. 실행기 tick이 표시를 보면 그 프로세스를 끝내고 같은 세션을 "사용자 수정 요청: <피드백>"으로 다시 연다(`interventions` +1, `attempt`는 그대로). **진행 중이던 단계는 다시 한다.** 죽은 것을 확인한 뒤에만 다시 연다(아니면 다음 tick에 다시). 멈추기 전에 실행이 스스로 끝났으면 결과를 정상 처리하고 표시만 버린다(`bus.log` "개입 표시 버림: 대상이 먼저 끝남", 그 전이 기록에 "개입 피드백 미반영(대상이 먼저 끝남)"). 실행기가 다시 켜지면 `recover`가 표시 있는 `running` 요청을 같은 방식으로 피드백 재개한다.
   - `요청 취소`: 대상의 root 전체를 취소(`cancel`과 같음)하고 진단 요청을 `done`으로.
   - 대상이 없거나 `watch.*` 요청이면 "대상 없음", 이미 닫혔으면(멈춤은 `running`이 아니면) "대상이 이미 끝남"으로 진단 요청만 `done`. 어느 답이든 진단 요청은 다시 열리지 않는다.
 - **켜는 법:** `python scripts/watch.py run --projects-root <주 체크아웃>/projects` (한 번만 돌고 끝내려면 `--once`). 기본 `--projects-root`는 `<저장소>/projects`라서 git 워크트리에서 띄우면 워크트리의 `projects`를 보게 되니 주 체크아웃 경로를 직접 준다. 감시는 하나가 모든 프로젝트를 본다(루트 아래 `98-Bus`가 있는 폴더 전부). 잠금과 로그는 `<projects 루트>/_watch/`, 프로젝트별 상태는 `<프로젝트>/98-Bus/watch/status.json`. 두 번째 `run`은 "이미 실행 중"을 출력하고 끝난다. 다른 명령: `watch.py stats`(주제·단계 소요 통계), `watch.py tail <req_id> --project-dir <프로젝트>`(세션 기록 끝부분). 단계 id 목록은 `bus.py stage --list`, 주제별 목록은 `shared/bus/stages.yaml`, 지연 기준은 `shared/bus/watch.yaml`.
-- **꺼져 있을 때:** 실행기(`bus.py run --project <p> --agents …`)의 에이전트 목록에 `watch`가 없으면 `watch.diagnose`·`watch.review` 요청이 `open`으로 쌓이고 진단·분석이 안 된다. 감시 스크립트가 안 돌면 대시보드에 `감시 꺼짐` 표시가 뜨고 진행 값이 숨겨진다(`status.json`이 120초 넘게 갱신 안 됨). 알림·지연 진단·`status.json` 갱신 모두 멈추지만 요청 처리 자체는 영향이 없다.
+- **꺼져 있을 때:** 실행기(`bus.py run --project <p> --agents …`)의 에이전트 목록에 `main`이 없으면 `watch.diagnose`·`watch.review` 요청이 `open`으로 쌓이고 진단·분석이 안 된다. 감시 스크립트가 안 돌면 대시보드에 `감시 꺼짐` 표시가 뜨고 진행 값이 숨겨진다(`status.json`이 120초 넘게 갱신 안 됨). 알림·지연 진단·`status.json` 갱신 모두 멈추지만 요청 처리 자체는 영향이 없다.
 - **웹훅:** 디스코드 주소는 `shared/bus/watch.local.json`의 `discord_webhook` 키(git 제외, 에이전트가 만들지 않는다). 파일이 없으면 알림만 빠지고 나머지는 모두 동작한다.
 - **처음 켤 때:** 그 시점에 이미 닫힌 요청은 완료 분석에 보내지 않고, 지난 사건은 알림으로 쏟아 내지 않는다.
 - **교훈·제안:** 교훈은 `<projects 루트>/_watch/lessons/<에이전트>.md`(실행기가 그 에이전트의 첫 실행 지시문에 붙인다, `watch.yaml`의 `lessons_max`줄까지만). 정의·스크립트·규칙 변경 제안은 `<projects 루트>/_watch/proposals.yaml`에 쌓이고 자동으로 적용되지 않는다(사용자 승인 카드로만).
 - **외부 프로그램 보고:** Freerouting은 `pcb-core`의 호출 쪽에서 `bus_core.report(program="freerouting", note=…)`를 부르면 감시가 실행 중 프로그램으로 표시한다(Fusion·ngspice는 이미 보고한다). 약속: 프로그램이 끝날 때 반드시 `note="끝"`으로 한 번 더 보고한다. 그래야 표시가 사라진다(안 하면 프로세스가 죽고 `silent_secs`가 지날 때까지 남고, 그동안 대시보드에 `비정상 종료`로 보인다). 실행기 환경 변수(`BUS_*`)가 없으면 기록하지 않으므로 대화 세션에서 직접 부른 외부 프로그램은 보고되지 않는다(설계 4.2의 그 부분은 이번 범위 밖). 화면 설명은 `dashboard/README.md`의 진행 표시.
 - **지연 알림·진단 횟수:** 단계 초과는 요청·단계마다 한 번, 요청 초과·무응답은 요청마다 한 번이다. 같은 대상의 `watch.diagnose`가 아직 닫히지 않았으면 새 알림·진단을 내지 않는다. Codex 담당 요청은 알림만 보낸다(재개가 피드백을 쓰지 않는다). `watch.*` 요청의 시작·끝은 알리지 않는다(승인 필요는 알린다). 파이프라인 주제 `stage.*`의 단계 목록은 `stages.yaml`에서 같은 절차 주제의 목록을 별칭으로 가리킨다(근거가 정의에 없는 단계는 빈 목록).
+
+## 메인 감독 (설계 `docs/superpowers/specs/2026-12-23-main-agent-design.md`, 절차 `.claude/agents/main.md`)
+메인(`main`, opus·`high`)은 승인된 spec 하나로 계약 검사 → 기능 추출 → 단계 계획 → 예산 승인 → 단계 자동 진행·범위 확인·게이트 보고를 하는 게시판 에이전트다. 판단은 `main.md`가 하고, 게시판 코드는 도구만 준다. `main`은 `groups`에 없어 다른 에이전트와 동시에 돈다. `watch.diagnose`·`watch.review`의 담당도 `main`이다(`watch` 에이전트 항목·`watch.md`는 2026-12-24에 없앴다).
+- **시작:** 프로젝트마다 한 번 사용자가 올린다.
+  ```
+  python scripts/bus.py post --project <p> --topic main.start --from user --input spec=00-Spec/spec.yaml --goal "<지시>"
+  python scripts/bus.py run  --project <p> --agents main,parts,mech,sch,sch-verify,pcb,pcb-verify
+  ```
+  `main.start`는 `check_spec_contract.py`로 계약을 검사하고(block·모순이면 분배하지 않고 `blocked`) 기능·단계 계획·예상 비용을 `98-Bus/main/plan.yaml`(`status: draft`)에 쓴 뒤 **계획·예산 승인 카드**(`승인`·`수정`·`취소`, 메모에 예산 금액)를 낸다. 승인하면 `plan.yaml`이 `active`가 되고 시작 가능한 단계를 `bus.py start <단계> --from main --goal "…"`로 시작한다.
+- **`plan.yaml` (`98-Bus/main/plan.yaml`, 메인만 쓴다):** 형식은 `main.md`의 "`plan.yaml` 형식". 이 파일이 없으면 실행기는 아무것도 더 하지 않고 단독 실행은 이전과 같다. 깨졌거나 쓰는 도중이면 그 프로젝트의 깨우기만 그 tick에 건너뛰고 `bus.log`에 한 줄 남긴다. 같은 폴더의 `contract.json`(계약 검사 결과)·`reports/<게이트>.html`(종합 보고서)도 메인이 쓴다.
+- **깨우기 (`bus_main.wake`):** 실행기 tick이 `_launch_ready` 뒤에 부른다(깨우기 오류가 실행을 막지 않게). 아래가 모두 맞으면 `main.step` 하나를 `--from bus`로 올린다.
+
+  | 조건 | 내용 |
+  |---|---|
+  | 계획 | `plan.yaml`이 있고 `status`가 `active` 또는 `paused` (`draft`·`done`은 깨우지 않음) |
+  | 한 번에 하나 | 닫히지 않은 `main.start`·`main.step`이 없음 |
+  | 안 본 사건 | `events.jsonl`에서 `plan.yaml`의 `events_done`(본 줄 수) 뒤 줄 중 아래 사건이 있음 |
+  | 새 사건 | 가장 최근 `main.step`의 goal과 이번 goal이 다름(아래 한계) |
+
+  메인이 볼 사건은 메인이 올린 root(`--from main`, 주제가 `main.`·`watch.`가 아님)에 대한 것뿐이다: `closed`(root가 `done`·`failed`·`blocked`·`cancelled`로 닫힘), `limit`(그 아래 요청이 왕복 한도 카드로 `needs_approval`이 됨. 깊이 초과·순환·하위 요청 취소 카드는 메인이 답할 수 없어 사건이 아니다), `gate`(메인이 시작한 게이트에 사용자가 답함, 통과 `done`과 `보류` 둘 다). `events_done` 앞의 줄(계획을 만들기 전의 옛 기록)은 보지 않는다. 사용자가 올린 root와 하위 에이전트가 사용자에게 낸 승인 카드(부품 승인·기구 승인·L2 예외)는 사건이 아니다.
+- **`main.step` 입력과 goal:** `main.step`은 입력을 싣지 않는다(`needs: []`). 메인이 실행 중 `plan.yaml`을 고칠 때마다 입력 해시가 바뀌어 "입력이 바뀜"으로 `blocked`되기 때문이다. 대신 goal에 계획 경로와 사건 요약을 적는다: `계획: 98-Bus/main/plan.yaml | 사건 N건: <req_id>#<줄 번호> <topic> <kind>; …`(앞 10건, 넘으면 ` 외 M건`). `<줄 번호>`는 그 사건의 `events.jsonl` 줄 번호(1부터)라, 같은 root가 `retry` 뒤 다시 닫혀도 goal이 달라져 메인이 다시 깬다. 원본은 `bus.py inbox`다.
+- **실행 목록에 `main`이 없으면:** 올라간 `main.step`이 "`main.step` 요청을 받을 에이전트가 없습니다" 카드(`unhandled`) 한 장이 된다. 그 카드가 열려 있는 동안 새 `main.step`은 올라오지 않으므로 사건마다 카드가 쌓이지 않는다. `watch.*`는 위 "`watch` 주제 예외"대로 `open`으로 기다린다.
+- **카드가 열려 있는 동안:** 사건 카드(`incident-<번호>`)와 예산 카드(`budget`)는 `main.step` 결과의 `needs_approval`이다. 닫히지 않은 `main.step`이 있으면 실행기가 새 `main.step`을 올리지 않으므로, 사용자가 답할 때까지 다른 단계의 완료 확인·다음 단계 시작도 멈춘다(이미 돌고 있는 하위 에이전트는 계속 돈다). 그래서 메인은 카드를 내기 전에 그 `main.step`에서 처리할 수 있는 다른 사건을 먼저 끝낸다. 예산이 승인 금액(`budget.approved_usd`)을 넘으면 `paused`로 하고 새 단계·조치·게이트를 시작하지 않는다.
+- **메인의 답 제한:** 메인은 메인이 올린 root(`from: main`) 아래의 왕복 한도 카드(왕복 횟수 초과로 생긴 카드, `card.why == "왕복 3회 초과"`)의 `계속` 하나만 답할 수 있다. 깊이 초과·순환·하위 요청 취소 카드, 사용자가 올린 root의 카드, `why`가 없는 옛 카드는 사용자가 답한다. `bus.py answer`는 환경 변수 `BUS_AGENT=main`(실행기가 넘긴다)일 때만 메인으로 보고, 그 밖의 카드(부품 승인·게이트·L2 예외·개입 카드, 위의 다른 한도 카드)나 `취소`로 답하려 하면 "메인은 왕복 한도 카드의 '계속'만 답할 수 있음"으로 거부한다(상태는 바뀌지 않음). 사용자의 답은 환경 변수가 없으므로 그대로 된다. 게이트 통과·요청 취소(`cancel`)·수정 요청 답(`revise`)은 메인의 정의에서 허용하지 않는다.
+- **`start --from`·`--goal`:** `python scripts/bus.py start <단계> --project <p> [--agents …] [--from main] [--goal "…"]`. 요청자 기본 `user`, goal 기본 `단계 <이름>`. 요청자가 `main`이어야 단계가 `failed`·`blocked`로 닫혔을 때 사용자 확인 카드 대신 메인에게 사건으로 간다.
+- **`inbox`:** `python scripts/bus.py inbox --project <p>` → 한 줄 JSON `{"upto": <events.jsonl의 개행으로 끝난 줄 수>, "events": [<events 줄 그대로> + "kind": "closed"|"limit"|"gate", "line": <줄 번호>]}`. 실행기가 쓰는 도중인 마지막 줄(개행 없음)은 `upto`에도 `events`에도 넣지 않는다(다음 `inbox`에서 보인다). 메인은 처리를 마치면 `upto`를 `plan.yaml`의 `events_done`에 쓴다. `plan.yaml`이 없으면 `events_done`은 0으로 본다.
+- **`cost`:** `python scripts/bus.py cost --project <p>` → 한 줄 JSON `{"spent_usd": <합>, "since": <plan.yaml budget.approved_at 또는 null>, "stages": {<단계>: {"n": <기록 건수>, "median_usd": <중앙값 또는 null>}}}`. `spent_usd`는 `since` 이후(없으면 전부) `events.jsonl`의 `cost_usd` 합(메인 자신 포함)이다. `stages`는 같은 `projects` 폴더 아래 모든 프로젝트에서 닫힌 단계 root 하나마다 root 아래 모든 줄의 합을 모은 것이고(합이 0인 건은 뺀다) 게이트는 넣지 않는다. 기록이 없으면 `n: 0, median_usd: null`이다(숫자를 지어내지 않는다). `plan.yaml`의 `budget`이 맵이 아니거나 `approved_at`을 시각으로 읽을 수 없으면 종료 코드 0으로 `since: null`, `spent_usd` = 프로젝트 전체 누계, 그리고 무엇이 틀렸는지 `"error": "…"`를 더해 낸다.
+- **게이트:** 게이트 카드의 `보류` 답도 `events.jsonl`에 남는다(상태는 `needs_approval` 그대로, 카드는 사용자에게 남음). `gate_final`(최종 승인, `pipeline.yaml`의 `needs: [pinmap, fit_report, case_step]`)은 메인이 `gate_pinmap`이 `passed`가 된 뒤에만 시작한다. 메인은 게이트를 시작하고 보고서를 쓸 뿐 통과시키지 않는다.
+- **한계 — 같은 사건으로는 다시 안 돈다:** 실행기는 가장 최근 `main.step`과 goal(= 사건 목록)이 같으면 새로 올리지 않는다(5초마다 opus 실행이 반복되는 것을 막음). 그래서 `main.step`이 `failed`·`blocked`로 닫히거나 `done`인데 `events_done`을 못 올렸으면, **새 사건이 생길 때까지 다시 시도되지 않고 알림도 없다.** 단계가 멈춘 채 조용하면 `bus.py status`로 `main.step`을 확인한다. `failed`·`blocked`인 `main.step`은 `python scripts/bus.py retry <req_id> --project <p>`로 같은 세션을 다시 열 수 있다(세션이 시작된 요청만 되고, 시도 횟수는 0으로, `--note "<지시>"`를 주면 그 지시로 재개). `done`으로 닫혔는데 `events_done`이 안 오른 경우나 세션 없이 실패한 경우는 `retry`가 안 되므로 새 사건을 기다리거나 사용자가 `plan.yaml`·게시판을 직접 확인한다.
+- **비용:** 메인 자신의 비용(단계마다 `main.step` 한 번)은 아직 측정하지 않았다. 첫 실제 실행에서 잰다.
 
 ## 상한과, 종료가 보장되지 않는다는 점 (설계 7.2)
 - `attempt` 3, `depth` 3, 물린 쌍 왕복 3. 넘으면 `failed` 또는 `needs_approval`.

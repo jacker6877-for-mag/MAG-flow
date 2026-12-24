@@ -272,7 +272,7 @@ def snapshot(project, reg, hist, now, claude_home) -> dict:
         last = max(times, default=None)
         alive = any(g["alive"] for g in programs if g["req_id"] == rid)
         delayed = detect(est, hist, topic, cfg, (now - last).total_seconds() if last else None, alive,
-                         owner == "codex", owner == "watch")
+                         owner == "codex", topic.startswith("watch."))  # watch.* 는 담당이 main이어도 감시 요청이다
         out.append({"req_id": rid, "agent": owner, "topic": topic, **est, "delayed": delayed,
                     "last_activity": last.isoformat() if last else None})
     watch_off = any(r["status"] == "open" and r["topic"].startswith("watch.") and r.get("history")
@@ -408,9 +408,9 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
         if not new or rid in busy:  # 같은 대상의 진단이 열려 있으면 그 답을 기다린다 (알림도 내지 않는다)
             continue
         if any(k not in st["notified"] for k in new):  # 알림은 한 번. 진단 요청은 올라갈 때까지 다음 tick에 다시
-            send(delay_text(project, r, hist) + (" · watch가 실행 목록에 없어 진단 대기" if snap["watch_off"] else ""))
+            send(delay_text(project, r, hist) + (" · main이 실행 목록에 없어 진단 대기" if snap["watch_off"] else ""))
             st["notified"] += [k for k in new if k not in st["notified"]]
-        if r["agent"] in ("watch", "codex"):  # watch 자신·Codex(재개가 피드백을 쓰지 않음)의 지연은 알림만
+        if r["agent"] == "codex" or r["topic"].startswith("watch."):  # 감시 요청(watch.*) 자신·Codex(재개가 피드백을 쓰지 않음)의 지연은 알림만
             st["diagnosed"] += new
             continue
         n = sum(k.split(":")[0] == rid for k in st["diagnosed"]) + 1  # 다시 올릴 때 같은 이름
@@ -421,7 +421,7 @@ def tick(project, reg, state, now, claude_home, send=notify) -> dict:
             st["diagnosed"] += new
 
     owner = lambda r: reg["topics"].get(r["topic"], {}).get("owner")  # noqa: E731
-    closed = [r for r in bus_core.list_requests(project) if bus_core.is_closed(r) and owner(r) != "watch"]
+    closed = [r for r in bus_core.list_requests(project) if bus_core.is_closed(r) and not r["topic"].startswith("watch.")]
     if st["closed_count"] is None:  # 처음 감시: 이미 닫힌 요청은 분석하지 않는다 (opus 비용)
         st["reviewed"], st["closed_count"] = [r["req_id"] for r in closed], len(closed)
     events = read_events(project)

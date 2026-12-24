@@ -10,7 +10,7 @@
 ```
 사용자 ─ 요구사항 에이전트(/requirements-interview) ─ spec.yaml
                                                      │  (전달 계약 검사)
-                     메인 감독 에이전트 (마지막에 만듦: 최초 분할·감시·종합)
+                     메인 감독 에이전트 (최초 분할·감시·종합)
                                                      │
         ┌──────────── 요청 게시판 (Agent Bus, 98-Bus/) ────────────┐
         │  기구(mech) · 회로/PCB(sch) · 부품(parts) · BOM · 펌웨어(fw) │
@@ -32,10 +32,10 @@
 | 구성 | 상태 | 위치 |
 |---|---|---|
 | 요구사항 에이전트 (인터뷰 → `spec.yaml`) | 완료 | `.claude/skills/requirements-interview/` |
-| spec 전달 계약·검사 | 완료 (v5) | `shared/contracts/`, `scripts/check_spec_contract.py` |
+| spec 전달 계약·검사 | 완료 (v6) | `shared/contracts/`, `scripts/check_spec_contract.py` |
 | 기구 콘셉트 (Fusion 360 STEP) | 완료 | `scripts/fusion/` |
 | **Agent Bus** (요청 게시판) | 완료 | `scripts/bus*.py`, `shared/bus/` |
-| **감시·성능 측정 (watch)** | 구현·실제 실행 확인 완료 (진행률·남은 시간·지연 진단·개입 카드·교훈), 웹훅 알림·단계 목록 확인 전 | `scripts/watch.py`, `.claude/agents/watch.md`, 아래 절 |
+| **감시·성능 측정 (watch)** | 구현·실제 실행 확인 완료 (진행률·남은 시간·지연 진단·개입 카드·교훈), 웹훅 알림·단계 목록 확인 전 | `scripts/watch.py`, `.claude/agents/main.md`(진단·분석), 아래 절 |
 | **토큰 절감** (색인·요약·실행 설정) | 완료, 측정·승인 반영 | 설계 13장, `shared/bus/agents.yaml` |
 | **부품 검증 에이전트 (parts)** | 구현 완료, 실측 5차 완료 (승인·비교표·사양 요약) | `.claude/agents/parts.md`, 아래 절 |
 | **기구 설계 에이전트 (mech)** | 구현 완료, interview-test 케이스 C2 상세 설계 확정 (2026-12-14: 엔코더 EC21A1540401, PCB R31.45, USB 구멍 Dock 방식 MECH-S44, Codex 교차 검증) | `.claude/agents/mech.md`, `shared/mech/`, `scripts/fusion/` |
@@ -43,7 +43,7 @@
 | **회로·PCB 에이전트 (sch)** | 1차-A 도구·정의·게시판 등록 완료, 실사용 시험 전 (블록 찍기·규칙 검사·ngspice·심볼 비교 그림, MCP는 `kicad` 하나) | `.claude/agents/sch.md`, `shared/contracts/sch.md`, `shared/kicad/` |
 | **회로 검증 에이전트 (sch-verify)** | 구현·실제 실행 확인 (2026-12-22: 풋프린트 랜드 패턴을 데이터시트와 대조 `kind: footprint`, 핀 항목은 넷마다 하나, erc·rule 항목은 `sch_check.json` 줄마다 하나, L1 정격 초과는 사용자 `waiver`만 예외, 필수 검사 조건 13개) | `.claude/agents/sch-verify.md`, `scripts/sch_verdict.py`, `scripts/sch_fp.py`, `shared/contracts/sch_verify_conditions.yaml` |
 | BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
-| 메인 감독 에이전트 | 마지막 | — |
+| 메인 감독 에이전트 (`main`: 계약 검사 → spec `functions[]`로 단계 계획 → 승인 카드 → 단계 시작·범위 확인·게이트 보고) | 구현 완료, `main.start`·`main.step` 실제 실행 확인. 하위 에이전트까지 넣은 전체 실행과 계약 v6 실제 실행은 확인 전 | `.claude/agents/main.md`, `scripts/bus_main.py`, `docs/evaluations/2026-12-23_main-agent-run.md` |
 
 ## Agent Bus (요청 게시판)
 
@@ -73,11 +73,11 @@ python scripts/bus.py answer <req_id> <선택> --project <p>
 
 - 에이전트가 단계마다 `python scripts/bus.py stage <단계>`로 보고한다(`98-Bus/progress.jsonl`). 단계 목록은 `shared/bus/stages.yaml`.
 - 모델 없는 `scripts/watch.py run`이 30초마다 진행률·남은 예상 시간·지연을 계산해 `98-Bus/watch/status.json`(대시보드가 읽음)에 쓰고 디스코드 웹훅(`shared/bus/watch.local.json`, git 제외)으로 알린다. 지연 기준은 `shared/bus/watch.yaml`.
-- 지연이면 `watch` 에이전트가 원인을 진단해 개입 카드를 낸다. 사용자가 `멈추고 피드백으로 재개`를 골라야만 실행기가 대상을 멈추고 같은 세션을 피드백과 함께 다시 연다.
+- 지연이면 `main` 에이전트가 원인을 진단해 개입 카드를 낸다. 사용자가 `멈추고 피드백으로 재개`를 골라야만 실행기가 대상을 멈추고 같은 세션을 피드백과 함께 다시 연다.
 - 늦게 끝난 요청은 분석해 교훈을 `projects/_watch/lessons/<에이전트>.md`에 쌓고, 실행기가 다음 실행 지시문에 붙인다. 정의·스크립트 변경은 제안만 하고 자동으로 적용하지 않는다.
 
 ```
-python scripts/watch.py run --projects-root <주 체크아웃>/projects   # 감시 루프 (실행기는 --agents …,watch)
+python scripts/watch.py run --projects-root <주 체크아웃>/projects   # 감시 루프 (실행기는 --agents …,main)
 python scripts/watch.py stats                                       # 주제·단계별 소요·비용 통계
 ```
 

@@ -39,7 +39,7 @@ functions:                   # spec functions[]마다 그 기능을 맡는 부�
 | fixed_parts | 아니오 | `expose`(선택, `top`): 외곽 변 근처가 아니어도 케이스 윗면에 개구부를 낸다 (`case_features.py`). `dxf` 존재. 같은 면 부품끼리 BODY·PADS 바운딩 박스 겹침 금지 (bottom은 x 반전 → rot → 이동). 단, 한 부품의 바운딩 박스가 다른 부품의 `OPENING` 원(빈 관통 구멍, 예: 링 엔코더 가운데) 안에 네 모서리가 모두 들어가면 겹침이 아니다. `mate`는 다른 보드에 있어야 함 |
 | placement_dxf | 예 | 각 부품 (x, y)에 가장 가까운 CENTER 점과 차이 ≤ 0.01 |
 | case.outer | USB 부품이 있으면 예 | MECH-S18: `type`에 usb가 들어간 부품의 몸체 변 중점 중 외벽에 가장 가까운 것이 케이스 안, 외벽까지 1.0±0.1 (오류) |
-| functions | spec `functions[]`가 있으면 예 | 기능마다 refs가 있고 모두 `fixed_parts`에 있어야 함 (오류) |
+| functions | spec `functions[]`에 `needs`에 `hw`가 있는(또는 `needs`가 없는) 기능이 있으면 예 | 기능마다 refs가 있고 모두 `fixed_parts`에 있어야 함 (오류) |
 
 부품 DXF 레이어는 `shared/contracts/pcb_part.md`. 부품 원점 = 랜드 패턴 가장 바깥 사각형 중심, Z=0 = PCB 윗면.
 

@@ -10,7 +10,7 @@
 ```
 사용자 ─ 요구사항 에이전트(/requirements-interview) ─ spec.yaml
                                                      │  (전달 계약 검사)
-                     메인 감독 에이전트 (마지막에 만듦: 최초 분할·감시·종합)
+                     메인 감독 에이전트 (최초 분할·감시·종합)
                                                      │
         ┌──────────── 요청 게시판 (Agent Bus, 98-Bus/) ────────────┐
         │  기구(mech) · 회로/PCB(sch) · 부품(parts) · BOM · 펌웨어(fw) │
@@ -43,7 +43,7 @@
 | **회로·PCB 에이전트 (sch)** | 1차-A 도구·정의·게시판 등록 완료, 실사용 시험 전 (블록 찍기·규칙 검사·ngspice·심볼 비교 그림, MCP는 `kicad` 하나) | `.claude/agents/sch.md`, `shared/contracts/sch.md`, `shared/kicad/` |
 | **회로 검증 에이전트 (sch-verify)** | 구현·실제 실행 확인 (2026-12-22: 풋프린트 랜드 패턴을 데이터시트와 대조 `kind: footprint`, 핀 항목은 넷마다 하나, erc·rule 항목은 `sch_check.json` 줄마다 하나, L1 정격 초과는 사용자 `waiver`만 예외, 필수 검사 조건 13개) | `.claude/agents/sch-verify.md`, `scripts/sch_verdict.py`, `scripts/sch_fp.py`, `shared/contracts/sch_verify_conditions.yaml` |
 | BOM·펌웨어 에이전트 | 다음 | `.claude/agents/` (예정) |
-| 메인 감독 에이전트 | 마지막 | — |
+| 메인 감독 에이전트 (`main`: 계약 검사 → spec `functions[]`로 단계 계획 → 승인 카드 → 단계 시작·범위 확인·게이트 보고) | 구현 완료, `main.start`·`main.step` 실제 실행 확인. 하위 에이전트까지 넣은 전체 실행과 계약 v6 실제 실행은 확인 전 | `.claude/agents/main.md`, `scripts/bus_main.py`, `docs/evaluations/2026-12-23_main-agent-run.md` |
 
 ## Agent Bus (요청 게시판)
 

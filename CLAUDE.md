@@ -107,3 +107,14 @@
 - `scripts/ds_figure.py` — 데이터시트 표·글자·그림 읽기(`extract`·`tables`·`text`·`find`·`page`·`crop`), 모든 에이전트 사용
 - KiCad 10.0 + MCP 서버 2개(`kicad`, `kicad-mcp-pro`) — 기능이 겹친다. 게시판 에이전트에는 `shared/bus/agents.yaml`의 `mcp_config`로 필요한 것만 노출한다 (sch는 `kicad` 하나)
 - Fusion 360 (STEP만 출력, 요청 시에만 구속 없는 히스토리 모델), ESP-IDF, VS Code, Codex(교차 검증)
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.

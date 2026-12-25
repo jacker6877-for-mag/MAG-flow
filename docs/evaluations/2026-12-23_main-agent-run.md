@@ -97,6 +97,11 @@ Codex가 낸 규칙의 구멍과 조치:
 - Codex 검토(변경분, 읽기 전용) 지적 7건 반영: `functions`가 목록이 아니거나 `from`·`needs`가 비었거나 `from`에 원천이 아닌 경로가 있으면 block, `{value: […]}` 꼴 원천 풀기, `spec_refs`는 `from` 그대로(메인이 경로를 고르지 않음), 템플릿 구형 예시 정리, 체크리스트의 `functions[이름]` 표기 뜻을 스킬에 명시.
 - 앞 절의 Codex 지적 중 "보호를 제약으로", "`functions[]` 계약과의 충돌"은 이 변경으로 해소됐다.
 
+### 6차 실행 (2026-12-25, 계약 v6, 사용자 승인 "진행해")
+- `projects/main-run6`: `interview-test` spec 사본에 `--functions` 초안 17개를 `functions[]`로 넣고 `contract_version: 6`. `main.start` $0.895, 승인 카드까지.
+- 결과: `plan.yaml` 기능 17개의 이름·`from`·`needs`가 spec과 순서까지 같다. `spec_refs` = `from`. 단계 배정은 `needs` 규칙과 어긋남 0. `power.protection[0..3]`이 `constraints`(단계 `parts_1`·`schematic`·`pcb`)에 있다. `unassigned` 0, `bus.log` 없음, `inbox` 오류 없음.
+- 한 번만 돌렸다. `functions[]` 초안을 손대지 않은 사본이라 요구사항 스킬이 이름·`needs`를 고친 spec은 확인하지 않았다.
+
 ## 남은 것 (고치지 않음)
 - `plan.yaml` 형식 검사 스크립트는 여전히 없다(설계 9장에서 미룸). 지금은 YAML 문법만 잡는다. 필드 이름·상태 값이 틀린 것은 못 잡는다.
 - 기능 22개는 겹치는 것이 있다(예: `firmware.features`의 상태 표시와 `outputs.indicators`의 LED·스피커). 단계 goal의 기능 목록이 길다(`parts_1` 17개 안팎).

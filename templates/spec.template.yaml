@@ -81,6 +81,7 @@ mcu:
   compute: ""
   memory: []
   debug: []
+  debug_connector: {form: "", signals: [], position: ""}   # 필수(체크리스트 debug_connector). form = 핀 헤더 | 무납땜 풋프린트 | 테스트 패드 + 지그 | 소형 커넥터
   interface_count:         # 2단계 검토용 추정치
     uart: null
     i2c: null

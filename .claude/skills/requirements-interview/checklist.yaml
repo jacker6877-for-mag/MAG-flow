@@ -96,7 +96,8 @@ sections:
       - {id: family, quick: true, required: false, q: "선호 MCU 계열은?", options: [ESP32 계열, STM32 계열, nRF 계열, 상관없음]}
       - {id: compute, required: false, q: "연산 요구 수준은?", options: [단순 제어, 신호 처리, 영상/오디오 처리, ML 추론]}
       - {id: memory, required: false, multi: true, q: "추가 메모리 필요?", options: ["PSRAM", "외부 Flash", "SD 카드", 불필요]}
-      - {id: debug, required: false, multi: true, q: "디버그·프로그래밍 방식은?", options: [USB, SWD/JTAG, UART, OTA]}
+      - {id: debug, required: true, multi: true, q: "디버그·프로그래밍 방식은?", options: [USB, SWD/JTAG, UART, OTA]}
+      - {id: debug_connector, required: true, q: "디버그 커넥터는 어떤 형태로 제공하나요? (내보낼 신호도 함께)", options: [핀 헤더, "무납땜 풋프린트 (Tag-Connect류)", "테스트 패드 + 지그", "소형 커넥터 (FPC·JST 등)"], note: "디버그 커넥터는 모든 보드에 필수(사용자 규칙 2026-12-26). spec mcu.debug_connector에 form·signals(예: UART TX·RX, EN·IO0, SWD, 3V3·GND)·position을 적는다. USB만으로 디버그해도 형태는 따로 정한다. 신호는 같은 호출의 다음 칸에서 복수 선택으로 묻는다"}
 
   - id: mechanical
     title: 기구·크기·환경

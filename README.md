@@ -31,7 +31,7 @@
 
 | 구성 | 상태 | 위치 |
 |---|---|---|
-| 요구사항 에이전트 (인터뷰 → `spec.yaml`) | 완료 | `.claude/skills/requirements-interview/` |
+| 요구사항 에이전트 (인터뷰 → `spec.yaml`) | 완료. 계약 v6 `functions[]` 승인 흐름은 `interview-test`로 확인(2026-12-26) | `.claude/skills/requirements-interview/` |
 | spec 전달 계약·검사 | 완료 (v6) | `shared/contracts/`, `scripts/check_spec_contract.py` |
 | 기구 콘셉트 (Fusion 360 STEP) | 완료 | `scripts/fusion/` |
 | **Agent Bus** (요청 게시판) | 완료 | `scripts/bus*.py`, `shared/bus/` |

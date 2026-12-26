@@ -76,7 +76,7 @@
 - 12-25~26 graphify 규칙·훅(6b0bba1, 97566ff), PR 병합 보고서 훅 db1091f (git log, HANDOFF 밖 기록)
 - 12-26 `interview-test` spec v2 승인(계약 v6, T-REQ-002): `functions[]` 16개, 사용자 승인(네 묶음 나눔, 스피커 용도 알림음·음성·음악). 워크트리·주 체크아웃 사본 모두 교체, 백업 `00-Spec/_archive/261226_spec.yaml`. 스피커 용도가 넓어져 기존 앰프·스피커 선정 확인 필요(부품). 요구사항 스킬 4단계에 기능 합침·나눔 기준 추가(원천 항목 하나 = 기능 하나가 기본). PR #13으로 `master` 병합(사용자 승인)
 - 12-26 기구 `interface.yaml` `functions[]` 이름을 spec 기능 이름에 맞춤(오류 13 → 1, 백업 `01-Backup/261226_Case.zip`), 깨우기 마이크는 MIC401·U401(사용자 결정)
-- 12-26 디버그 커넥터 필수(사용자 규칙): 체크리스트 `debug_connector`·템플릿·스킬 추가, `interview-test` spec v3(T-REQ-003, 테스트 패드 + 지그, UART·EN·IO0·3V3·GND)
+- 12-26 디버그 커넥터 필수(사용자 규칙): 체크리스트 `debug_connector`·템플릿·스킬 추가, `interview-test` spec v3(T-REQ-003, 테스트 패드 + 지그). PR #14 병합
 - 12-26 HANDOFF 정리: 원본 225 KB를 `docs/handoff-archive/HANDOFF-2026-12-26.md`로 옮기고 이 문서를 미완 항목 중심으로 다시 씀
 
 ## 6. 참고: 사용자 환경
